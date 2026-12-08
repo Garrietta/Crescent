@@ -313,7 +313,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val hits = HashMap<String, DoubleArray>()
         for (q in engine.layout) hits[q.slot] = engine.hitOffsetMm(q.slot)
         v.setLayout(engine.layout, Pages.forPage(page), hits, engine.display, engine.topEdgeMm(), bottomGapMm,
-            engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.cells)
+            engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles)
         v.shift = shift
         v.lettersPage = page == Page.LETTERS
     }

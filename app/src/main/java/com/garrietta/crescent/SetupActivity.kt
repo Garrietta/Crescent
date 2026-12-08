@@ -446,7 +446,7 @@ class SetupActivity : Activity() {
             for (k in p.keys) {
                 val cell = p.cells[k.slot]
                 if (cell != null) {
-                    val inset = com.garrietta.crescent.core.KeyCells.inset(cell, 0.45)
+                    val inset = cell
                     val kp = Path()
                     for (i in 0 until inset.size / 2) {
                         val q = toPx(inset[2 * i], inset[2 * i + 1])
@@ -454,6 +454,12 @@ class SetupActivity : Activity() {
                     }
                     kp.close()
                     c.drawPath(kp, keyPaint)
+                    val gapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    gapPaint.style = Paint.Style.STROKE
+                    gapPaint.strokeWidth = 2.6f * dens
+                    gapPaint.strokeJoin = Paint.Join.ROUND
+                    gapPaint.color = 0xFF17171C.toInt()
+                    c.drawPath(kp, gapPaint)
                 }
                 val ctr = toPx(k.x, k.y)
                 val h = (k.h * d.pxPerMmY).toFloat()

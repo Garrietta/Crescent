@@ -236,8 +236,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         index()
     }
 
-    /** Key tiles (trapezoids filling the space), display mm, per slot. */
-    var cells: Map<String, DoubleArray> = emptyMap(); private set
+    /** Key tiles (filling the space without overlaps), display mm. */
+    var tiles: KeyCells.Result? = null; private set
+    val cells: Map<String, DoubleArray> get() = tiles?.tiles ?: emptyMap()
 
     private fun index() {
         bySlot.clear()
@@ -247,10 +248,10 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         for (k in specs) total += k.freq
         val mean = if (specs.isNotEmpty()) total / specs.size else 1.0
         for (k in specs) freq[k.slot] = k.freq / mean
-        cells = try {
-            KeyCells.build(layout, freq, mode == Mode.SPLIT, params.pitchX, params.pitchY)
+        tiles = try {
+            KeyCells.compute(layout, freq, mode == Mode.SPLIT, params.pitchX, params.pitchY)
         } catch (_: Exception) {
-            emptyMap()
+            null
         }
     }
 

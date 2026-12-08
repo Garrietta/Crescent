@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A crescent of keys sitting on a thumb arc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:pathData="M29,57 Q54,86 79,57"
+        android:strokeWidth="6.5"
+        android:strokeColor="#F26B3A"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <group android:pivotX="33" android:pivotY="44" android:rotation="28">
+        <path android:fillColor="#F2F2F5" android:pathData="M29.5,40.5h7a1.6,1.6 0 0 1 1.6,1.6v7a1.6,1.6 0 0 1 -1.6,1.6h-7a1.6,1.6 0 0 1 -1.6,-1.6v-7a1.6,1.6 0 0 1 1.6,-1.6z" />
+    </group>
+    <group android:pivotX="43.5" android:pivotY="50" android:rotation="14">
+        <path android:fillColor="#F2F2F5" android:pathData="M40,46.5h7a1.6,1.6 0 0 1 1.6,1.6v7a1.6,1.6 0 0 1 -1.6,1.6h-7a1.6,1.6 0 0 1 -1.6,-1.6v-7a1.6,1.6 0 0 1 1.6,-1.6z" />
+    </group>
+    <path android:fillColor="#F2F2F5" android:pathData="M50.5,49h7a1.6,1.6 0 0 1 1.6,1.6v7a1.6,1.6 0 0 1 -1.6,1.6h-7a1.6,1.6 0 0 1 -1.6,-1.6v-7a1.6,1.6 0 0 1 1.6,-1.6z" />
+    <group android:pivotX="64.5" android:pivotY="50" android:rotation="-14">
+        <path android:fillColor="#F2F2F5" android:pathData="M61,46.5h7a1.6,1.6 0 0 1 1.6,1.6v7a1.6,1.6 0 0 1 -1.6,1.6h-7a1.6,1.6 0 0 1 -1.6,-1.6v-7a1.6,1.6 0 0 1 1.6,-1.6z" />
+    </group>
+    <group android:pivotX="75" android:pivotY="44" android:rotation="-28">
+        <path android:fillColor="#F2F2F5" android:pathData="M71.5,40.5h7a1.6,1.6 0 0 1 1.6,1.6v7a1.6,1.6 0 0 1 -1.6,1.6h-7a1.6,1.6 0 0 1 -1.6,-1.6v-7a1.6,1.6 0 0 1 1.6,-1.6z" />
+    </group>
+</vector>

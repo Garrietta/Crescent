@@ -1,0 +1,474 @@
+package com.garrietta.crescent.core;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Places keys where the user's thumbs are comfortable.
+ *
+ * Energy minimised (by damped gradient descent):
+ * <ul>
+ *   <li>comfort: each key is pulled toward low strain for the thumb that types it,
+ *       weighted by how often the key is used (frequent keys get the best spots);</li>
+ *   <li>learned strain: the per-thumb strain map gathered while typing;</li>
+ *   <li>shape springs between neighbouring keys, so it still reads as QWERTY;</li>
+ *   <li>row smoothing, so rows bend into curves instead of zig-zagging;</li>
+ *   <li>no-overlap and screen-bounds constraints;</li>
+ *   <li>optional targets from adaptive learning.</li>
+ * </ul>
+ * Keys are finally rotated to follow their row, so they face the thumb's arc.
+ */
+public final class LayoutSolver {
+
+    public enum Mode { FULL, SPLIT, ONE_LEFT, ONE_RIGHT }
+
+    public static final class Params {
+        /** Size of one key unit, mm. */
+        public double pitchX = 7.0, pitchY = 9.5;
+        /** Usable keyboard area in display-frame mm. */
+        public double xMin, xMax, yMin, yMax;
+        /** 0 = plain straight grid, 1 = default ergonomic fit, up to 1.6 = strongly sculpted. */
+        public double comfortWeight = 1.0;
+        public double strainWeight = 1.0;
+        public int iterations = 600;
+    }
+
+    public static final class Placed {
+        public final String slot;
+        public double x, y;      // centre, mm
+        public double rot;       // radians, CCW (display frame is y-up)
+        public final double w, h; // slot size, mm
+        public final int cluster, row;
+        public final double gx;
+
+        public Placed(String slot, double x, double y, double rot, double w, double h, int cluster, int row, double gx) {
+            this.slot = slot;
+            this.x = x;
+            this.y = y;
+            this.rot = rot;
+            this.w = w;
+            this.h = h;
+            this.cluster = cluster;
+            this.row = row;
+            this.gx = gx;
+        }
+
+        public Placed copy() {
+            return new Placed(slot, x, y, rot, w, h, cluster, row, gx);
+        }
+    }
+
+    private static final double K_COMFORT = 26.0;
+    private static final double K_SPRING = 1.0;
+    private static final double K_BEND = 0.45;
+    private static final double K_REPEL = 4.0;
+    private static final double K_ORDER = 3.0;
+    private static final double K_TARGET = 2.0;
+    /** Cap on the comfort pull per key, so comfort can bend the layout but never tangle it. */
+    private static final double MAX_COMFORT_FORCE = 2.4;
+
+    private LayoutSolver() {}
+
+    // ------------------------------------------------------------------ public API
+
+    public static Placed[] solve(KeySpec[] keys, Mode mode, ThumbProfile left, ThumbProfile right,
+                                 StrainField strainL, StrainField strainR, Params p,
+                                 Placed[] start, Map<String, double[]> targets) {
+        Solver s = new Solver(keys, mode, left, right, strainL, strainR, p);
+        if (start != null) s.initFrom(start); else s.initFresh();
+        s.targets = targets;
+        int iters = start != null ? Math.max(120, p.iterations / 3) : p.iterations;
+        s.run(iters, true);
+        s.run(60, false); // final tidy-up: constraints only
+        s.updateRotations();
+        return s.export();
+    }
+
+    /** Thumb comfort cost for a single point, mixing both thumbs by pRight (used by tools/tests). */
+    public static double pointCost(double x, double y, double pRight, ThumbProfile left, ThumbProfile right) {
+        double c = 0;
+        if (pRight < 1) c += (1 - pRight) * left.comfortCost(x, y);
+        if (pRight > 0) c += pRight * right.comfortCost(x, y);
+        return c;
+    }
+
+    // ------------------------------------------------------------------ solver
+
+    private static final class Solver {
+        final KeySpec[] keys;
+        final Mode mode;
+        final ThumbProfile L, R;
+        final StrainField sL, sR;
+        final Params p;
+        final int n;
+        final double[] x, y, rot, wmm, hmm, pr, freq;
+        final int[] group;
+        final List<int[]> springs = new ArrayList<>();   // i, j
+        final List<double[]> restLen = new ArrayList<>(); // rest length
+        final List<int[]> bends = new ArrayList<>();     // a, b, c (b in the middle)
+        final List<int[]> rowPairs = new ArrayList<>();  // left, right neighbours in a row
+        final List<int[]> colPairs = new ArrayList<>();  // upper, lower neighbours
+        final List<int[]> rowNeighbours = new ArrayList<>(); // per key: left, right (or -1)
+        final int[] above;
+        Map<String, double[]> targets;
+
+        Solver(KeySpec[] keys, Mode mode, ThumbProfile left, ThumbProfile right,
+               StrainField sl, StrainField sr, Params p) {
+            this.keys = keys;
+            this.mode = mode;
+            this.L = left;
+            this.R = right;
+            this.sL = sl;
+            this.sR = sr;
+            this.p = p;
+            n = keys.length;
+            x = new double[n];
+            y = new double[n];
+            rot = new double[n];
+            wmm = new double[n];
+            hmm = new double[n];
+            pr = new double[n];
+            freq = new double[n];
+            group = new int[n];
+            above = new int[n];
+            double fsum = 0;
+            for (int i = 0; i < n; i++) {
+                KeySpec k = keys[i];
+                wmm[i] = k.w * p.pitchX;
+                hmm[i] = p.pitchY;
+                group[i] = mode == Mode.SPLIT ? k.cluster : 0;
+                pr[i] = mode == Mode.ONE_LEFT ? 0 : mode == Mode.ONE_RIGHT ? 1 : Geo.clamp(k.pRight, 0, 1);
+                if (mode == Mode.SPLIT) pr[i] = k.cluster == 1 ? 1 : 0;
+                fsum += k.freq;
+            }
+            double fmean = fsum / Math.max(1, n);
+            for (int i = 0; i < n; i++) freq[i] = Geo.clamp(keys[i].freq / Math.max(1e-6, fmean), 0.25, 3.5);
+            buildTopology();
+        }
+
+        private List<Integer> rowOf(int g, int r) {
+            List<Integer> out = new ArrayList<>();
+            for (int i = 0; i < n; i++) if (group[i] == g && keys[i].row == r) out.add(i);
+            out.sort(Comparator.comparingDouble(i -> keys[i].gx));
+            return out;
+        }
+
+        private void buildTopology() {
+            for (int i = 0; i < n; i++) rowNeighbours.add(new int[]{-1, -1});
+            Arrays.fill(above, -1);
+            int groups = mode == Mode.SPLIT ? 2 : 1;
+            for (int g = 0; g < groups; g++) {
+                for (int r = 0; r < 4; r++) {
+                    List<Integer> row = rowOf(g, r);
+                    for (int k = 0; k < row.size(); k++) {
+                        int i = row.get(k);
+                        if (k > 0) rowNeighbours.get(i)[0] = row.get(k - 1);
+                        if (k < row.size() - 1) rowNeighbours.get(i)[1] = row.get(k + 1);
+                        if (k > 0) {
+                            int j = row.get(k - 1);
+                            addSpring(i, j, Math.abs(keys[i].gx - keys[j].gx) * p.pitchX);
+                            rowPairs.add(new int[]{j, i});
+                        }
+                        if (k > 0 && k < row.size() - 1) bends.add(new int[]{row.get(k - 1), i, row.get(k + 1)});
+                    }
+                    if (r < 3) {
+                        List<Integer> below = rowOf(g, r + 1);
+                        for (int i : row) {
+                            Integer[] cand = below.toArray(new Integer[0]);
+                            final double gxi = keys[i].gx;
+                            Arrays.sort(cand, Comparator.comparingDouble(j -> Math.abs(keys[j].gx - gxi)));
+                            for (int c = 0; c < Math.min(2, cand.length); c++) {
+                                int j = cand[c];
+                                double dgx = keys[j].gx - gxi;
+                                double reach = 0.55 * (keys[i].w + keys[j].w) + 0.3;
+                                if (Math.abs(dgx) <= reach) {
+                                    addSpring(i, j, Geo.hypot(dgx * p.pitchX, p.pitchY));
+                                    colPairs.add(new int[]{i, j});
+                                }
+                            }
+                        }
+                        for (int j : below) {
+                            int best = -1;
+                            double bd = Double.MAX_VALUE;
+                            for (int i : row) {
+                                double d = Math.abs(keys[i].gx - keys[j].gx);
+                                if (d < bd) { bd = d; best = i; }
+                            }
+                            above[j] = best;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void addSpring(int i, int j, double len) {
+            springs.add(new int[]{i, j});
+            restLen.add(new double[]{len});
+        }
+
+        // -------------------------------------------------------- initialisation
+
+        void initFrom(Placed[] start) {
+            Map<String, Placed> m = new HashMap<>();
+            for (Placed q : start) m.put(q.slot, q);
+            boolean missing = false;
+            for (int i = 0; i < n; i++) {
+                Placed q = m.get(keys[i].slot);
+                if (q == null) { missing = true; break; }
+                x[i] = q.x;
+                y[i] = q.y;
+                rot[i] = q.rot;
+            }
+            if (missing) initFresh();
+        }
+
+        void initFresh() {
+            int groups = mode == Mode.SPLIT ? 2 : 1;
+            for (int g = 0; g < groups; g++) {
+                double cx = 0, cy = 0, area = 0;
+                for (int i = 0; i < n; i++) {
+                    if (group[i] != g) continue;
+                    double a = keys[i].w;
+                    cx += keys[i].gx * p.pitchX * a;
+                    cy += -keys[i].row * p.pitchY * a;
+                    area += a;
+                }
+                cx /= area;
+                cy /= area;
+                double ax, ay, tilt;
+                if (mode == Mode.FULL) {
+                    ax = 0.5 * (p.xMin + p.xMax);
+                    ay = p.yMin + 2.05 * p.pitchY;
+                    tilt = 0;
+                } else {
+                    ThumbProfile t = (mode == Mode.ONE_LEFT || (mode == Mode.SPLIT && g == 0)) ? L : R;
+                    double[] rp = t.restPoint();
+                    ax = rp[0];
+                    ay = rp[1];
+                    double world = t.worldAngle(t.restPhi);
+                    tilt = Geo.clamp(0.45 * Geo.wrap(world - Math.PI / 2), -0.45, 0.45);
+                }
+                double c = Math.cos(tilt), s = Math.sin(tilt);
+                for (int i = 0; i < n; i++) {
+                    if (group[i] != g) continue;
+                    double lx = keys[i].gx * p.pitchX - cx;
+                    double ly = -keys[i].row * p.pitchY - cy;
+                    x[i] = ax + c * lx - s * ly;
+                    y[i] = ay + s * lx + c * ly;
+                    rot[i] = tilt;
+                }
+            }
+            clampAll();
+        }
+
+        // -------------------------------------------------------- energy terms
+
+        double cost(int i, double px, double py) {
+            double c = 0;
+            double a = 1 - pr[i], b = pr[i];
+            if (a > 0) {
+                c += a * L.comfortCost(px, py);
+                if (sL != null && p.strainWeight > 0) {
+                    double rel = sL.relative(L.localPhi(px, py), L.radius(px, py));
+                    c += a * p.strainWeight * Geo.clamp(rel - 1, -0.5, 2.0);
+                }
+            }
+            if (b > 0) {
+                c += b * R.comfortCost(px, py);
+                if (sR != null && p.strainWeight > 0) {
+                    double rel = sR.relative(R.localPhi(px, py), R.radius(px, py));
+                    c += b * p.strainWeight * Geo.clamp(rel - 1, -0.5, 2.0);
+                }
+            }
+            return c;
+        }
+
+        void run(int iters, boolean withComfort) {
+            double[] fx = new double[n], fy = new double[n];
+            for (int it = 0; it < iters; it++) {
+                Arrays.fill(fx, 0);
+                Arrays.fill(fy, 0);
+                if (it % 5 == 0) updateRotations();
+                double kc = K_COMFORT * p.comfortWeight;
+                if (withComfort && kc > 0) {
+                    final double h = 0.4;
+                    for (int i = 0; i < n; i++) {
+                        double gxp = cost(i, x[i] + h, y[i]), gxm = cost(i, x[i] - h, y[i]);
+                        double gyp = cost(i, x[i], y[i] + h), gym = cost(i, x[i], y[i] - h);
+                        double gx = (gxp - gxm) / (2 * h), gy = (gyp - gym) / (2 * h);
+                        // area of the key matters too: a wide key's centre must sit well inside the band
+                        double wgt = kc * freq[i];
+                        double cfx = -wgt * gx, cfy = -wgt * gy;
+                        double cm = Geo.hypot(cfx, cfy);
+                        double cap = MAX_COMFORT_FORCE * Math.sqrt(freq[i]);
+                        if (cm > cap) { cfx *= cap / cm; cfy *= cap / cm; }
+                        fx[i] += cfx;
+                        fy[i] += cfy;
+                    }
+                }
+                // shape springs
+                for (int e = 0; e < springs.size(); e++) {
+                    int i = springs.get(e)[0], j = springs.get(e)[1];
+                    double rl = restLen.get(e)[0];
+                    double dx = x[j] - x[i], dy = y[j] - y[i];
+                    double d = Math.max(1e-6, Geo.hypot(dx, dy));
+                    double f = K_SPRING * (d - rl);
+                    double ux = dx / d, uy = dy / d;
+                    fx[i] += f * ux; fy[i] += f * uy;
+                    fx[j] -= f * ux; fy[j] -= f * uy;
+                }
+                // row smoothing
+                for (int[] t : bends) {
+                    int a = t[0], b = t[1], c = t[2];
+                    double mx = 0.5 * (x[a] + x[c]) - x[b], my = 0.5 * (y[a] + y[c]) - y[b];
+                    fx[b] += K_BEND * mx; fy[b] += K_BEND * my;
+                    fx[a] -= 0.5 * K_BEND * mx; fy[a] -= 0.5 * K_BEND * my;
+                    fx[c] -= 0.5 * K_BEND * mx; fy[c] -= 0.5 * K_BEND * my;
+                }
+                // keep rows in order: the row above stays above, the next key stays to the right
+                for (int[] pr2 : colPairs) {
+                    int i = pr2[0], j = pr2[1];
+                    double th = 0.5 * (rot[i] + rot[j]);
+                    double ux = -Math.sin(th), uy = Math.cos(th);
+                    double proj = (x[i] - x[j]) * ux + (y[i] - y[j]) * uy;
+                    double minP = 0.85 * p.pitchY;
+                    if (proj < minP) {
+                        double f = K_ORDER * (minP - proj);
+                        fx[i] += f * ux; fy[i] += f * uy;
+                        fx[j] -= f * ux; fy[j] -= f * uy;
+                    }
+                }
+                for (int[] pr2 : rowPairs) {
+                    int i = pr2[0], j = pr2[1];
+                    double th = 0.5 * (rot[i] + rot[j]);
+                    double vx = Math.cos(th), vy = Math.sin(th);
+                    double proj = (x[j] - x[i]) * vx + (y[j] - y[i]) * vy;
+                    double minP = 0.92 * 0.5 * (wmm[i] + wmm[j]);
+                    if (proj < minP) {
+                        double f = K_ORDER * (minP - proj);
+                        fx[j] += f * vx; fy[j] += f * vy;
+                        fx[i] -= f * vx; fy[i] -= f * vy;
+                    }
+                }
+                // no overlaps (separating-axis test in the pair's mean orientation)
+                for (int i = 0; i < n; i++) {
+                    for (int j = i + 1; j < n; j++) {
+                        double dx = x[j] - x[i], dy = y[j] - y[i];
+                        double reach = 0.5 * (Math.max(wmm[i], hmm[i]) + Math.max(wmm[j], hmm[j]));
+                        if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+                        double th = 0.5 * (rot[i] + rot[j]);
+                        double c = Math.cos(th), s = Math.sin(th);
+                        double lx = c * dx + s * dy, ly = -s * dx + c * dy;
+                        double ox = 0.5 * (wmm[i] + wmm[j]) * 0.985 - Math.abs(lx);
+                        double oy = 0.5 * (hmm[i] + hmm[j]) * 0.985 - Math.abs(ly);
+                        if (ox <= 0 || oy <= 0) continue;
+                        double px, py;
+                        if (ox < oy) {
+                            double sgn = lx >= 0 ? 1 : -1;
+                            px = c * sgn * ox; py = s * sgn * ox;
+                        } else {
+                            double sgn = ly >= 0 ? 1 : -1;
+                            px = -s * sgn * oy; py = c * sgn * oy;
+                        }
+                        fx[i] -= K_REPEL * px; fy[i] -= K_REPEL * py;
+                        fx[j] += K_REPEL * px; fy[j] += K_REPEL * py;
+                    }
+                }
+                // adaptive targets
+                if (targets != null && withComfort) {
+                    for (int i = 0; i < n; i++) {
+                        double[] t = targets.get(keys[i].slot);
+                        if (t == null) continue;
+                        fx[i] += K_TARGET * (t[0] - x[i]);
+                        fy[i] += K_TARGET * (t[1] - y[i]);
+                    }
+                }
+                double eta = 0.14 * (1.0 - 0.6 * it / (double) iters);
+                for (int i = 0; i < n; i++) {
+                    double sx = eta * fx[i], sy = eta * fy[i];
+                    double m = Geo.hypot(sx, sy);
+                    if (m > 0.6) { sx *= 0.6 / m; sy *= 0.6 / m; }
+                    x[i] += sx;
+                    y[i] += sy;
+                }
+                clampAll();
+            }
+        }
+
+        void clampAll() {
+            for (int i = 0; i < n; i++) {
+                double c = Math.abs(Math.cos(rot[i])), s = Math.abs(Math.sin(rot[i]));
+                double ex = 0.5 * (wmm[i] * c + hmm[i] * s);
+                double ey = 0.5 * (wmm[i] * s + hmm[i] * c);
+                double loX = p.xMin + ex, hiX = p.xMax - ex;
+                double loY = p.yMin + ey, hiY = p.yMax - ey;
+                x[i] = loX > hiX ? 0.5 * (p.xMin + p.xMax) : Geo.clamp(x[i], loX, hiX);
+                y[i] = loY > hiY ? 0.5 * (p.yMin + p.yMax) : Geo.clamp(y[i], loY, hiY);
+            }
+        }
+
+        void updateRotations() {
+            double[] r = new double[n];
+            boolean[] has = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
+                double dx, dy;
+                if (l >= 0 && rr >= 0) { dx = x[rr] - x[l]; dy = y[rr] - y[l]; }
+                else if (rr >= 0) { dx = x[rr] - x[i]; dy = y[rr] - y[i]; }
+                else if (l >= 0) { dx = x[i] - x[l]; dy = y[i] - y[l]; }
+                else continue;
+                r[i] = Geo.clamp(Math.atan2(dy, dx), -0.6, 0.6);
+                has[i] = true;
+            }
+            for (int pass = 0; pass < 3; pass++) {
+                for (int i = 0; i < n; i++) {
+                    if (has[i]) continue;
+                    if (above[i] >= 0 && has[above[i]]) { r[i] = r[above[i]]; has[i] = true; }
+                }
+            }
+            double[] sm = r.clone();
+            for (int i = 0; i < n; i++) {
+                int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
+                if (l >= 0 && rr >= 0) sm[i] = 0.5 * r[i] + 0.25 * (r[l] + r[rr]);
+            }
+            System.arraycopy(sm, 0, rot, 0, n);
+        }
+
+        Placed[] export() {
+            Placed[] out = new Placed[n];
+            for (int i = 0; i < n; i++) {
+                KeySpec k = keys[i];
+                out[i] = new Placed(k.slot, x[i], y[i], rot[i], wmm[i], hmm[i], k.cluster, k.row, k.gx);
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** Largest distance any key moved between two layouts (mm). */
+    public static double maxShift(Placed[] a, Placed[] b) {
+        Map<String, Placed> m = new HashMap<>();
+        for (Placed q : a) m.put(q.slot, q);
+        double mx = 0;
+        for (Placed q : b) {
+            Placed o = m.get(q.slot);
+            if (o != null) mx = Math.max(mx, Geo.hypot(q.x - o.x, q.y - o.y));
+        }
+        return mx;
+    }
+
+    /** Top edge (max y) of a layout including key rotation. */
+    public static double topEdge(Placed[] keys) {
+        double top = -Double.MAX_VALUE;
+        for (Placed q : keys) {
+            double c = Math.abs(Math.cos(q.rot)), s = Math.abs(Math.sin(q.rot));
+            top = Math.max(top, q.y + 0.5 * (q.w * s + q.h * c));
+        }
+        return top;
+    }
+}

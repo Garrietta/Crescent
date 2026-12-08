@@ -1,0 +1,118 @@
+package com.garrietta.crescent.core;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Key-slot templates. Slots are shared by every page:
+ *
+ * <pre>
+ * r0:  c0 .. c9                  (q w e r t y u i o p)
+ * r1:  c0 .. c8                  (a s d f g h j k l)
+ * r2:  c0=shift  c1..c7  c8=del  (z x c v b n m)
+ * r3:  c0=123  c1=mic  c2=,  c3=space  c4=.  c5=enter
+ * </pre>
+ *
+ * In SPLIT mode the space bar becomes two slots, r3c3L and r3c3R, and a few
+ * keys move to the right half the way an ergonomic split keyboard arranges them.
+ */
+public final class Templates {
+    private Templates() {}
+
+    public static final String SPACE = "r3c3";
+    public static final String SPACE_L = "r3c3L";
+    public static final String SPACE_R = "r3c3R";
+
+    /** Relative usage of letter keys (English letter frequency, %). */
+    private static final Map<Character, Double> LETTER_FREQ = new HashMap<>();
+    static {
+        String letters = "etaoinshrdlcumwfgypbvkjxqz";
+        double[] f = {12.7, 9.1, 8.2, 7.5, 7.0, 6.7, 6.3, 6.1, 6.0, 4.3, 4.0, 2.8, 2.8, 2.4, 2.4, 2.2,
+                2.0, 2.0, 1.9, 1.5, 1.0, 0.8, 0.15, 0.15, 0.1, 0.07};
+        for (int i = 0; i < letters.length(); i++) LETTER_FREQ.put(letters.charAt(i), f[i]);
+    }
+
+    private static final String R0 = "qwertyuiop";
+    private static final String R1 = "asdfghjkl";
+    private static final String R2 = "zxcvbnm";
+
+    /** Default usage weight for a slot (before personal statistics exist). */
+    public static double defaultFreq(String slot) {
+        int row = slot.charAt(1) - '0';
+        String rest = slot.substring(3);
+        if (slot.startsWith(SPACE)) return slot.length() > 4 ? 2.2 : 3.2;
+        int col;
+        try {
+            col = Integer.parseInt(rest);
+        } catch (NumberFormatException e) {
+            return 0.6;
+        }
+        char letter = 0;
+        if (row == 0 && col < R0.length()) letter = R0.charAt(col);
+        else if (row == 1 && col < R1.length()) letter = R1.charAt(col);
+        else if (row == 2 && col >= 1 && col <= 7) letter = R2.charAt(col - 1);
+        if (letter != 0) {
+            Double f = LETTER_FREQ.get(letter);
+            return 0.35 + (f == null ? 0.5 : f) / 4.0;
+        }
+        if (row == 2 && col == 0) return 0.7;   // shift
+        if (row == 2 && col == 8) return 1.6;   // delete
+        if (row == 3 && col == 0) return 0.35;  // 123
+        if (row == 3 && col == 1) return 0.5;   // mic
+        if (row == 3 && col == 2) return 0.7;   // comma
+        if (row == 3 && col == 4) return 0.9;   // period
+        if (row == 3 && col == 5) return 0.6;   // enter
+        return 0.5;
+    }
+
+    private static void add(List<KeySpec> out, String slot, int cluster, int row, double gx, double w, double pRight) {
+        out.add(new KeySpec(slot, cluster, row, gx, w, defaultFreq(slot), pRight));
+    }
+
+    /** Full-width keyboard (cover screen, one-thumb modes). */
+    public static KeySpec[] full() {
+        List<KeySpec> k = new ArrayList<>();
+        for (int c = 0; c < 10; c++) add(k, "r0c" + c, c < 5 ? 0 : 1, 0, 0.5 + c, 1, c < 5 ? 0 : 1);
+        for (int c = 0; c < 9; c++) add(k, "r1c" + c, c < 5 ? 0 : 1, 1, 1.0 + c, 1, c < 5 ? 0 : 1);
+        add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
+        for (int c = 1; c <= 7; c++) add(k, "r2c" + c, c <= 5 ? 0 : 1, 2, 1.5 + (c - 1) + 0.5, 1, c <= 5 ? 0 : 1);
+        add(k, "r2c8", 1, 2, 9.25, 1.5, 1);
+        add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
+        add(k, "r3c1", 0, 3, 1.875, 1.25, 0);
+        add(k, "r3c2", 0, 3, 3.0, 1.0, 0);
+        add(k, SPACE, 0, 3, 5.5, 4.0, 0.5);
+        add(k, "r3c4", 1, 3, 8.0, 1.0, 1);
+        add(k, "r3c5", 1, 3, 9.25, 1.5, 1);
+        return k.toArray(new KeySpec[0]);
+    }
+
+    /** Ergonomic split keyboard (unfolded / landscape). Each half is its own grid. */
+    public static KeySpec[] split() {
+        List<KeySpec> k = new ArrayList<>();
+        // left half
+        for (int c = 0; c < 5; c++) add(k, "r0c" + c, 0, 0, 1.1 + c, 1, 0);
+        for (int c = 0; c < 5; c++) add(k, "r1c" + c, 0, 1, 1.4 + c, 1, 0);
+        add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
+        for (int c = 1; c <= 5; c++) add(k, "r2c" + c, 0, 2, 2.0 + (c - 1), 1, 0);
+        add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
+        add(k, "r3c1", 0, 3, 1.875, 1.25, 0);
+        add(k, SPACE_L, 0, 3, 4.45, 3.9, 0);
+        // right half
+        for (int c = 5; c < 10; c++) add(k, "r0c" + c, 1, 0, 0.5 + (c - 5), 1, 1);
+        add(k, "r2c8", 1, 0, 5.75, 1.5, 1);
+        for (int c = 5; c < 9; c++) add(k, "r1c" + c, 1, 1, 0.8 + (c - 5), 1, 1);
+        add(k, "r3c5", 1, 1, 5.25, 1.9, 1);
+        add(k, "r2c6", 1, 2, 1.4, 1, 1);
+        add(k, "r2c7", 1, 2, 2.4, 1, 1);
+        add(k, "r3c2", 1, 2, 3.4, 1, 1);
+        add(k, "r3c4", 1, 2, 4.4, 1, 1);
+        add(k, SPACE_R, 1, 3, 2.0, 4.0, 1);
+        return k.toArray(new KeySpec[0]);
+    }
+
+    public static KeySpec[] forMode(LayoutSolver.Mode mode) {
+        return mode == LayoutSolver.Mode.SPLIT ? split() : full();
+    }
+}

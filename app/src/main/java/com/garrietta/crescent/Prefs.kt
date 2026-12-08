@@ -1,0 +1,75 @@
+package com.garrietta.crescent
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** All user settings in one place. */
+class Prefs(context: Context) {
+    val sp: SharedPreferences = context.applicationContext.getSharedPreferences("crescent", Context.MODE_PRIVATE)
+
+    private fun bool(key: String, def: Boolean) = sp.getBoolean(key, def)
+    private fun setBool(key: String, v: Boolean) = sp.edit().putBoolean(key, v).apply()
+    private fun str(key: String, def: String) = sp.getString(key, def) ?: def
+    private fun setStr(key: String, v: String) = sp.edit().putString(key, v).apply()
+    private fun flt(key: String, def: Float) = sp.getFloat(key, def)
+    private fun setFlt(key: String, v: Float) = sp.edit().putFloat(key, v).apply()
+
+    // ---- typing
+    var haptics: Boolean get() = bool("haptics", true); set(v) = setBool("haptics", v)
+    var sound: Boolean get() = bool("sound", false); set(v) = setBool("sound", v)
+    var keyPopup: Boolean get() = bool("popup", true); set(v) = setBool("popup", v)
+    var showHints: Boolean get() = bool("hints", true); set(v) = setBool("hints", v)
+    var autoCap: Boolean get() = bool("autocap", true); set(v) = setBool("autocap", v)
+    var doubleSpacePeriod: Boolean get() = bool("doublespace", true); set(v) = setBool("doublespace", v)
+    var suggestions: Boolean get() = bool("suggestions", true); set(v) = setBool("suggestions", v)
+    var autocorrect: Boolean get() = bool("autocorrect", true); set(v) = setBool("autocorrect", v)
+
+    // ---- ergonomics
+    var learning: Boolean get() = bool("learning", true); set(v) = setBool("learning", v)
+    var freeze: Boolean get() = bool("freeze", false); set(v) = setBool("freeze", v)
+    var keyScale: Float get() = flt("keyScale", 1f); set(v) = setFlt("keyScale", v)
+    var keyHeight: Float get() = flt("keyHeight", 1f); set(v) = setFlt("keyHeight", v)
+    /** 0 = plain grid, 1 = default ergonomic fit, 1.6 = strongly sculpted. */
+    var sculpt: Float get() = flt("sculpt", 1f); set(v) = setFlt("sculpt", v)
+    /** Bumped whenever setup or settings change the geometry, so the keyboard reloads. */
+    var ergoVersion: Int get() = sp.getInt("ergoVersion", 0); set(v) = sp.edit().putInt("ergoVersion", v).apply()
+    fun bumpErgo() { ergoVersion = ergoVersion + 1 }
+
+    fun modeFor(postureId: String, def: String): String = str("mode_$postureId", def)
+    fun setModeFor(postureId: String, mode: String) = setStr("mode_$postureId", mode)
+    fun bottomGapMm(postureId: String): Float = flt("gap_$postureId", 0f)
+    fun setBottomGapMm(postureId: String, v: Float) = setFlt("gap_$postureId", v)
+    fun reserveMm(postureId: String): Float = flt("reserve_$postureId", 2f)
+    fun setReserveMm(postureId: String, v: Float) = setFlt("reserve_$postureId", v)
+
+    // ---- dictation
+    /** "gemini", "whisper", "google" or "gboard". */
+    var dictEngine: String
+        get() = str("dictEngine", if (geminiKey.isNotBlank()) "gemini" else "google")
+        set(v) = setStr("dictEngine", v)
+    var geminiKey: String get() = str("geminiKey", ""); set(v) = setStr("geminiKey", v.trim())
+    var geminiModel: String get() = str("geminiModel", DEFAULT_GEMINI_MODEL); set(v) = setStr("geminiModel", v.trim())
+    var oaiBase: String get() = str("oaiBase", GROQ_BASE); set(v) = setStr("oaiBase", v.trim().trimEnd('/'))
+    var oaiKey: String get() = str("oaiKey", ""); set(v) = setStr("oaiKey", v.trim())
+    var oaiSttModel: String get() = str("oaiStt", "whisper-large-v3-turbo"); set(v) = setStr("oaiStt", v.trim())
+    var oaiChatModel: String get() = str("oaiChat", "openai/gpt-oss-20b"); set(v) = setStr("oaiChat", v.trim())
+    var oaiCleanup: Boolean get() = bool("oaiCleanup", true); set(v) = setBool("oaiCleanup", v)
+    /** "clean" or "verbatim". */
+    var dictStyle: String get() = str("dictStyle", "clean"); set(v) = setStr("dictStyle", v)
+    var dictionary: String get() = str("dictionary", ""); set(v) = setStr("dictionary", v)
+    var autoStop: Boolean get() = bool("autoStop", false); set(v) = setBool("autoStop", v)
+    var googleOnDevice: Boolean get() = bool("googleOnDevice", true); set(v) = setBool("googleOnDevice", v)
+    var googlePolish: Boolean get() = bool("googlePolish", false); set(v) = setBool("googlePolish", v)
+
+    // ---- appearance
+    /** "dark", "light" or "system". */
+    var theme: String get() = str("theme", "dark"); set(v) = setStr("theme", v)
+    /** "orange" or "dynamic" (Material You). */
+    var accent: String get() = str("accent", "orange"); set(v) = setStr("accent", v)
+
+    companion object {
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+        const val GROQ_BASE = "https://api.groq.com/openai/v1"
+        const val OPENAI_BASE = "https://api.openai.com/v1"
+    }
+}

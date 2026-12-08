@@ -25,6 +25,7 @@ class Prefs(context: Context) {
     var autocorrect: Boolean get() = bool("autocorrect", true); set(v) = setBool("autocorrect", v)
 
     var smartTouch: Boolean get() = bool("smartTouch", true); set(v) = setBool("smartTouch", v)
+    var swipeTyping: Boolean get() = bool("swipeTyping", true); set(v) = setBool("swipeTyping", v)
     var clipboardHistory: Boolean get() = bool("clipHistory", true); set(v) = setBool("clipHistory", v)
 
     /** Words the user typed on purpose that the dictionary doesn't know - never autocorrected. */

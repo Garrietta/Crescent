@@ -58,7 +58,7 @@ A notice lets you undo the last adjustment. Settings can freeze the layout, rese
 
 - **Split keyboard (unfolded):** each half is laid out like a split desk keyboard, with a tall thumb **space key** on its inner side, reaching from the bottom row up past the end of the row above.
 - **Key style** (Settings, Fit to your hands): *Keycaps that fan with your thumb* (separate rounded keys that turn along your thumb's arc) or *Tiles that fill the space* (trapezoids that share their edges, frequent keys slightly larger). Either way a tap anywhere between keys still goes to the nearest one.
-- **Split keyboard background:** *Rounded pads* (one pad under each half) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). Only the unfolded split keyboard is shaped: the folded and one-thumb keyboards have a flat top edge with the toolbar in one straight row.
+- **Split keyboard background:** *Rounded pads* (each half filled out to its screen edge and down to the bottom, with a smooth curve along its inner side and top) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). Only the unfolded split keyboard is shaped: the folded and one-thumb keyboards have a flat top edge with the toolbar in one straight row.
 
 ## Dictation
 
@@ -78,6 +78,8 @@ Tap the orange mic and tap again to finish, or hold it while you speak.
 Settings → **Typing test – tune key positions**. Type the phrases shown; every tap (including the ones you fix) is matched to the letter you meant, so Crescent learns exactly where your thumbs land for each key. **Apply to my fit** moves the keys; run it a few times to keep refining.
 
 ## Typing extras
+
+- **Swipe typing:** slide across the letters to type a word. The path is matched against the dictionary using the live key positions (whatever shape the layout has), other matches appear above the keys, the next word gets its space automatically, and backspace right after removes the whole word.
 
 - Autocorrect that knows the keyboard (neighbouring-key slips, doubled or swapped letters, missing apostrophes), plus word completions. Backspace right after a correction undoes it and remembers the word.
 - Smart touch: a tap that lands between two letters goes to the one that fits what you just typed.

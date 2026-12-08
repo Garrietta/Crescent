@@ -199,6 +199,7 @@ class SettingsActivity : Activity() {
         switchRow(typing, "Double-space for period", null, { prefs.doubleSpacePeriod }) { prefs.doubleSpacePeriod = it }
         switchRow(typing, "Suggestions", "Uses your phone's spell checker.", { prefs.suggestions }) { prefs.suggestions = it }
         switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it and remembers the word.", { prefs.autocorrect }) { prefs.autocorrect = it }
+        switchRow(typing, "Swipe typing", "Slide across the letters to type a word; other matches show above the keys, and backspace removes the whole word.", { prefs.swipeTyping }) { prefs.swipeTyping = it }
         switchRow(typing, "Smart touch", "Taps between two letters go to the one that makes sense after what you just typed.", { prefs.smartTouch }) { prefs.smartTouch = it }
         switchRow(typing, "Clipboard history", "Keeps things you copy (not passwords) for the clipboard button.", { prefs.clipboardHistory }) { prefs.clipboardHistory = it }
         typing.addView(button("Forget learned words") {

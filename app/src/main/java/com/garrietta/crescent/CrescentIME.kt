@@ -37,6 +37,7 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.SwipeDecoder
 import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.dictation.Dictation
 import com.garrietta.crescent.dictation.DictationContext
@@ -67,6 +68,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     @Volatile private var dict: WordDict? = null
     @Volatile private var corrector: Corrector? = null
     @Volatile private var letterModel: LetterModel? = null
+    @Volatile private var swipeDecoder: SwipeDecoder? = null
 
     private var page = Page.LETTERS
     private var shift = KeyboardView.ShiftState.OFF
@@ -89,8 +91,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private var suggestSeq = 0
     private var shown: List<String> = emptyList()
     private var shownIsClip = false
+    private var shownIsSwipe = false
     private var cachedWord = ""
     private var cachedAuto: Corrector.Candidate? = null
+    /** The last swiped word (as committed) and its alternatives, while the cursor is still right after it. */
+    private data class Swiped(val word: String, val options: List<String>)
+    private var swiped: Swiped? = null
+    private var swipeSeq = 0
 
     // clipboard
     private var clipText: String? = null
@@ -116,6 +123,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 letterModel = lm
                 dict = d
                 corrector = Corrector(d)
+                swipeDecoder = SwipeDecoder(d)
                 main.post { kv?.letterModel = lm }
             } catch (_: Exception) {
             }
@@ -171,6 +179,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        swiped = null
         val pid = Posture.current(this).id
         reserveMm = prefs.reserveMm(pid).toDouble()
         bottomGapMm = prefs.bottomGapMm(pid)
@@ -183,6 +192,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             v.showHints = prefs.showHints
             v.smartTouch = prefs.smartTouch
             v.shaped = prefs.shapedBackground
+            v.swipeTyping = prefs.swipeTyping && !isPassword
             v.tileKeys = prefs.tileKeys
             v.backdrop = prefs.backdrop
             v.lettersPage = page == Page.LETTERS
@@ -216,6 +226,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        swiped?.let { sw ->
+            // the cursor moved away from the swiped word: the next letter starts fresh
+            val before = currentInputConnection?.getTextBeforeCursor(sw.word.length, 0)?.toString()
+            if (newSelStart != newSelEnd || before != sw.word) swiped = null
+        }
         updateShiftAuto()
         main.removeCallbacks(suggestRunnable)
         main.postDelayed(suggestRunnable, 60)
@@ -443,6 +458,18 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             }
         }
         if (repeat) feedback(KeyKind.DELETE)
+        val sw = swiped
+        swiped = null
+        if (!repeat && sw != null) {
+            val before = ic.getTextBeforeCursor(sw.word.length, 0)?.toString()
+            if (before == sw.word) {
+                ic.deleteSurroundingText(sw.word.length, 0)
+                autoSpace = false
+                revert = null
+                afterEdit()
+                return
+            }
+        }
         autoSpace = false
         val r = revert
         revert = null
@@ -466,6 +493,52 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         afterEdit()
     }
 
+    override fun onSwipe(path: FloatArray, keys: Map<Char, FloatArray>, keyW: Float) {
+        val dec = swipeDecoder ?: return
+        val seq = ++swipeSeq
+        bg.execute {
+            val words = try { dec.decode(path, keys, keyW, 4) } catch (_: Exception) { emptyList() }
+            main.post { if (seq == swipeSeq) commitSwipe(words) }
+        }
+    }
+
+    private fun commitSwipe(found: List<String>) {
+        val ic = currentInputConnection ?: return
+        if (found.isEmpty()) {
+            kv?.setNotice("No word matched that swipe")
+            main.postDelayed({ kv?.setNotice(null) }, 1500)
+            return
+        }
+        val upper = shift == KeyboardView.ShiftState.LOCK
+        val cap = shift == KeyboardView.ShiftState.ON
+        fun shape(w: String): String = when {
+            upper -> w.uppercase()
+            w == "i" || w.startsWith("i'") -> w.replaceFirstChar { it.uppercase() }
+            cap -> w.replaceFirstChar { it.uppercase() }
+            else -> w
+        }
+        val options = found.map { shape(it) }
+        val word = options[0]
+        ic.beginBatchEdit()
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+        if (before.isNotEmpty() && !before[0].isWhitespace() && before[0] !in "([{\"“'‘/@#-") {
+            // finish the word before it, the way a space would
+            if (before[0].isLetterOrDigit()) maybeAutocorrect(ic, " ")
+            ic.commitText(" ", 1)
+        }
+        ic.commitText(word, 1)
+        ic.endBatchEdit()
+        autoSpace = false
+        revert = null
+        swiped = Swiped(word, options)
+        if (shift == KeyboardView.ShiftState.ON) {
+            shift = KeyboardView.ShiftState.OFF
+            kv?.shift = shift
+        }
+        feedback(KeyKind.CHAR)
+        afterEdit()
+    }
+
     override fun onCursor(steps: Int) {
         val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         repeat(abs(steps)) { sendDownUpKeyEvents(code) }
@@ -485,6 +558,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         if (fromShiftable && shift != KeyboardView.ShiftState.OFF && t.length == 1) t = t.uppercase()
         val c = t.firstOrNull()
         ic.beginBatchEdit()
+        if (swiped != null && c != null && c.isLetterOrDigit()) ic.commitText(" ", 1)
+        swiped = null
         if (c != null && t.length == 1 && !c.isLetterOrDigit() && c != '\'' && c != '-') {
             // a separator: autocorrect the finished word first
             maybeAutocorrect(ic, t)
@@ -513,6 +588,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     private fun typeSpace() {
         val ic = currentInputConnection ?: return
+        swiped = null
         val now = SystemClock.uptimeMillis()
         ic.beginBatchEdit()
         val before2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
@@ -539,6 +615,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     private fun pressEnter() {
         val ic = currentInputConnection ?: return
+        swiped = null
         val info = currentInputEditorInfo
         autoSpace = false
         maybeAutocorrect(ic, "")
@@ -640,6 +717,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         val ic = currentInputConnection ?: return
         val word = currentWord(ic)
+        val sw = swiped
+        if (sw != null && word == sw.word) {
+            shown = sw.options
+            shownIsClip = false
+            shownIsSwipe = true
+            v.setSuggestions(sw.options, sw.options.indexOf(sw.word))
+            return
+        }
+        shownIsSwipe = false
         if (word.isEmpty()) {
             showClipOrNothing()
             return
@@ -703,6 +789,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         val choice = shown.getOrNull(index)?.removeSurrounding("\"") ?: return
         val word = currentWord(ic)
+        if (shownIsSwipe) {
+            ic.beginBatchEdit()
+            if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
+            ic.commitText(choice, 1)
+            ic.endBatchEdit()
+            swiped = swiped?.copy(word = choice)
+            afterEdit()
+            return
+        }
         if (index == 0) {
             rejected.add(choice.lowercase())
             prefs.addPersonalWord(choice)

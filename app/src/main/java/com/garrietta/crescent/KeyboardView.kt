@@ -55,6 +55,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onStrip(action: StripAction, index: Int)
         fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float)
         fun textBeforeCursor(): String
+        /** A finger swiped across the letters: [path] in view px, [keys] letter -> key centre. */
+        fun onSwipe(path: FloatArray, keys: Map<Char, FloatArray>, keyW: Float)
     }
 
     enum class StripAction { MODE, CLIPBOARD, MIC, SUGGESTION, SETTINGS, HIDE, DICT_CANCEL, DICT_DONE, NOTICE, CALIBRATE, SWAP_SIDE, TWO_THUMBS }
@@ -182,6 +184,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var keysHidden = false
         set(v) { field = v; cancelAllPointers(); layoutSideButtons(); layoutStrip(); rebuildShape(); invalidate() }
     var letterModel: LetterModel? = null
+    /** Swipe across the letters to type a word. */
+    var swipeTyping = true
     var smartTouch = true
     var lettersPage = true
 
@@ -829,9 +833,36 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 polys.add(floatArrayOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
             }
         }
+        // each half reaches out to its own screen edge and down to the bottom, so only its
+        // inner side (and its top) is a free curve
+        val w = width.toFloat()
+        val far = height + outlinePad
+        val rowH = keys.map { min(it.h, it.w) }.sorted().let { if (it.isEmpty()) dp(40f) else it[it.size / 2] }
         for (g in groups) {
             val list = pts[g] ?: continue
-            if (list.size >= 6) polys.add(hull(list.toFloatArray()))
+            if (list.size < 6) continue
+            val leftSide = g == 0
+            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+            var i = 0
+            while (i + 1 < list.size) {
+                minX = min(minX, list[i]); maxX = max(maxX, list[i]); maxY = max(maxY, list[i + 1])
+                i += 2
+            }
+            // top of the outer column (toolbar buttons included)
+            var outerTop = Float.MAX_VALUE
+            // inner edge of the bottom row
+            var innerBottom = if (leftSide) -Float.MAX_VALUE else Float.MAX_VALUE
+            i = 0
+            while (i + 1 < list.size) {
+                val x = list[i]; val y = list[i + 1]
+                val outer = if (leftSide) x < minX + stripH * 2 else x > maxX - stripH * 2
+                if (outer) outerTop = min(outerTop, y)
+                if (y > maxY - rowH * 0.6f) innerBottom = if (leftSide) max(innerBottom, x) else min(innerBottom, x)
+                i += 2
+            }
+            val edge = if (leftSide) -outlinePad else w + outlinePad
+            list.addAll(listOf(edge, outerTop, edge, far, innerBottom, far))
+            polys.add(hull(list.toFloatArray()))
         }
         var sig = 31 * 7 + width
         sig = sig * 31 + height
@@ -911,7 +942,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         drawSideButtons(canvas, t)
         for (p in pointers.values) {
             val k = p.key ?: continue
-            if (p.popup != null) drawPopup(canvas, p, t)
+            if (p.swiping) drawTrail(canvas, p, t)
+            else if (p.popup != null) drawPopup(canvas, p, t)
             else if (showPopup && k.cap.kind == KeyKind.CHAR && !p.committed) drawPreview(canvas, k, p, t)
         }
     }
@@ -1167,6 +1199,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var cursorMode = false
         var cursorAnchor = down.x
         var flick = false
+        /** Finger path while it may still turn into a swipe (x, y, x, y, ...). */
+        var trail: ArrayList<Float>? = null
+        var swiping = false
         var popup: Popup? = null
         var longPress: Runnable? = null
         var repeat: Runnable? = null
@@ -1254,7 +1289,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 // roll-over: a new thumb landing commits the previous letter right away
                 for (p in pointers.values) {
                     val k = p.key ?: continue
-                    if (k.cap.kind == KeyKind.CHAR && !p.committed && p.popup == null && !p.longPressed) commitChar(p)
+                    if (k.cap.kind == KeyKind.CHAR && !p.committed && p.popup == null && !p.longPressed && !p.swiping) commitChar(p)
                 }
                 val s = stripAt(t.x, t.y)
                 if (s != null) {
@@ -1266,6 +1301,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val k = decideKey(t.x, t.y) ?: return true
                 val p = Ptr(id, k, null, 0, t)
                 pointers[id] = p
+                if (swipeTyping && lettersPage && isLetterKey(k) && pointers.size == 1) p.trail = arrayListOf(t.x, t.y)
                 listener.onKeyDown(k)
                 when (k.cap.kind) {
                     KeyKind.DELETE -> {
@@ -1329,6 +1365,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                             }
                         }
                         KeyKind.CHAR -> {
+                            val tr = p.trail
+                            if (tr != null && !p.committed) {
+                                for (h in 0 until e.historySize) {
+                                    tr.add(e.getHistoricalX(i, h)); tr.add(e.getHistoricalY(i, h))
+                                }
+                            }
+                            trackSwipe(p, k, x, y)
+                            if (p.swiping) {
+                                invalidate()
+                                continue
+                            }
                             val l0 = k.curved(p.down.x, p.down.y)
                             val l1 = k.curved(x, y)
                             val dy = l1[1] - l0[1]
@@ -1368,6 +1415,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             return
         }
         val k = p.key ?: return
+        if (p.swiping) {
+            val tr = p.trail
+            if (tr != null) {
+                tr.add(x); tr.add(y)
+                listener.onSwipe(tr.toFloatArray(), letterCenters(), letterKeyWidth())
+            }
+            return
+        }
         when (k.cap.kind) {
             KeyKind.CHAR -> {
                 if (p.committed) return
@@ -1380,6 +1435,62 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             KeyKind.DELETE -> {}
             else -> listener.onKeyCommit(k, p.down)
         }
+    }
+
+    /** Records the path and decides when a press on a letter becomes a swipe across the letters. */
+    private fun trackSwipe(p: Ptr, k: RKey, x: Float, y: Float) {
+        val tr = p.trail ?: return
+        if (p.committed) return
+        if (hypot(x - tr[tr.size - 2], y - tr[tr.size - 1]) > dp(2f)) {
+            tr.add(x); tr.add(y)
+        }
+        if (p.swiping || p.popup != null || p.longPressed) return
+        val dx = x - p.down.x
+        val dy = y - p.down.y
+        // a short pull straight down is a flick for the key's second character, not a swipe
+        val far = abs(dx) > k.w * 0.6f || dy < -k.h * 0.5f || dy > k.h * 1.1f
+        if (!far) return
+        val other = nearestKey(x, y) ?: return
+        if (other === k || !isLetterKey(other)) return
+        p.swiping = true
+        p.flick = false
+        p.longPress?.let { mainHandler.removeCallbacks(it) }
+    }
+
+    private fun letterCenters(): Map<Char, FloatArray> {
+        val m = HashMap<Char, FloatArray>()
+        for (k in keys) if (isLetterKey(k)) m[k.cap.label[0].lowercaseChar()] = floatArrayOf(k.labelX, k.labelY)
+        return m
+    }
+
+    private fun letterKeyWidth(): Float {
+        val ws = keys.filter { isLetterKey(it) }.map { min(it.w, it.h * 1.4f) }.sorted()
+        return if (ws.isEmpty()) dp(36f) else ws[ws.size / 2]
+    }
+
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private fun drawTrail(c: Canvas, p: Ptr, t: KbTheme) {
+        val tr = p.trail ?: return
+        if (tr.size < 4) return
+        val path = Path()
+        path.moveTo(tr[0], tr[1])
+        var i = 2
+        while (i + 1 < tr.size) {
+            // smooth through midpoints
+            val mx = if (i + 3 < tr.size) (tr[i] + tr[i + 2]) / 2 else tr[i]
+            val my = if (i + 3 < tr.size) (tr[i + 1] + tr[i + 3]) / 2 else tr[i + 1]
+            path.quadTo(tr[i], tr[i + 1], mx, my)
+            i += 2
+        }
+        trailPaint.color = t.accent
+        trailPaint.alpha = 200
+        trailPaint.strokeWidth = dp(5f)
+        c.drawPath(path, trailPaint)
     }
 
     private fun commitChar(p: Ptr) {

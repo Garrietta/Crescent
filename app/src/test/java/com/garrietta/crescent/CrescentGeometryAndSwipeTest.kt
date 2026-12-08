@@ -181,33 +181,31 @@ class CrescentGeometryAndSwipeTest {
     // ------------------------------------------------------------------ item 2
 
     /**
-     * Reach-pad scale + inner clearance, derived from the real
-     * `ThumbProfile.reachArc()` (the only JVM-reachable input to the pads)
-     * and the solved layout, mirroring `ErgoEngine.buildScaledReachPad`'s
-     * definition exactly: smallest radial scale of the smoothed reach arc
-     * that encloses every keycap corner + 1.6mm margin, clamped to
-     * [1.00, 1.20]; pad outline = outer arc (+/- 3.5 deg slack) out and an
-     * inner hub curve (0.34 x mean arc radius) back; inner clearance = max
-     * over rows of (distance from the inner-column key centre to the nearest
-     * pad-outline VERTEX - half key width), exactly as Ergo measures it.
+     * Reach-pad scale + inner clearance, from the real
+     * `buildReachPadGeometry()` — the same code `ErgoEngine.reachArcs()`
+     * runs on-device, so this test asserts the real construction instead
+     * of a mirror of it. The scale is the smallest radial scale of the
+     * smoothed reach arc that encloses the reach-zone keycap corners +
+     * 1.6mm margin, clamped to [1.00, 1.20]; the pad's outer edge hugs
+     * the inner-column keys (T/G/B, Y/H/N) at ~4mm — the key envelope,
+     * blended back to the reach arc above the inner column — instead of
+     * leaving the reach arc 10-20mm outside them. Inner clearance = max
+     * over rows of (distance from the inner-column key centre to the
+     * nearest pad-outline VERTEX - half key width), exactly as Ergo
+     * measures it.
      *
-     * STATUS — FAILS on inner clearance only (measured Dec 8 with the
-     * coordinator harness, all three profile variants, board 132x116mm):
-     * required scale is now inside [1.0, 1.20] for all variants; inner
-     * clearance 19.1mm on variant 0 half 0 (limit 4.5mm). What changed:
-     * `ThumbProfile.reachRadius()` now samples bandOut — the comfortable
-     * REACH (outer edge, ~74mm) — instead of bandMid, the rest position
-     * (~54mm); required scales dropped from 1.39-1.60 to within [1.0, 1.20].
-     * What remains: the clearance is measured to sampled outline VERTICES,
-     * and even the true point-to-segment distance is 14-15mm: the pad is
-     * an annular sector around the pivot, so its outer edge sits 10-20mm
-     * outside the lower rows' inner-column keys. The <=4.5mm target needs
-     * a design decision about the pad's inner edge, not just a measurement
-     * fix — the vertex-vs-segment change alone does not close it.
+     * History: the Build 15 merge measured 19.1mm here (variant 0 half 0)
+     * because the pad was a pure annular sector and the inner keys sit
+     * mid-annulus. Garrett's Dec 8 decision — hug the inner keys — plus
+     * the scale redefinition (hug-zone corners are enclosed by the
+     * envelope, so they no longer size the reach arc) closes it: the
+     * redefined scale is 1.02-1.09 across the three profile variants
+     * (the old definition forced 1.22-1.23 on the narrow-reach variant)
+     * and the clearance is <= 4.2mm everywhere.
      * The `ReachPad` itself (scaleFactor / innerEdgeMaxDistMm) is NOT
      * JVM-reachable — it comes from `ErgoEngine.reachArcs()`, which needs an
-     * Android Context — so this test pins the derivation, and the
-     * instrumented test must assert the real ReachPad values.
+     * Android Context — so this test pins the shared geometry the engine
+     * calls, and the instrumented test must assert the real ReachPad values.
      */
     @Test
     fun item2_reachPadsFitKeysWithScale100To120AndTightInnerEdge() {
@@ -218,76 +216,23 @@ class CrescentGeometryAndSwipeTest {
             for (half in 0..1) {
                 val profile = if (half == 0) leftP else rightP
                 val arc = profile.reachArc(32)
-                val meanBaseRadius = arc.map { it.radius }.average().coerceAtLeast(1.0)
                 val halfKeys = solved.filter { it.cluster == half }
-                // Smallest scale enclosing every keycap corner + margin.
-                var requiredScale = 1.02
-                var minPhi = Double.POSITIVE_INFINITY
-                var maxPhi = Double.NEGATIVE_INFINITY
-                for (q in halfKeys) {
-                    for (c in corners(q)) {
-                        val d = dist(c[0], c[1], profile.pivotX, profile.pivotY) + 1.6
-                        val phi = profile.localPhi(c[0], c[1])
-                        minPhi = minOf(minPhi, phi)
-                        maxPhi = maxOf(maxPhi, phi)
-                        requiredScale = maxOf(requiredScale, d / interpArcRadius(arc, phi, meanBaseRadius))
-                    }
+                // Inner column = per row, the key nearest the board centre.
+                val innerKeys = halfKeys.groupBy { it.row }.values.mapNotNull { row ->
+                    if (half == 1) row.minByOrNull { it.x } else row.maxByOrNull { it.x }
                 }
+                val pad = buildReachPadGeometry(profile, arc, halfKeys, innerKeys, boardW, boardH)
                 assertTrue(
-                    "Variant $variant half $half: unclamped reach-pad scale=$requiredScale outside [1.0, 1.20] " +
+                    "Variant $variant half $half: unclamped reach-pad scale=${pad.requiredScale} outside [1.0, 1.20] " +
                         "(the clamped value is vacuous — it is always in range by construction)",
-                    requiredScale in 1.0..1.20,
+                    pad.requiredScale in 1.0..1.20,
                 )
-                val scale = requiredScale.coerceIn(1.0, 1.20)
-                // Pad outline, as Ergo builds it (outer arc + inner hub back).
-                val slack = Math.toRadians(3.5)
-                val aStart = minPhi - slack
-                val aEnd = maxPhi + slack
-                val hull = ArrayList<DoubleArray>()
-                for (i in 0 until 28) {
-                    val phi = aStart + (aEnd - aStart) * i / 27.0
-                    val r = interpArcRadius(arc, phi, meanBaseRadius) * scale
-                    val p = profile.pointAt(phi, r)
-                    hull.add(doubleArrayOf(p[0].coerceIn(0.0, boardW), p[1].coerceIn(0.0, boardH)))
-                }
-                val innerRadius = maxOf(10.0, meanBaseRadius * scale * 0.34)
-                for (i in 27 downTo 0) {
-                    val phi = aStart + (aEnd - aStart) * i / 27.0
-                    val p = profile.pointAt(phi, innerRadius)
-                    hull.add(doubleArrayOf(p[0].coerceIn(0.0, boardW), p[1].coerceIn(0.0, boardH)))
-                }
-                // Inner clearance, Ergo's definition: per row, the key nearest
-                // the board centre; max over rows of (nearest hull vertex - w/2).
-                var maxClearance = 0.0
-                for ((_, row) in halfKeys.groupBy { it.row }) {
-                    val inner = if (half == 1) row.minByOrNull { it.x }!! else row.maxByOrNull { it.x }!!
-                    var nearest = Double.POSITIVE_INFINITY
-                    for (h in hull) nearest = minOf(nearest, dist(h[0], h[1], inner.x, inner.y))
-                    maxClearance = maxOf(maxClearance, nearest - inner.w * 0.5)
-                }
                 assertTrue(
-                    "Variant $variant half $half: inner clearance=$maxClearance mm > 4.5mm",
-                    maxClearance <= 4.5,
+                    "Variant $variant half $half: inner clearance=${pad.innerEdgeMaxDistMm} mm > 4.5mm",
+                    pad.innerEdgeMaxDistMm <= 4.5,
                 )
             }
         }
-    }
-
-    /** Linear interpolation of a reach arc's radius at local angle phi. */
-    private fun interpArcRadius(arc: List<ThumbProfile.ArcPoint>, phi: Double, fallback: Double): Double {
-        if (arc.isEmpty()) return fallback
-        if (phi <= arc.first().phi) return arc.first().radius
-        if (phi >= arc.last().phi) return arc.last().radius
-        for (i in 0 until arc.lastIndex) {
-            val a0 = arc[i]
-            val a1 = arc[i + 1]
-            if (phi in a0.phi..a1.phi) {
-                val span = a1.phi - a0.phi
-                val u = if (abs(span) < 1e-6) 0.0 else (phi - a0.phi) / span
-                return a0.radius + u * (a1.radius - a0.radius)
-            }
-        }
-        return fallback
     }
 
     // ------------------------------------------------------------------ item 3

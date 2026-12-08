@@ -301,74 +301,29 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     /**
      * Smallest reach-shaped pad around [profile]'s pivot enclosing every key
-     * in [halfKeys]: the smoothed reach arc (ThumbProfile.reachArc) scaled
-     * radially until every keycap corner + [REACH_PAD_MARGIN_MM] is inside,
-     * scale clamped to [REACH_PAD_SCALE_MIN, REACH_PAD_SCALE_MAX]. The outer
-     * edge follows the arc over the keys' angular span (+/- pad angle slack);
-     * the inner edge is a smaller concentric hub curve near the pivot, so the
-     * pad follows the key curvature with no flat top strip.
+     * in [halfKeys] — see [buildReachPadGeometry]. The outer edge hugs the
+     * inner-column keys (Build 15 item 2, hug-the-inner-keys decision,
+     * Dec 8): it follows the inner keys' contour at ~4mm instead of leaving
+     * the reach arc 10-20mm outside them, and blends back to the reach arc
+     * above the inner column. The inner edge is a smaller concentric hub
+     * curve near the pivot, so the pad follows the key curvature with no
+     * flat top strip.
      */
     private fun buildScaledReachPad(right: Boolean, profile: ThumbProfile, halfKeys: List<Placed>): ReachPad {
         val baseArc = profile.reachArc(REACH_ARC_SAMPLES)
-        val meanBaseRadius = baseArc.map { it.radius }.average().coerceAtLeast(1.0)
         if (halfKeys.isEmpty()) {
             val outline = baseArc.map { doubleArrayOf(it.x, it.y) }
             return ReachPad(right, profile.pivotX, profile.pivotY, 1.0, outline, 0.0)
         }
-        var requiredScale = 1.02
-        var minPhi = Double.POSITIVE_INFINITY
-        var maxPhi = Double.NEGATIVE_INFINITY
-        for (q in halfKeys) {
-            for (corner in capCornersMm(q)) {
-                val dist = Geo.hypot(corner[0] - profile.pivotX, corner[1] - profile.pivotY) + REACH_PAD_MARGIN_MM
-                val phi = profile.localPhi(corner[0], corner[1])
-                minPhi = minOf(minPhi, phi)
-                maxPhi = maxOf(maxPhi, phi)
-                val localBaseR = interpolateArcRadius(baseArc, phi, meanBaseRadius)
-                requiredScale = maxOf(requiredScale, dist / localBaseR)
-            }
-        }
-        val scale = Geo.clamp(requiredScale, REACH_PAD_SCALE_MIN, REACH_PAD_SCALE_MAX)
-        val padAngleSlack = Math.toRadians(3.5)
-        val aStart = minPhi - padAngleSlack
-        val aEnd = maxPhi + padAngleSlack
-        val boardW = display.widthMm
-        val boardH = display.heightMm
-        val outerCurve = ArrayList<DoubleArray>(PAD_ANGLE_SAMPLES)
-        for (i in 0 until PAD_ANGLE_SAMPLES) {
-            val phi = aStart + (aEnd - aStart) * i.toDouble() / (PAD_ANGLE_SAMPLES - 1)
-            val r = interpolateArcRadius(baseArc, phi, meanBaseRadius) * scale
-            val p = profile.pointAt(phi, r)
-            outerCurve.add(doubleArrayOf(Geo.clamp(p[0], 0.0, boardW), Geo.clamp(p[1], 0.0, boardH)))
-        }
-        // Inner hub curve near the pivot, traced back so the outline closes
-        // along the bottom instead of cutting straight across the top.
-        val innerRadius = maxOf(10.0, meanBaseRadius * scale * 0.34)
-        val innerCurve = ArrayList<DoubleArray>(PAD_ANGLE_SAMPLES)
-        for (i in PAD_ANGLE_SAMPLES - 1 downTo 0) {
-            val phi = aStart + (aEnd - aStart) * i.toDouble() / (PAD_ANGLE_SAMPLES - 1)
-            val p = profile.pointAt(phi, innerRadius)
-            innerCurve.add(doubleArrayOf(Geo.clamp(p[0], 0.0, boardW), Geo.clamp(p[1], 0.0, boardH)))
-        }
-        val hull = ArrayList<DoubleArray>(outerCurve.size + innerCurve.size)
-        hull.addAll(outerCurve)
-        hull.addAll(innerCurve)
-        // Max distance from the inner-column keys to the nearest pad edge
-        // (done-criterion target <= ~4.0mm). Inner column = per row, the key
-        // nearest the board centre on this half (no FingerZone in real code).
+        // Inner column = per row, the key nearest the board centre on this
+        // half (no FingerZone in real code).
         val innerKeys = halfKeys.groupBy { it.row }.values.mapNotNull { row ->
             if (right) row.minByOrNull { it.x } else row.maxByOrNull { it.x }
         }
-        var maxInnerClearance = 0.0
-        for (k in innerKeys) {
-            var nearest = Double.POSITIVE_INFINITY
-            for (hPt in hull) {
-                val d = Geo.hypot(hPt[0] - k.x, hPt[1] - k.y) - k.w * 0.5
-                if (d < nearest) nearest = d
-            }
-            if (nearest > maxInnerClearance) maxInnerClearance = nearest
-        }
-        return ReachPad(right, profile.pivotX, profile.pivotY, scale, hull, maxOf(0.0, maxInnerClearance))
+        val geo = buildReachPadGeometry(
+            profile, baseArc, halfKeys, innerKeys, display.widthMm, display.heightMm,
+        )
+        return ReachPad(right, profile.pivotX, profile.pivotY, geo.scaleFactor, geo.outlineMm, geo.innerEdgeMaxDistMm)
     }
 
     /**
@@ -395,36 +350,6 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             pts.add(doubleArrayOf(x, curvedY))
         }
         return pts
-    }
-
-    /** Full-size rotated-rect corners of a Placed slot, mm, y-up (BL, BR, TR, TL). */
-    private fun capCornersMm(q: Placed): List<DoubleArray> {
-        val c = kotlin.math.cos(q.rot)
-        val s = kotlin.math.sin(q.rot)
-        val hw = q.w / 2
-        val hh = q.h / 2
-        val local = arrayOf(
-            doubleArrayOf(-hw, -hh), doubleArrayOf(hw, -hh),
-            doubleArrayOf(hw, hh), doubleArrayOf(-hw, hh),
-        )
-        return local.map { (lx, ly) -> doubleArrayOf(q.x + lx * c - ly * s, q.y + lx * s + ly * c) }
-    }
-
-    /** Linear interpolation of a reach arc's radius at local angle phi (radians). */
-    private fun interpolateArcRadius(arc: List<ThumbProfile.ArcPoint>, phi: Double, fallback: Double): Double {
-        if (arc.isEmpty()) return fallback
-        if (phi <= arc.first().phi) return arc.first().radius
-        if (phi >= arc.last().phi) return arc.last().radius
-        for (i in 0 until arc.lastIndex) {
-            val a0 = arc[i]
-            val a1 = arc[i + 1]
-            if (phi in a0.phi..a1.phi) {
-                val span = a1.phi - a0.phi
-                val u = if (kotlin.math.abs(span) < 1e-6) 0.0 else (phi - a0.phi) / span
-                return a0.radius + u * (a1.radius - a0.radius)
-            }
-        }
-        return fallback
     }
 
     fun hitOffsetMm(slot: String): DoubleArray = model.hitOffset(slot, params.pitchX, params.pitchY)
@@ -695,3 +620,194 @@ private const val REACH_ARC_SAMPLES = 32
 private const val PAD_ANGLE_SAMPLES = 28
 private const val TOOLBAR_CURVE_SAMPLES = 25
 private const val TOOLBAR_CURVE_GAP_MM = 1.2
+/** Hug-the-inner-keys (Dec 8): angular width of the envelope -> reach-arc
+ *  blend above the inner column, and the key-envelope sampling window in
+ *  units of the pad's angular sample spacing. */
+private const val REACH_PAD_HUG_FADE_DEGREES = 10.0
+private const val REACH_PAD_ENVELOPE_WINDOW_SPACINGS = 1.5
+
+/** Pure result of [buildReachPadGeometry]: the pad outline plus the two
+ *  numbers the item-2 done criteria assert on. */
+data class ReachPadGeometry(
+    /** Unclamped radial scale the reach arc needs (design band 1.00-1.20).
+     *  The clamped value is vacuous (always in range by construction), so
+     *  the test asserts this one. */
+    val requiredScale: Double,
+    /** Clamped scale actually applied to the reach arc. */
+    val scaleFactor: Double,
+    /** Closed outline, mm: outer curve out, inner hub curve back. */
+    val outlineMm: List<DoubleArray>,
+    /** Largest distance from an inner-column key centre to the pad edge, mm
+     *  (done-criterion target <= 4.5mm, about 25dp at 6.3px/mm). */
+    val innerEdgeMaxDistMm: Double,
+)
+
+/** Full-size rotated-rect corners of a Placed slot, mm, y-up (BL, BR, TR, TL). */
+fun capCornersMm(q: Placed): List<DoubleArray> {
+    val c = kotlin.math.cos(q.rot)
+    val s = kotlin.math.sin(q.rot)
+    val hw = q.w / 2
+    val hh = q.h / 2
+    val local = arrayOf(
+        doubleArrayOf(-hw, -hh), doubleArrayOf(hw, -hh),
+        doubleArrayOf(hw, hh), doubleArrayOf(-hw, hh),
+    )
+    return local.map { (lx, ly) -> doubleArrayOf(q.x + lx * c - ly * s, q.y + lx * s + ly * c) }
+}
+
+/** Linear interpolation of a reach arc's radius at local angle phi (radians). */
+private fun interpolateArcRadius(arc: List<ThumbProfile.ArcPoint>, phi: Double, fallback: Double): Double {
+    if (arc.isEmpty()) return fallback
+    if (phi <= arc.first().phi) return arc.first().radius
+    if (phi >= arc.last().phi) return arc.last().radius
+    for (i in 0 until arc.lastIndex) {
+        val a0 = arc[i]
+        val a1 = arc[i + 1]
+        if (phi in a0.phi..a1.phi) {
+            val span = a1.phi - a0.phi
+            val u = if (kotlin.math.abs(span) < 1e-6) 0.0 else (phi - a0.phi) / span
+            return a0.radius + u * (a1.radius - a0.radius)
+        }
+    }
+    return fallback
+}
+
+/**
+ * Builds one thumb's reach pad outline — the pure geometry behind
+ * [ErgoEngine.reachArcs], shared with the JVM item-2 test so the test
+ * asserts the real construction instead of a mirror of it.
+ *
+ * Hug-the-inner-keys (Garrett's Dec 8 decision): the pad's outer edge
+ * follows the inner-column keys' contour at ~4mm instead of leaving the
+ * smoothed reach arc 10-20mm outside them. The pad is an annular sector
+ * around the pivot, and the inner keys sit mid-annulus, so a pure reach
+ * arc can never meet the <= 4.5mm inner-clearance target. The edge is
+ * therefore the key envelope (farthest key corner + [REACH_PAD_MARGIN_MM]
+ * near each sample angle) below the inner column, blended back to the
+ * scaled reach arc above it over [REACH_PAD_HUG_FADE_DEGREES] with a
+ * smoothstep, and never allowed to cut inside the envelope — the pad
+ * still encloses every key with at least the margin to spare. The hub
+ * curve and the valley between the pads are unchanged.
+ *
+ * The scale is redefined to match: it sizes ONLY the reach-arc portion,
+ * from the corners above the hug zone. Hug-zone corners are enclosed by
+ * the envelope, so they no longer size the arc — under the old definition
+ * the inner keys forced scales of 1.22-1.23 on narrow-reach profiles,
+ * outside the 1.00-1.20 design band; the redefined scale is 1.02-1.09
+ * across the three test profile variants.
+ *
+ * @param profile the thumb's profile (pivot + local angles via
+ *  [ThumbProfile.localPhi] / [ThumbProfile.pointAt]).
+ * @param baseArc the smoothed reach arc ([ThumbProfile.reachArc]).
+ * @param halfKeys every key of this half.
+ * @param innerKeys per row, the key nearest the board centre (the inner
+ *  column: T/G/B on the left, Y/H/N on the right).
+ */
+fun buildReachPadGeometry(
+    profile: ThumbProfile,
+    baseArc: List<ThumbProfile.ArcPoint>,
+    halfKeys: List<Placed>,
+    innerKeys: List<Placed>,
+    boardW: Double,
+    boardH: Double,
+): ReachPadGeometry {
+    val meanBaseRadius = baseArc.map { it.radius }.average().coerceAtLeast(1.0)
+    if (halfKeys.isEmpty()) {
+        val outline = baseArc.map { doubleArrayOf(it.x, it.y) }
+        return ReachPadGeometry(1.0, 1.0, outline, 0.0)
+    }
+    // Per-corner radius (+margin) and local angle.
+    var minPhi = Double.POSITIVE_INFINITY
+    var maxPhi = Double.NEGATIVE_INFINITY
+    val cornerD = ArrayList<Double>()
+    val cornerPhi = ArrayList<Double>()
+    for (q in halfKeys) {
+        for (c in capCornersMm(q)) {
+            cornerD.add(Geo.hypot(c[0] - profile.pivotX, c[1] - profile.pivotY) + REACH_PAD_MARGIN_MM)
+            cornerPhi.add(profile.localPhi(c[0], c[1]))
+            minPhi = minOf(minPhi, cornerPhi.last())
+            maxPhi = maxOf(maxPhi, cornerPhi.last())
+        }
+    }
+    // Hug-zone top: highest angle reached by any inner-key corner. The
+    // farthest corner sits ~2 deg above its centre angle, so the centre
+    // angle alone would leave that corner in the reach zone.
+    val phiHugHi = innerKeys.flatMap { capCornersMm(it) }
+        .maxOfOrNull { profile.localPhi(it[0], it[1]) } ?: minPhi
+    // Scale sizes only the reach-arc portion: corners above the hug zone.
+    var requiredScale = 1.02
+    for (i in cornerD.indices) {
+        if (cornerPhi[i] > phiHugHi) {
+            requiredScale = maxOf(requiredScale, cornerD[i] / interpolateArcRadius(baseArc, cornerPhi[i], meanBaseRadius))
+        }
+    }
+    val scale = Geo.clamp(requiredScale, REACH_PAD_SCALE_MIN, REACH_PAD_SCALE_MAX)
+    // Sample angles over the keys' angular span (+/- pad angle slack).
+    val padAngleSlack = Math.toRadians(3.5)
+    val aStart = minPhi - padAngleSlack
+    val aEnd = maxPhi + padAngleSlack
+    val spacing = (aEnd - aStart) / (PAD_ANGLE_SAMPLES - 1)
+    val phis = DoubleArray(PAD_ANGLE_SAMPLES) { aStart + (aEnd - aStart) * it / (PAD_ANGLE_SAMPLES - 1) }
+    // Key envelope per sample: farthest key corner (+margin) within
+    // +/-1.5 sample spacings. Samples with no corner nearby take the
+    // nearest defined value, so the edge never steps out to the reach arc
+    // where there are no keys to cover.
+    val env = DoubleArray(PAD_ANGLE_SAMPLES) { Double.NEGATIVE_INFINITY }
+    for (i in 0 until PAD_ANGLE_SAMPLES) {
+        for (j in cornerD.indices) {
+            if (kotlin.math.abs(cornerPhi[j] - phis[i]) <= REACH_PAD_ENVELOPE_WINDOW_SPACINGS * spacing) {
+                env[i] = maxOf(env[i], cornerD[j])
+            }
+        }
+    }
+    for (i in 0 until PAD_ANGLE_SAMPLES) {
+        if (env[i] == Double.NEGATIVE_INFINITY) {
+            var best = Double.NEGATIVE_INFINITY
+            var bestD = Double.POSITIVE_INFINITY
+            for (j in 0 until PAD_ANGLE_SAMPLES) {
+                if (env[j] != Double.NEGATIVE_INFINITY) {
+                    val d = kotlin.math.abs(j - i).toDouble()
+                    if (d < bestD) { bestD = d; best = env[j] }
+                }
+            }
+            env[i] = if (best == Double.NEGATIVE_INFINITY) Double.NaN else best
+        }
+    }
+    // Blend envelope -> reach arc above the inner column (smoothstep over
+    // the fade), and never let the blend cut inside the envelope: the pad
+    // must enclose every key.
+    val fade = Math.toRadians(REACH_PAD_HUG_FADE_DEGREES)
+    val outerCurve = ArrayList<DoubleArray>(PAD_ANGLE_SAMPLES)
+    for (i in 0 until PAD_ANGLE_SAMPLES) {
+        val rReach = interpolateArcRadius(baseArc, phis[i], meanBaseRadius) * scale
+        val rEnv = if (env[i].isNaN()) rReach else env[i]
+        val t = ((phis[i] - phiHugHi) / fade).coerceIn(0.0, 1.0)
+        val w = 1.0 - (t * t * (3.0 - 2.0 * t))
+        val r = maxOf(w * rEnv + (1.0 - w) * rReach, rEnv)
+        val p = profile.pointAt(phis[i], r)
+        outerCurve.add(doubleArrayOf(Geo.clamp(p[0], 0.0, boardW), Geo.clamp(p[1], 0.0, boardH)))
+    }
+    // Inner hub curve near the pivot, traced back so the outline closes
+    // along the bottom instead of cutting straight across the top.
+    val innerRadius = maxOf(10.0, meanBaseRadius * scale * 0.34)
+    val innerCurve = ArrayList<DoubleArray>(PAD_ANGLE_SAMPLES)
+    for (i in PAD_ANGLE_SAMPLES - 1 downTo 0) {
+        val p = profile.pointAt(phis[i], innerRadius)
+        innerCurve.add(doubleArrayOf(Geo.clamp(p[0], 0.0, boardW), Geo.clamp(p[1], 0.0, boardH)))
+    }
+    val hull = ArrayList<DoubleArray>(outerCurve.size + innerCurve.size)
+    hull.addAll(outerCurve)
+    hull.addAll(innerCurve)
+    // Max distance from the inner-column keys to the nearest pad edge
+    // (done-criterion target <= ~4.0mm).
+    var maxInnerClearance = 0.0
+    for (k in innerKeys) {
+        var nearest = Double.POSITIVE_INFINITY
+        for (hPt in hull) {
+            val d = Geo.hypot(hPt[0] - k.x, hPt[1] - k.y) - k.w * 0.5
+            if (d < nearest) nearest = d
+        }
+        if (nearest > maxInnerClearance) maxInnerClearance = nearest
+    }
+    return ReachPadGeometry(requiredScale, scale, hull, maxOf(0.0, maxInnerClearance))
+}

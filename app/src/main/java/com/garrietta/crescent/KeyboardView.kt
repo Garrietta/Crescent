@@ -213,6 +213,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var shapeSig = 0
     /** How far background shapes run past the screen edges before the outline is smoothed. */
     private val outlinePad get() = dp(11f) * 3 + dp(6f)
+    /**
+     * A plain keyboard: flat top edge across the screen and the toolbar as one straight row.
+     * Only the unfolded split keyboard gets a shaped background and a toolbar riding on the keys.
+     */
+    private val flat: Boolean get() = !shaped || keysHidden || mode != Mode.SPLIT
+    /** Bottom of the toolbar row on a flat keyboard: icons centred in the space above the keys. */
+    private val flatStripBottom: Float get() = (stripH + padTop - dp(4f) + (stripH - dp(6f))) / 2
     private val outlineParams by lazy {
         Outline.Params(cell = dp(2f), sigma = dp(11f), level = dp(6.5f), minGap = dp(4f), blend = dp(3f))
     }
@@ -515,10 +522,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val bw = bandH * 1.05f
         val lift = dp(4f)
         val fallbackTop = stripH + padTop
+        val isFlat = flat
         fun place(action: StripAction, x0: Float) {
-            val top = if (keysHidden) fallbackTop
-            else topBetween(x0 - bw * 0.25f, x0 + bw * 1.25f).let { if (it.isNaN()) fallbackTop else it }
-            val bottom = max(top - lift, bandH + dp(3f))
+            val bottom = if (isFlat) flatStripBottom else {
+                val top = topBetween(x0 - bw * 0.25f, x0 + bw * 1.25f).let { if (it.isNaN()) fallbackTop else it }
+                max(top - lift, bandH + dp(3f))
+            }
             stripRects[action] = RectF(x0, bottom - bandH, x0 + bw, bottom)
         }
         val left = dp(2f)
@@ -536,9 +545,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             place(StripAction.MIC, right - 3 * bw)
             rightGroupLeft = right - 3 * bw
         }
-        if (mode == Mode.FULL) {
-            // one toolbar across the whole keyboard, riding on the top row
-            leftBandPoly = bandPoly(left, right, true, 0f, full = true)
+        if (isFlat) {
+            leftBandPoly = FloatArray(0)
             rightBandPoly = FloatArray(0)
         } else {
             val ramp = max(1f, min(bw * 1.6f, max(0f, rightGroupLeft - leftGroupRight) * 0.3f))
@@ -555,7 +563,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * of the keys, runs off the screen on the outer side, and eases down onto the keys over
      * [ramp] on the inner side so the toolbar flows into the keyboard instead of stepping.
      */
-    private fun bandPoly(b0: Float, b1: Float, rampRight: Boolean, ramp: Float, full: Boolean = false): FloatArray {
+    private fun bandPoly(b0: Float, b1: Float, rampRight: Boolean, ramp: Float): FloatArray {
         val w = width.toFloat()
         val pad = outlinePad
         val step = contourStep / 2
@@ -563,12 +571,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val bw = bandH * 1.05f
         val lift = dp(4f)
         val fallbackTop = stripH + padTop
-        val a = if (rampRight || full) -pad else b0 - ramp
-        val e = if (rampRight && !full) b1 + ramp else w + pad
-        // in the middle of a full keyboard the band is as tall as the suggestion strip needs
-        val midL = leftGroupRight + dp(8f)
-        val midR = rightGroupLeft - dp(8f)
-        val midTop = if (full && midR > midL) topBetween(midL, midR) else Float.NaN
+        val a = if (rampRight) -pad else b0 - ramp
+        val e = if (rampRight) b1 + ramp else w + pad
         val xs = ArrayList<Float>()
         var x = a
         while (x < e) { xs.add(x); x += step }
@@ -580,12 +584,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for ((i, xi) in xs.withIndex()) {
             val xq = xi.coerceIn(0f, w)
             val cx = xi.coerceIn(lo0, hi0)
-            var near = topBetween(cx - bw * 1.3f, cx + bw * 1.3f).let { if (it.isNaN()) fallbackTop else it }
-            if (!midTop.isNaN() && xi > midL - bw && xi < midR + bw) near = min(near, midTop)
+            val near = topBetween(cx - bw * 1.3f, cx + bw * 1.3f).let { if (it.isNaN()) fallbackTop else it }
             val here = topBetween(xq - contourStep, xq + contourStep).let { if (it.isNaN()) near else it }
             val top = max(near - lift - bandH - dp(3f), dp(8f))
             var t = when {
-                full -> 0f
                 rampRight && xi > b1 -> (xi - b1) / ramp
                 !rampRight && xi < b0 -> (b0 - xi) / ramp
                 else -> 0f
@@ -617,8 +619,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             return
         }
         val bandH = stripH - dp(6f)
-        val top = if (keysHidden) stripH + padTop else topBetween(l, r).let { if (it.isNaN()) stripH + padTop else it }
-        val bottom = max(top - dp(4f), bandH + dp(3f))
+        val bottom = if (flat) flatStripBottom else {
+            val top = topBetween(l, r).let { if (it.isNaN()) stripH + padTop else it }
+            max(top - dp(4f), bandH + dp(3f))
+        }
         when (centerContent()) {
             0 -> centerPill.setEmpty()
             3 -> {
@@ -666,14 +670,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shapePath.reset()
             return
         }
-        if (!shaped || keysHidden || keys.isEmpty()) {
+        if (flat || keys.isEmpty()) {
             shapePath.reset()
             shapeSig = 0
-            val r = dp(22f)
+            val r = dp(12f)
             shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             return
         }
-        if (backdrop == "pads" && mode != Mode.FULL) {
+        if (backdrop == "pads") {
             rebuildPads()
             return
         }
@@ -885,7 +889,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Where this view should receive touches (view coordinates). Elsewhere touches go to the app. */
     fun touchRegion(): Region {
         val clip = Region(0, 0, max(1, width), max(1, height))
-        if (!shaped || keysHidden) return clip
+        if (flat) return clip
         val r = Region()
         r.setPath(shapePath, clip)
         val l = (leftGroupRight + dp(8f)).toInt()
@@ -1024,7 +1028,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         val content = centerContent()
         if (content == 0 || centerPill.isEmpty) return
-        if (!(shaped && mode == Mode.FULL) || keysHidden) {
+        if (!flat) {
             paint.style = Paint.Style.FILL
             paint.color = t.panel
             val pr = centerPill.height() / 2

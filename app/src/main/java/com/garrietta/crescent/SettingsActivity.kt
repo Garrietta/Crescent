@@ -156,7 +156,7 @@ class SettingsActivity : Activity() {
         choiceRow(fit, "Key style", listOf("caps" to "Keycaps that fan with your thumb", "tiles" to "Tiles that fill the space"),
             { if (prefs.tileKeys) "tiles" else "caps" }) { prefs.tileKeys = it == "tiles"; prefs.bumpErgo() }
         switchRow(fit, "Keyboard-shaped background", "Only the keys get a background; taps outside go to the app.", { prefs.shapedBackground }) { prefs.shapedBackground = it }
-        choiceRow(fit, "Background shape", listOf("pads" to "Split pads", "flow" to "Flowing to the bottom"),
+        choiceRow(fit, "Split keyboard background", listOf("pads" to "Rounded pads", "flow" to "Flowing to the bottom"),
             { prefs.backdrop }) { prefs.backdrop = it; prefs.bumpErgo() }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

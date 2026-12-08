@@ -58,7 +58,7 @@ A notice lets you undo the last adjustment. Settings can freeze the layout, rese
 
 - **Split keyboard (unfolded):** each half is laid out like a split desk keyboard, with a tall thumb **space key** on its inner side, reaching from the bottom row up past the end of the row above.
 - **Key style** (Settings, Fit to your hands): *Keycaps that fan with your thumb* (separate rounded keys that turn along your thumb's arc) or *Tiles that fill the space* (trapezoids that share their edges, frequent keys slightly larger). Either way a tap anywhere between keys still goes to the nearest one.
-- **Background shape:** *Split pads* (one rounded pad under each half) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). The folded keyboard always uses the flowing shape.
+- **Split keyboard background:** *Rounded pads* (one pad under each half) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). Only the unfolded split keyboard is shaped: the folded and one-thumb keyboards have a flat top edge with the toolbar in one straight row.
 
 ## Dictation
 

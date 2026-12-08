@@ -71,28 +71,37 @@ public final class Templates {
         out.add(new KeySpec(slot, cluster, row, gx, w, defaultFreq(slot), pRight));
     }
 
-    /** Full-width keyboard (cover screen, one-thumb modes). */
-    public static KeySpec[] full() {
-        return full(true, true);
+    /** Classic split points: letters per row typed by the left thumb (t|y, g|h, b|n). */
+    public static final int[] CLASSIC_SPLIT = {5, 5, 5};
+    public static final int ROW0 = 10, ROW1 = 9, ROW2 = 7;
+
+    private static double prior(int i, int leftCount) {
+        if (i < leftCount - 1) return 0;
+        if (i == leftCount - 1) return 0.25;
+        if (i == leftCount) return 0.75;
+        return 1;
     }
 
-    /**
-     * @param yLeft  the left thumb usually types y
-     * @param bRight the right thumb usually types b
-     */
-    public static KeySpec[] full(boolean yLeft, boolean bRight) {
+    /** Full-width keyboard (cover screen, one-thumb modes). */
+    public static KeySpec[] full() {
+        return full(CLASSIC_SPLIT);
+    }
+
+    /** @param split letters per row (top, home, bottom) that the left thumb usually types */
+    public static KeySpec[] full(int[] split) {
         List<KeySpec> k = new ArrayList<>();
-        for (int c = 0; c < 10; c++) {
-            double pr = c < 5 ? 0 : 1;
-            if (c == 5 && yLeft) pr = 0.3;
+        for (int c = 0; c < ROW0; c++) {
+            double pr = prior(c, split[0]);
             add(k, "r0c" + c, pr < 0.5 ? 0 : 1, 0, 0.5 + c, 1, pr);
         }
-        for (int c = 0; c < 9; c++) add(k, "r1c" + c, c < 5 ? 0 : 1, 1, 1.0 + c, 1, c < 5 ? 0 : 1);
+        for (int c = 0; c < ROW1; c++) {
+            double pr = prior(c, split[1]);
+            add(k, "r1c" + c, pr < 0.5 ? 0 : 1, 1, 1.0 + c, 1, pr);
+        }
         add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
-        for (int c = 1; c <= 7; c++) {
-            double pr = c <= 5 ? 0 : 1;
-            if (c == 5 && bRight) pr = 0.7;
-            add(k, "r2c" + c, pr < 0.5 ? 0 : 1, 2, 1.5 + (c - 1) + 0.5, 1, pr);
+        for (int c = 1; c <= ROW2; c++) {
+            double pr = prior(c - 1, split[2]);
+            add(k, "r2c" + c, pr < 0.5 ? 0 : 1, 2, 2.0 + (c - 1), 1, pr);
         }
         add(k, "r2c8", 1, 2, 9.25, 1.5, 1);
         add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
@@ -105,46 +114,46 @@ public final class Templates {
     }
 
     public static KeySpec[] split() {
-        return split(true, true);
+        return split(CLASSIC_SPLIT);
     }
 
     /**
-     * Ergonomic split keyboard (unfolded / landscape). Each half is its own grid,
-     * positions follow a real staggered keyboard so muscle memory carries over.
+     * Ergonomic split keyboard (unfolded / landscape). Each half is its own grid.
+     * Positions keep a real keyboard's stagger so muscle memory carries over;
+     * {@code split} says how many letters of each row live on the left half.
      */
-    public static KeySpec[] split(boolean yLeft, boolean bRight) {
+    public static KeySpec[] split(int[] split) {
+        int s0 = (int) Geo.clamp(split[0], 2, ROW0 - 2);
+        int s1 = (int) Geo.clamp(split[1], 2, ROW1 - 2);
+        int s2 = (int) Geo.clamp(split[2], 1, ROW2 - 1);
         List<KeySpec> k = new ArrayList<>();
-        // ---- left half (x in key units from its outer edge)
-        for (int c = 0; c < 5; c++) add(k, "r0c" + c, 0, 0, 0.5 + c, 1, 0);
-        if (yLeft) add(k, "r0c5", 0, 0, 5.5, 1, 0);
-        for (int c = 0; c < 5; c++) add(k, "r1c" + c, 0, 1, 1.0 + c, 1, 0);
+        // ---- left half: same x as a full keyboard
+        for (int c = 0; c < s0; c++) add(k, "r0c" + c, 0, 0, 0.5 + c, 1, 0);
+        for (int c = 0; c < s1; c++) add(k, "r1c" + c, 0, 1, 1.0 + c, 1, 0);
         add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
-        for (int c = 1; c <= 4; c++) add(k, "r2c" + c, 0, 2, 2.0 + (c - 1), 1, 0);
-        if (!bRight) add(k, "r2c5", 0, 2, 6.0, 1, 0);
+        for (int c = 0; c < s2; c++) add(k, "r2c" + (c + 1), 0, 2, 2.0 + c, 1, 0);
+        double leftEdge = Math.max(5.0, Math.max(s0, Math.max(0.5 + s1, 1.5 + s2)));
         add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
         add(k, "r3c1", 0, 3, 1.875, 1.25, 0);
-        add(k, SPACE_L, 0, 3, 4.25, 3.5, 0);
-        // ---- right half (x in key units from its inner edge)
-        double o = yLeft ? 0.0 : 1.0;          // shift the right half's top row if y stays right
-        if (!yLeft) add(k, "r0c5", 1, 0, 0.5, 1, 1);
-        for (int c = 6; c < 10; c++) add(k, "r0c" + c, 1, 0, 1.0 + (c - 6) + o * 0.5, 1, 1);
-        add(k, "r2c8", 1, 0, 5.25 + o * 0.5, 1.5, 1);
-        for (int c = 5; c < 9; c++) add(k, "r1c" + c, 1, 1, 0.5 + (c - 5), 1, 1);
-        add(k, "r3c5", 1, 1, 5.0, 2.0, 1);
-        if (bRight) add(k, "r2c5", 1, 2, 0.5, 1, 1);
-        add(k, "r2c6", 1, 2, 1.5, 1, 1);
-        add(k, "r2c7", 1, 2, 2.5, 1, 1);
-        add(k, "r3c2", 1, 2, 3.5, 1, 1);
-        add(k, "r3c4", 1, 2, 4.5, 1, 1);
+        add(k, SPACE_L, 0, 3, 2.5 + (leftEdge - 2.5) / 2, leftEdge - 2.5, 0);
+        // ---- right half: full-keyboard x shifted so its inner edge starts at 0
+        double origin = Math.min(s0, Math.min(0.5 + s1, 1.5 + s2));
+        for (int c = s0; c < ROW0; c++) add(k, "r0c" + c, 1, 0, 0.5 + c - origin, 1, 1);
+        add(k, "r2c8", 1, 0, 10.75 - origin, 1.5, 1);
+        for (int c = s1; c < ROW1; c++) add(k, "r1c" + c, 1, 1, 1.0 + c - origin, 1, 1);
+        add(k, "r3c5", 1, 1, 10.5 - origin, 2.0, 1);
+        for (int c = s2; c < ROW2; c++) add(k, "r2c" + (c + 1), 1, 2, 2.0 + c - origin, 1, 1);
+        add(k, "r3c2", 1, 2, 9.0 - origin, 1, 1);
+        add(k, "r3c4", 1, 2, 10.0 - origin, 1, 1);
         add(k, SPACE_R, 1, 3, 2.0, 4.0, 1);
         return k.toArray(new KeySpec[0]);
     }
 
     public static KeySpec[] forMode(LayoutSolver.Mode mode) {
-        return forMode(mode, true, true);
+        return forMode(mode, CLASSIC_SPLIT);
     }
 
-    public static KeySpec[] forMode(LayoutSolver.Mode mode, boolean yLeft, boolean bRight) {
-        return mode == LayoutSolver.Mode.SPLIT ? split(yLeft, bRight) : full(yLeft, bRight);
+    public static KeySpec[] forMode(LayoutSolver.Mode mode, int[] split) {
+        return mode == LayoutSolver.Mode.SPLIT ? split(split) : full(split);
     }
 }

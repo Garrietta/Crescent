@@ -42,9 +42,18 @@ class Prefs(context: Context) {
     var keyHeight: Float get() = flt("keyHeight", 1f); set(v) = setFlt("keyHeight", v)
     /** 0 = plain grid, 1 = default ergonomic fit, 1.6 = strongly sculpted. */
     var sculpt: Float get() = flt("sculpt", 1f); set(v) = setFlt("sculpt", v)
-    /** Split layout: y sits on the left half, b on the right half. */
+    /** Split layout: y sits on the left half, b on the right half (older setting, seeds splitRows). */
     var splitYLeft: Boolean get() = bool("splitYLeft", true); set(v) = setBool("splitYLeft", v)
     var splitBRight: Boolean get() = bool("splitBRight", true); set(v) = setBool("splitBRight", v)
+
+    /** How many letters of each row (top, home, bottom) the left thumb types. */
+    var splitRows: IntArray
+        get() = intArrayOf(
+            sp.getInt("split0", if (splitYLeft) 6 else 5),
+            sp.getInt("split1", 5),
+            sp.getInt("split2", if (splitBRight) 4 else 5),
+        )
+        set(v) = sp.edit().putInt("split0", v[0]).putInt("split1", v[1]).putInt("split2", v[2]).apply()
     var shapedBackground: Boolean get() = bool("shaped", true); set(v) = setBool("shaped", v)
     /** Bumped whenever setup or settings change the geometry, so the keyboard reloads. */
     var ergoVersion: Int get() = sp.getInt("ergoVersion", 0); set(v) = sp.edit().putInt("ergoVersion", v).apply()

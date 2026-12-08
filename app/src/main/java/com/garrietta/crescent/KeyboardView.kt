@@ -73,6 +73,28 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         /** Row curvature (1/px). Positive: row arches like ∩; negative: like ∪. */
         var kappa = 0f
         val outline = Path()
+        /** The key's tile (trapezoid filling the space), view px: TL, TR, BR, BL. */
+        var tile: FloatArray? = null
+        /** Tile shifted by the learned aim offset, for hit-testing. */
+        var hitTile: FloatArray? = null
+        var labelX = cx
+        var labelY = cy
+
+        fun inTile(x: Float, y: Float): Boolean {
+            val p = hitTile ?: return false
+            var inside = false
+            val n = p.size / 2
+            var j = n - 1
+            for (i in 0 until n) {
+                val xi = p[2 * i]
+                val yi = p[2 * i + 1]
+                val xj = p[2 * j]
+                val yj = p[2 * j + 1]
+                if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+                j = i
+            }
+            return inside
+        }
 
         /** Touch point -> (along-row, across-row) coordinates relative to the hit centre, following the curve. */
         fun curved(x: Float, y: Float): FloatArray {
@@ -126,6 +148,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var placed: Array<Placed> = emptyArray()
     private var caps: Map<String, KeyCap> = emptyMap()
     private var hitOffsets: Map<String, DoubleArray> = emptyMap()
+    private var cellsMm: Map<String, DoubleArray> = emptyMap()
     private var display: DisplayMm? = null
     private var topEdgeMm = 40.0
     private var assumedGapMm = 0f
@@ -198,8 +221,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     fun dp(v: Float): Float = v * resources.displayMetrics.density
 
     fun setLayout(placed: Array<Placed>, caps: Map<String, KeyCap>, hitOffsets: Map<String, DoubleArray>,
-                  display: DisplayMm, topEdgeMm: Double, gapMm: Float, mode: Mode, theme: KbTheme, calibrated: Boolean) {
+                  display: DisplayMm, topEdgeMm: Double, gapMm: Float, mode: Mode, theme: KbTheme, calibrated: Boolean,
+                  cells: Map<String, DoubleArray> = emptyMap()) {
         this.placed = placed
+        this.cellsMm = cells
         this.caps = caps
         this.hitOffsets = hitOffsets
         this.display = display
@@ -300,11 +325,57 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             keys.add(RKey(q.slot, cap, cx, cy, (q.w * d.pxPerMmX).toFloat(), (q.h * d.pxPerMmY).toFloat(),
                 (-Math.toDegrees(q.rot)).toFloat(), hx, hy, group, q.row, q.gx))
         }
-        computeCurvature()
-        for (k in keys) buildOutline(k)
+        buildTiles(d)
         layoutStrip()
         layoutSideButtons()
         rebuildShape()
+    }
+
+    private fun buildTiles(d: DisplayMm) {
+        val gap = dp(2.6f) / d.pxPerMmX.toDouble() // visual gap between tiles, in mm
+        for (k in keys) {
+            val cell = cellsMm[k.slot]
+            if (cell == null) {
+                buildOutline(k)
+                continue
+            }
+            val inset = com.garrietta.crescent.core.KeyCells.inset(cell, gap)
+            val n = inset.size / 2
+            val px = FloatArray(inset.size)
+            for (i in 0 until n) {
+                px[2 * i] = (inset[2 * i] * d.pxPerMmX - loc[0]).toFloat()
+                px[2 * i + 1] = (height - (inset[2 * i + 1] - assumedGapMm) * d.pxPerMmY).toFloat()
+            }
+            k.tile = px
+            val off = hitOffsets[k.slot]
+            val dx = if (off != null) (off[0] * d.pxPerMmX).toFloat() else 0f
+            val dy = if (off != null) -(off[1] * d.pxPerMmY).toFloat() else 0f
+            val full = FloatArray(cell.size)
+            for (i in 0 until n) {
+                full[2 * i] = (cell[2 * i] * d.pxPerMmX - loc[0]).toFloat() + dx
+                full[2 * i + 1] = (height - (cell[2 * i + 1] - assumedGapMm) * d.pxPerMmY).toFloat() + dy
+            }
+            k.hitTile = full
+            var sx = 0f
+            var sy = 0f
+            for (i in 0 until n) {
+                sx += px[2 * i]
+                sy += px[2 * i + 1]
+            }
+            k.labelX = sx / n
+            k.labelY = sy / n
+            // path in the key's rotated frame, centred on its label point
+            val p = k.outline
+            p.reset()
+            for (i in 0 until n) {
+                val ox = px[2 * i] - k.labelX
+                val oy = px[2 * i + 1] - k.labelY
+                val lx = ox * k.c + oy * k.s
+                val ly = -ox * k.s + oy * k.c
+                if (i == 0) p.moveTo(lx, ly) else p.lineTo(lx, ly)
+            }
+            p.close()
+        }
     }
 
     private fun rowsOf(): Map<Pair<Int, Int>, List<RKey>> =
@@ -430,7 +501,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         sideButtons[StripAction.TWO_THUMBS] = RectF(cx - size / 2, mid + dp(8f), cx + size / 2, mid + size + dp(8f))
     }
 
-    /** Background outline: the key rows (inflated and merged) plus the toolbar pills. */
+    /**
+     * Background: one solid shape per thumb cluster. Its top follows the top row,
+     * its inner side follows the innermost keys, and it runs down to the bottom
+     * (the navigation bar) and out to the screen edge on the outer side. The
+     * toolbar pills join it. Everything else stays transparent.
+     */
     private fun rebuildShape() {
         shapePath.reset()
         if (width == 0 || height == 0) return
@@ -439,46 +515,82 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             return
         }
-        val padS = dp(7f)
-        val padV = dp(8f)
+        val pad = dp(6f).toDouble()
+        val h = height.toFloat()
+        val w = width.toFloat()
         val acc = Path()
-        for ((_, row) in rowsOf()) {
-            val poly = Path()
-            var first = true
-            for (k in row) {
-                val hw = k.w / 2 + padS
-                for (i in 0..6) {
-                    k.viewPoint(-hw + 2 * hw * i / 6, -k.h / 2 - padV, pt)
-                    if (first) {
-                        poly.moveTo(pt[0], pt[1])
-                        first = false
-                    } else poly.lineTo(pt[0], pt[1])
-                }
-            }
-            for (k in row.asReversed()) {
-                val hw = k.w / 2 + padS
-                for (i in 0..6) {
-                    k.viewPoint(hw - 2 * hw * i / 6, k.h / 2 + padV, pt)
-                    poly.lineTo(pt[0], pt[1])
-                }
-            }
-            poly.close()
-            acc.op(poly, Path.Op.UNION)
+        fun quad(a: Float, b: Float, c: Float, d: Float, e: Float, f: Float, g: Float, i: Float) {
+            val q = Path()
+            q.moveTo(a, b); q.lineTo(c, d); q.lineTo(e, f); q.lineTo(g, i); q.close()
+            acc.op(q, Path.Op.UNION)
         }
+        for (k in keys) {
+            val t = k.tile
+            val poly: FloatArray = if (t != null) {
+                val dbl = DoubleArray(t.size) { t[it].toDouble() }
+                val out = com.garrietta.crescent.core.KeyCells.inset(dbl, -pad - dp(1.3f))
+                FloatArray(out.size) { out[it].toFloat() }
+            } else {
+                k.viewPoint(-k.w / 2 - pad.toFloat(), -k.h / 2 - pad.toFloat(), pt); val x0 = pt[0]; val y0 = pt[1]
+                k.viewPoint(k.w / 2 + pad.toFloat(), -k.h / 2 - pad.toFloat(), pt); val x1 = pt[0]; val y1 = pt[1]
+                k.viewPoint(k.w / 2 + pad.toFloat(), k.h / 2 + pad.toFloat(), pt); val x2 = pt[0]; val y2 = pt[1]
+                k.viewPoint(-k.w / 2 - pad.toFloat(), k.h / 2 + pad.toFloat(), pt); val x3 = pt[0]; val y3 = pt[1]
+                floatArrayOf(x0, y0, x1, y1, x2, y2, x3, y3)
+            }
+            // the tile itself (TL, TR, BR, BL)
+            quad(poly[0], poly[1], poly[2], poly[3], poly[4], poly[5], poly[6], poly[7])
+            // down to the bottom of the keyboard
+            quad(poly[6], poly[7], poly[4], poly[5], poly[4], h, poly[6], h)
+        }
+        // out to the screen edge on the outer side of each row
+        val leftOuter = mode == Mode.FULL || mode == Mode.ONE_LEFT
+        val rightOuter = mode == Mode.FULL || mode == Mode.ONE_RIGHT
+        for ((key, row) in rowsOf()) {
+            val first = row.first()
+            val last = row.last()
+            val toLeft = leftOuter || (mode == Mode.SPLIT && key.first == 0)
+            val toRight = rightOuter || (mode == Mode.SPLIT && key.first == 1)
+            if (toLeft) {
+                val t = first.tile
+                if (t != null) {
+                    quad(0f, t[1] - pad.toFloat(), t[0], t[1] - pad.toFloat(), t[6], h, 0f, h)
+                }
+            }
+            if (toRight) {
+                val t = last.tile
+                if (t != null) {
+                    quad(t[2], t[3] - pad.toFloat(), w, t[3] - pad.toFloat(), w, h, t[4], h)
+                }
+            }
+        }
+        // toolbar pills, joined to the keys below them when they are close
         val pr = (stripH - dp(8f)) / 2
-        val pills = Path()
-        pills.addRoundRect(leftPill, pr, pr, Path.Direction.CW)
-        pills.addRoundRect(rightPill, pr, pr, Path.Direction.CW)
-        acc.op(pills, Path.Op.UNION)
+        for (pill in listOf(leftPill, rightPill)) {
+            if (pill.isEmpty) continue
+            val pp = Path()
+            pp.addRoundRect(pill, pr, pr, Path.Direction.CW)
+            acc.op(pp, Path.Op.UNION)
+            var top = Float.MAX_VALUE
+            for (k in keys) {
+                val t = k.tile ?: continue
+                for (i in 0 until t.size / 2) {
+                    if (t[2 * i] in pill.left..pill.right) top = min(top, t[2 * i + 1])
+                }
+            }
+            if (top < Float.MAX_VALUE && top - pill.bottom < dp(70f)) {
+                val c = Path()
+                c.addRect(pill.left, pill.centerY(), pill.right, top + dp(4f), Path.Direction.CW)
+                acc.op(c, Path.Op.UNION)
+            }
+        }
         for ((_, r) in sideButtons) {
             val c = Path()
             c.addRoundRect(r, r.height() / 2, r.height() / 2, Path.Direction.CW)
             acc.op(c, Path.Op.UNION)
         }
         if (navInsetPx > 0) {
-            // we draw behind the navigation bar: give it the keyboard's colour, full width
             val nb = Path()
-            nb.addRect(0f, (height - navInsetPx).toFloat() - dp(2f), width.toFloat(), height.toFloat(), Path.Direction.CW)
+            nb.addRect(0f, h - navInsetPx - dp(2f), w, h, Path.Direction.CW)
             acc.op(nb, Path.Op.UNION)
         }
         shapePath.set(acc)
@@ -531,7 +643,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun drawKey(c: Canvas, k: RKey, t: KbTheme) {
         val pressed = isPressed(k)
         c.save()
-        c.translate(k.cx, k.cy)
+        c.translate(k.labelX, k.labelY)
         c.rotate(k.rotDeg)
         keyPaint.color = keyColor(k, t, pressed)
         keyPaint.pathEffect = CornerPathEffect(min(dp(9f), k.h * 0.22f))
@@ -553,8 +665,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 if (showHints && hint != null) {
                     text.color = t.textDim
                     text.textSize = ih * 0.2f
-                    k.localPoint(k.w * 0.3f, -k.h * 0.26f, pt)
-                    c.drawText(hint, pt[0], pt[1] + text.textSize * 0.35f, text)
+                    c.drawText(hint, k.w * 0.3f, -k.h * 0.26f + text.textSize * 0.35f, text)
                 }
             }
             KeyKind.SHIFT -> Icons.shift(c, 0f, 0f, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
@@ -763,6 +874,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     /** Geometric nearest key, measured along the curve. */
     private fun nearestKey(x: Float, y: Float): RKey? {
+        for (k in keys) if (k.inTile(x, y)) return k
         var inside: RKey? = null
         var insideD = Float.MAX_VALUE
         var best: RKey? = null

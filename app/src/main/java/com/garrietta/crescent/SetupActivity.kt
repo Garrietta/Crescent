@@ -279,8 +279,15 @@ class SetupActivity : Activity() {
 
         val mode = ErgoEngine.modeFor(prefs, posture, display)
         val params = ErgoEngine.paramsFor(prefs, display, mode, reserveForPreview())
-        val keys = LayoutSolver.solve(Templates.forMode(mode, prefs.splitYLeft, prefs.splitBRight), mode, l, r, null, null, params, null, null)
-        view.preview = CalibrationView.Preview(l, r, keys)
+        val keys = LayoutSolver.solve(Templates.forMode(mode, prefs.splitRows), mode, l, r, null, null, params, null, null)
+        val freq = HashMap<String, Double>()
+        for (k in Templates.forMode(mode, prefs.splitRows)) freq[k.slot] = k.freq
+        val cells = try {
+            com.garrietta.crescent.core.KeyCells.build(keys, freq, mode == LayoutSolver.Mode.SPLIT, params.pitchX, params.pitchY)
+        } catch (_: Exception) {
+            emptyMap<String, DoubleArray>()
+        }
+        view.preview = CalibrationView.Preview(l, r, keys, cells)
         view.mode = CalibrationView.NONE
         view.guideRight = null
 
@@ -313,7 +320,8 @@ class SetupActivity : Activity() {
 
         class Stroke(val pts: ArrayList<FloatArray>, val color: Int, val step: Int, var pending: Boolean)
         class Dot(val x: Float, val y: Float, val color: Int, val step: Int)
-        class Preview(val left: ThumbProfile, val right: ThumbProfile, val keys: Array<LayoutSolver.Placed>)
+        class Preview(val left: ThumbProfile, val right: ThumbProfile, val keys: Array<LayoutSolver.Placed>,
+                      val cells: Map<String, DoubleArray>)
 
         var mode = NONE
         var guideRight: Boolean? = null
@@ -431,25 +439,36 @@ class SetupActivity : Activity() {
                 c.drawPath(path, paint)
             }
             val d = display()
+            val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            keyPaint.style = Paint.Style.FILL
+            keyPaint.color = 0xFF3A3A40.toInt()
+            keyPaint.pathEffect = android.graphics.CornerPathEffect(6 * dens)
             for (k in p.keys) {
+                val cell = p.cells[k.slot]
+                if (cell != null) {
+                    val inset = com.garrietta.crescent.core.KeyCells.inset(cell, 0.45)
+                    val kp = Path()
+                    for (i in 0 until inset.size / 2) {
+                        val q = toPx(inset[2 * i], inset[2 * i + 1])
+                        if (i == 0) kp.moveTo(q[0], q[1]) else kp.lineTo(q[0], q[1])
+                    }
+                    kp.close()
+                    c.drawPath(kp, keyPaint)
+                }
                 val ctr = toPx(k.x, k.y)
-                c.save()
-                c.translate(ctr[0], ctr[1])
-                c.rotate((-Math.toDegrees(k.rot)).toFloat())
-                val w = (k.w * d.pxPerMmX).toFloat()
                 val h = (k.h * d.pxPerMmY).toFloat()
-                rect.set(-w / 2 + 2 * dens, -h / 2 + 2 * dens, w / 2 - 2 * dens, h / 2 - 2 * dens)
-                paint.style = Paint.Style.FILL
-                paint.color = 0xFF3A3A40.toInt()
-                c.drawRoundRect(rect, 6 * dens, 6 * dens, paint)
                 val label = Pages.letters[k.slot]?.label ?: ""
                 if (label.length == 1 && label[0].isLetter()) {
+                    c.save()
+                    c.translate(ctr[0], ctr[1])
+                    c.rotate((-Math.toDegrees(k.rot)).toFloat())
+                    paint.style = Paint.Style.FILL
                     paint.color = 0xFFF2F2F5.toInt()
                     paint.textAlign = Paint.Align.CENTER
                     paint.textSize = h * 0.4f
                     c.drawText(label, 0f, -(paint.ascent() + paint.descent()) / 2, paint)
+                    c.restore()
                 }
-                c.restore()
             }
         }
 

@@ -3,6 +3,7 @@ package com.garrietta.crescent
 import android.content.Context
 import com.garrietta.crescent.core.AdaptiveModel
 import com.garrietta.crescent.core.Geo
+import com.garrietta.crescent.core.KeyCells
 import com.garrietta.crescent.core.KeySpec
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.StrainField
@@ -181,16 +182,16 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         classifier.setOrientations(left.touchOrientation, right.touchOrientation)
         classifier.reset()
         params = paramsFor(prefs, d, m, reserveMm)
-        specs = Templates.forMode(m, prefs.splitYLeft, prefs.splitBRight)
+        specs = Templates.forMode(m, prefs.splitRows)
         loadModeData()
         loadedKey = key
         return true
     }
 
     private fun signature(): String = String.format(
-        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%b|%b",
+        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
-        prefs.splitYLeft, prefs.splitBRight,
+        prefs.splitRows.joinToString(","),
     )
 
     private fun loadModeData() {
@@ -235,9 +236,22 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         index()
     }
 
+    /** Key tiles (trapezoids filling the space), display mm, per slot. */
+    var cells: Map<String, DoubleArray> = emptyMap(); private set
+
     private fun index() {
         bySlot.clear()
         for (q in layout) bySlot[q.slot] = q
+        val freq = HashMap<String, Double>()
+        var total = 0.0
+        for (k in specs) total += k.freq
+        val mean = if (specs.isNotEmpty()) total / specs.size else 1.0
+        for (k in specs) freq[k.slot] = k.freq / mean
+        cells = try {
+            KeyCells.build(layout, freq, mode == Mode.SPLIT, params.pitchX, params.pitchY)
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     fun placed(slot: String): Placed? = bySlot[slot]
@@ -352,13 +366,18 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             return 0
         }
         val solved = LayoutSolver.solve(specs, mode, left, right, model.fieldL, model.fieldR, params, layout, targets)
-        val committed = model.commit(layout, solved, params.pitchX)
-        var moved = 0
         val old = HashMap<String, Placed>()
         for (q in layout) old[q.slot] = q
+        // Only keys with evidence move; everything else stays exactly where the user knows it is.
+        val pinned = solved.map { q ->
+            val o = old[q.slot]
+            if (o != null && !targets.containsKey(q.slot)) o.copy() else q
+        }.toTypedArray()
+        val committed = model.commit(layout, pinned, params.pitchX)
+        var moved = 0
         for (q in committed) {
             val o = old[q.slot] ?: continue
-            if (hypot(q.x - o.x, q.y - o.y) > 0.05) moved++
+            if (hypot(q.x - o.x, q.y - o.y) > 0.25) moved++
         }
         prev = layout
         layout = committed

@@ -152,8 +152,7 @@ class SettingsActivity : Activity() {
             prefs.sculpt = it / 100f; prefs.bumpErgo()
         }
 
-        switchRow(fit, "Split: type y with the left thumb", null, { prefs.splitYLeft }) { prefs.splitYLeft = it; prefs.bumpErgo() }
-        switchRow(fit, "Split: type b with the right thumb", null, { prefs.splitBRight }) { prefs.splitBRight = it; prefs.bumpErgo() }
+        splitEditor(fit)
         switchRow(fit, "Keyboard-shaped background", "Only the keys get a background; taps outside go to the app.", { prefs.shapedBackground }) { prefs.shapedBackground = it }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -440,6 +439,56 @@ class SettingsActivity : Activity() {
         })
         parent.addView(head)
         parent.addView(bar, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** Lets the user move the middle keys of each row between the two halves of the split keyboard. */
+    private fun splitEditor(parent: LinearLayout) {
+        parent.addView(TextView(this).apply {
+            text = "Split keyboard: which thumb types each key"
+            textSize = 15f
+            setTextColor(textMain)
+            setPadding(0, dp(14), 0, dp(2))
+        })
+        hint(parent, "Blue keys go on the left half, orange on the right. Tap a key near the middle to move it (and anything between it and the gap) to the other side.")
+        val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+        val left = 0xFF3D6FB6.toInt()
+        val right = accent
+        for (r in rows.indices) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER
+            val chips = ArrayList<TextView>()
+            fun paint() {
+                val split = prefs.splitRows[r]
+                for ((i, tv) in chips.withIndex()) {
+                    tv.background = GradientDrawable().apply {
+                        setColor(if (i < split) left else right)
+                        cornerRadius = dp(8).toFloat()
+                    }
+                }
+            }
+            for ((i, ch) in rows[r].withIndex()) {
+                val tv = TextView(this).apply {
+                    text = ch.toString()
+                    textSize = 16f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setOnClickListener {
+                        val v = prefs.splitRows
+                        val maxLeft = rows[r].length - if (r == 2) 1 else 2
+                        val minLeft = if (r == 2) 1 else 2
+                        v[r] = (if (i < v[r]) i else i + 1).coerceIn(minLeft, maxLeft)
+                        prefs.splitRows = v
+                        prefs.bumpErgo()
+                        paint()
+                    }
+                }
+                chips.add(tv)
+                row.addView(tv, LinearLayout.LayoutParams(dp(30), dp(36)).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) })
+            }
+            paint()
+            parent.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     private fun choiceRow(parent: LinearLayout, title: String, options: List<Pair<String, String>>, get: () -> String, set: (String) -> Unit) {

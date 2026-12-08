@@ -189,9 +189,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     }
 
     private fun signature(): String = String.format(
-        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d",
+        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
-        prefs.splitRows.joinToString(","), if (mode == Mode.SPLIT) Templates.VERSION else 0,
+        prefs.splitRows.joinToString(","), if (mode == Mode.SPLIT) Templates.VERSION else 0, LayoutSolver.VERSION,
     )
 
     private fun loadModeData() {
@@ -258,8 +258,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     fun placed(slot: String): Placed? = bySlot[slot]
 
     /** What to draw. As keycaps, keys fan out around the thumb that types them. */
-    fun visualLayout(caps: Boolean): Array<Placed> =
-        if (caps) LayoutSolver.fanned(layout, mode, left, right) else layout
+    fun visualLayout(caps: Boolean): Array<Placed> = layout
 
     /** Top edge of the keys (mm above the display bottom). */
     fun topEdgeMm(): Double = LayoutSolver.topEdge(layout)

@@ -34,6 +34,8 @@ public final class LayoutSolver {
         /** 0 = plain straight grid, 1 = default ergonomic fit, up to 1.6 = strongly sculpted. */
         public double comfortWeight = 1.0;
         public double strainWeight = 1.0;
+        /** Every row follows one smooth curve (and the rows of a half share a family of curves). */
+        public boolean rowAxis = true;
         public int iterations = 600;
     }
 
@@ -68,6 +70,11 @@ public final class LayoutSolver {
     private static final double K_REPEL = 4.0;
     private static final double K_ORDER = 3.0;
     private static final double K_TARGET = 2.0;
+    private static final double K_AXIS = 0.9;
+    /** Bumped when the solver's geometry changes, so stored layouts are solved again. */
+    public static final int VERSION = 2;
+    /** Exponent of the curve family: y = yF + b * sqrt(1 - t^AXIS_N), flat outside, bending down toward the middle. */
+    public static final double AXIS_N = 3.0;
     /** Cap on the comfort pull per key, so comfort can bend the layout but never tangle it. */
     private static final double MAX_COMFORT_FORCE = 2.4;
 
@@ -105,6 +112,7 @@ public final class LayoutSolver {
         q.xMin = p.xMin; q.xMax = p.xMax; q.yMin = p.yMin; q.yMax = p.yMax;
         q.comfortWeight = 0;
         q.strainWeight = 0;
+        q.rowAxis = p.rowAxis;
         q.iterations = 80;
         return q;
     }
@@ -144,6 +152,11 @@ public final class LayoutSolver {
         final List<int[]> rowNeighbours = new ArrayList<>(); // per key: left, right (or -1)
         final int[] above;
         Map<String, double[]> targets;
+        /**
+         * Smooth row axes. Per key: kind 1 = curve family of a half {1, xo, side, a, yF, b},
+         * kind 2 = quadratic {2, c0, c1, c2}, kind 3 = slope only {3, slope}; null = none.
+         */
+        double[][] axis;
 
         Solver(KeySpec[] keys, Mode mode, ThumbProfile left, ThumbProfile right,
                StrainField sl, StrainField sr, Params p) {
@@ -328,7 +341,18 @@ public final class LayoutSolver {
             for (int it = 0; it < iters; it++) {
                 Arrays.fill(fx, 0);
                 Arrays.fill(fy, 0);
-                if (it % 5 == 0) updateRotations();
+                if (it % 5 == 0) {
+                    computeAxes();
+                    updateRotations();
+                }
+                // every row is drawn onto its smooth curve
+                if (axis != null) {
+                    for (int i = 0; i < n; i++) {
+                        double[] ax = axis[i];
+                        if (ax == null || (ax[0] != 1 && ax[0] != 2)) continue;
+                        fy[i] += K_AXIS * (axisY(ax, x[i]) - y[i]);
+                    }
+                }
                 double kc = K_COMFORT * p.comfortWeight;
                 if (withComfort && kc > 0) {
                     final double h = 0.4;
@@ -448,6 +472,14 @@ public final class LayoutSolver {
         }
 
         void updateRotations() {
+            if (axis != null) {
+                boolean ok = true;
+                for (int i = 0; i < n; i++) if (axis[i] == null) { ok = false; break; }
+                if (ok) {
+                    for (int i = 0; i < n; i++) rot[i] = Geo.clamp(Math.atan(axisSlope(axis[i], x[i])), -1.0, 1.0);
+                    return;
+                }
+            }
             double[] r = new double[n];
             boolean[] has = new boolean[n];
             for (int i = 0; i < n; i++) {
@@ -477,6 +509,150 @@ public final class LayoutSolver {
             System.arraycopy(sm, 0, rot, 0, n);
         }
 
+        // -------------------------------------------------------- row axes
+
+        /**
+         * Fits one smooth curve per row. A half (split or one-thumb) gets a family of curves
+         * y = yF + b_r * sqrt(1 - t^N), t = distance from the outer screen edge / a: flat at the
+         * outer edge and bending down toward the middle, all heading for the same point at the
+         * bottom (the inner foot of the pad), each row with its own height b_r averaged from its
+         * keys. A full-width keyboard gets one gentle quadratic per row, curvature shared.
+         */
+        void computeAxes() {
+            if (!p.rowAxis) { axis = null; return; }
+            axis = new double[n][];
+            int groups = mode == Mode.SPLIT ? 2 : 1;
+            for (int g = 0; g < groups; g++) {
+                if (mode == Mode.FULL) quadraticAxes(g); else familyAxes(g);
+            }
+            // a tall key (thumb space) lines up with its nearest neighbour in the rows it spans
+            for (int i = 0; i < n; i++) {
+                if (!tall(i)) continue;
+                int best = -1;
+                double bd = Double.MAX_VALUE;
+                for (int j = 0; j < n; j++) {
+                    if (j == i || tall(j) || group[j] != group[i] || axis[j] == null) continue;
+                    if (keys[j].row != keys[i].row && keys[j].row != keys[i].row - 1) continue;
+                    double d = Geo.hypot(x[j] - x[i], y[j] - y[i]);
+                    if (d < bd) { bd = d; best = j; }
+                }
+                axis[i] = new double[]{3, best < 0 ? 0 : axisSlope(axis[best], x[best])};
+            }
+            for (int i = 0; i < n; i++) if (axis[i] == null) axis[i] = new double[]{3, rot.length > i ? Math.tan(rot[i]) : 0};
+        }
+
+        private void familyAxes(int g) {
+            boolean leftSide = mode == Mode.ONE_LEFT || (mode == Mode.SPLIT && g == 0);
+            double side = leftSide ? 1 : -1;
+            double xo = leftSide ? p.xMin - 1.2 : p.xMax + 1.2;
+            double yF = p.yMin;
+            double maxTop = -Double.MAX_VALUE, maxDx = 0;
+            for (int i = 0; i < n; i++) {
+                if (group[i] != g) continue;
+                maxTop = Math.max(maxTop, y[i] + hmm[i] / 2);
+                maxDx = Math.max(maxDx, side * (x[i] - xo) + wmm[i] / 2);
+            }
+            if (maxTop <= yF) return;
+            // the half's pad: from the outer edge (above the keys and the toolbar) down to the
+            // bottom; its reach a is the smallest that keeps every key inside
+            double B = (maxTop - yF) + p.pitchY;
+            double m = 0.3 * p.pitchY;
+            double a = maxDx + 0.5 * p.pitchX;
+            for (int i = 0; i < n; i++) {
+                if (group[i] != g) continue;
+                for (int cx = -1; cx <= 1; cx += 2) {
+                    double dx = side * (x[i] + cx * wmm[i] / 2 - xo) + m;
+                    double q = Math.min(0.97, (y[i] + hmm[i] / 2 - yF + m) / B);
+                    if (dx <= 0 || q <= 0) continue;
+                    a = Math.max(a, dx / Math.cbrt(1 - q * q));
+                }
+            }
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = rowOf(g, r);
+                double num = 0, den = 0;
+                for (int i : row) {
+                    if (tall(i)) continue;
+                    double t = Geo.clamp(side * (x[i] - xo) / a, 0, 0.97);
+                    double e = Math.sqrt(1 - Math.pow(t, AXIS_N));
+                    num += wmm[i] * (y[i] - yF) / e;
+                    den += wmm[i];
+                }
+                if (den <= 0) continue;
+                double b = num / den;
+                for (int i : row) if (!tall(i)) axis[i] = new double[]{1, xo, side, a, yF, b};
+            }
+        }
+
+        private void quadraticAxes(int g) {
+            double[][] coef = new double[4][];
+            double c2sum = 0;
+            int c2n = 0;
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = rowOf(g, r);
+                if (row.size() < 3) continue;
+                coef[r] = fitQuadratic(row, Double.NaN);
+                c2sum += coef[r][2];
+                c2n++;
+            }
+            double c2mean = c2n == 0 ? 0 : c2sum / c2n;
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = rowOf(g, r);
+                if (row.isEmpty()) continue;
+                // rows share most of their curvature so they read as one family
+                double c2 = coef[r] != null ? 0.4 * coef[r][2] + 0.6 * c2mean : c2mean;
+                double[] c = fitQuadratic(row, c2);
+                for (int i : row) if (!tall(i)) axis[i] = new double[]{2, c[0], c[1], c[2]};
+            }
+        }
+
+        /** Weighted least-squares y = c0 + c1 x + c2 x^2 (c2 fixed if not NaN). */
+        private double[] fitQuadratic(List<Integer> row, double fixedC2) {
+            double xm = 0, wsum = 0;
+            for (int i : row) { xm += wmm[i] * x[i]; wsum += wmm[i]; }
+            xm /= wsum;
+            if (!Double.isNaN(fixedC2)) {
+                // a line through (x, y - c2 x^2), in centred x
+                double sx = 0, sy = 0, sxx = 0, sxy = 0;
+                for (int i : row) {
+                    double w = wmm[i], u = x[i] - xm, v = y[i] - fixedC2 * x[i] * x[i];
+                    sx += w * u; sy += w * v; sxx += w * u * u; sxy += w * u * v;
+                }
+                double det = wsum * sxx - sx * sx;
+                double c1 = Math.abs(det) < 1e-9 ? 0 : (wsum * sxy - sx * sy) / det;
+                double c0u = (sy - c1 * sx) / wsum;
+                return new double[]{c0u - c1 * xm, c1, fixedC2};
+            }
+            double[][] A = new double[3][4];
+            for (int i : row) {
+                double w = wmm[i], u = x[i] - xm, v = y[i];
+                double[] f = {1, u, u * u};
+                for (int a = 0; a < 3; a++) {
+                    for (int b = 0; b < 3; b++) A[a][b] += w * f[a] * f[b];
+                    A[a][3] += w * f[a] * v;
+                }
+            }
+            double[] sol = solve3(A);
+            if (sol == null) return new double[]{y[row.get(0)], 0, 0};
+            // back to plain x: y = s0 + s1 (x - xm) + s2 (x - xm)^2
+            double c2 = sol[2], c1 = sol[1] - 2 * sol[2] * xm, c0 = sol[0] - sol[1] * xm + sol[2] * xm * xm;
+            return new double[]{c0, c1, c2};
+        }
+
+        private double[] solve3(double[][] A) {
+            for (int c = 0; c < 3; c++) {
+                int piv = c;
+                for (int r = c + 1; r < 3; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+                if (Math.abs(A[piv][c]) < 1e-9) return null;
+                double[] t = A[c]; A[c] = A[piv]; A[piv] = t;
+                for (int r = 0; r < 3; r++) {
+                    if (r == c) continue;
+                    double f = A[r][c] / A[c][c];
+                    for (int k = c; k < 4; k++) A[r][k] -= f * A[c][k];
+                }
+            }
+            return new double[]{A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]};
+        }
+
         Placed[] export() {
             Placed[] out = new Placed[n];
             for (int i = 0; i < n; i++) {
@@ -489,74 +665,27 @@ public final class LayoutSolver {
 
     // ------------------------------------------------------------------ helpers
 
-    /**
-     * Angles for keycap-style keys: each key turns to face the base of the thumb
-     * that types it (its top points away from the thumb's pivot), so keys fan out
-     * along the thumb's arc the way they do on a split desk keyboard. A little of
-     * the row's own angle is kept so neighbours never swing into each other.
-     * A full-width keyboard (both thumbs) keeps its row angles.
-     */
-    public static Placed[] fanned(Placed[] keys, Mode mode, ThumbProfile left, ThumbProfile right) {
-        if (mode == Mode.FULL) return keys;
-        Placed[] out = new Placed[keys.length];
-        double[] d = new double[keys.length];
-        Map<String, double[]> rowMean = new HashMap<>();
-        for (int i = 0; i < keys.length; i++) {
-            Placed q = keys[i];
-            boolean useRight = mode == Mode.ONE_RIGHT || (mode == Mode.SPLIT && q.cluster == 1);
-            ThumbProfile t = useRight ? right : left;
-            double facing = Math.atan2(q.y - t.pivotY, q.x - t.pivotX) - Math.PI / 2;
-            d[i] = Geo.wrap(facing - q.rot);
-            double[] m = rowMean.computeIfAbsent(q.cluster + ":" + q.row, k -> new double[2]);
-            m[0] += d[i];
-            m[1] += 1;
+    static double axisY(double[] ax, double x) {
+        if (ax[0] == 1) {
+            double xo = ax[1], side = ax[2], a = ax[3], yF = ax[4], b = ax[5];
+            double t = Geo.clamp(side * (x - xo) / a, 0, 0.97);
+            return yF + b * Math.sqrt(1 - Math.pow(t, AXIS_N));
         }
-        double[] off = new double[keys.length];
-        for (int i = 0; i < keys.length; i++) {
-            double[] m = rowMean.get(keys[i].cluster + ":" + keys[i].row);
-            off[i] = Geo.clamp(0.5 * (d[i] - m[0] / Math.max(1, m[1])), -0.12, 0.12);
-        }
-        // never let the fan swing two keycaps into each other: calm the pair down until they clear
-        for (int pass = 0; pass < 6; pass++) {
-            boolean hit = false;
-            for (int i = 0; i < keys.length; i++) {
-                for (int j = i + 1; j < keys.length; j++) {
-                    Placed a = keys[i], b = keys[j];
-                    if (a.cluster != b.cluster && mode == Mode.SPLIT) continue;
-                    if (off[i] == 0 && off[j] == 0) continue;
-                    double reach = 0.5 * (Math.max(a.w, a.h) + Math.max(b.w, b.h));
-                    if (Math.abs(a.x - b.x) > reach || Math.abs(a.y - b.y) > reach) continue;
-                    double g = 0.05 * Math.min(a.h, b.h);
-                    if (capsOverlap(a, a.rot + off[i], b, b.rot + off[j], g)) {
-                        off[i] *= 0.4;
-                        off[j] *= 0.4;
-                        if (pass == 5) { off[i] = 0; off[j] = 0; }
-                        hit = true;
-                    }
-                }
-            }
-            if (!hit) break;
-        }
-        for (int i = 0; i < keys.length; i++) {
-            Placed q = keys[i].copy();
-            q.rot = q.rot + off[i];
-            out[i] = q;
-        }
-        return out;
+        if (ax[0] == 2) return ax[1] + ax[2] * x + ax[3] * x * x;
+        return Double.NaN;
     }
 
-    /** Do two keycaps (rectangles shrunk by g on every side) overlap? Separating-axis test. */
-    private static boolean capsOverlap(Placed a, double ra, Placed b, double rb, double g) {
-        double ahw = a.w / 2 - g, ahh = a.h / 2 - g, bhw = b.w / 2 - g, bhh = b.h / 2 - g;
-        double[] axes = {ra, ra + Math.PI / 2, rb, rb + Math.PI / 2};
-        for (double th : axes) {
-            double ux = Math.cos(th), uy = Math.sin(th);
-            double pa = ahw * Math.abs(Math.cos(ra) * ux + Math.sin(ra) * uy) + ahh * Math.abs(-Math.sin(ra) * ux + Math.cos(ra) * uy);
-            double pb = bhw * Math.abs(Math.cos(rb) * ux + Math.sin(rb) * uy) + bhh * Math.abs(-Math.sin(rb) * ux + Math.cos(rb) * uy);
-            double dist = Math.abs((b.x - a.x) * ux + (b.y - a.y) * uy);
-            if (dist >= pa + pb) return false;
+    static double axisSlope(double[] ax, double x) {
+        if (ax[0] == 1) {
+            double xo = ax[1], side = ax[2], a = ax[3], b = ax[5];
+            double t = Geo.clamp(side * (x - xo) / a, 0, 0.97);
+            double e = Math.sqrt(1 - Math.pow(t, AXIS_N));
+            double dEdt = -AXIS_N * Math.pow(t, AXIS_N - 1) / (2 * Math.max(1e-3, e));
+            return b * dEdt * side / a;
         }
-        return true;
+        if (ax[0] == 2) return ax[2] + 2 * ax[3] * x;
+        if (ax[0] == 3) return ax[1];
+        return 0;
     }
 
     /** Largest distance any key moved between two layouts (mm). */

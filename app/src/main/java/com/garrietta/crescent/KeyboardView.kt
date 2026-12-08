@@ -29,6 +29,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Draws the fitted layout and turns touches into key events.
@@ -226,9 +227,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val flatStripBottom: Float get() = (stripH + padTop - dp(4f) + (stripH - dp(6f))) / 2
     private val outlineParams by lazy {
         Outline.Params(cell = dp(2f), sigma = dp(11f), level = dp(6.5f), minGap = dp(4f), blend = dp(3f))
-    }
-    private val padParams by lazy {
-        Outline.Params(cell = dp(2f), sigma = dp(13f), level = dp(10f), minGap = dp(7f), blend = dp(4f))
     }
     private var leftGroupRight = 0f
     private var rightGroupLeft = 0f
@@ -802,12 +800,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * One rounded pad under each half, like the case of a split desk keyboard: the
-     * smooth outline of everything on that half (keys and its toolbar buttons),
-     * with a comfortable margin and generous curves.
+     * One pad under each half of the split keyboard, like a split desk keyboard's case.
+     * It fills out to its own screen edge and down to the bottom; its top and inner side are
+     * a single smooth curve, y = foot - b * sqrt(1 - t^3) with t = distance from the outer
+     * edge / a: flat over the outer keys and the toolbar, bending down toward the middle to
+     * meet the bottom at the pad's foot. The rows of keys are fitted to the same family of
+     * curves (see LayoutSolver), so they head for the same place. a is the smallest reach
+     * that keeps every key and button of the half inside, with a margin.
      */
     private fun rebuildPads() {
-        val polys = ArrayList<FloatArray>()
+        val w = width.toFloat()
+        val h = height.toFloat()
         val groups = keys.map { it.group }.distinct()
         val pts = HashMap<Int, ArrayList<Float>>()
         val span = HashMap<Int, FloatArray>()
@@ -822,74 +825,70 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 i += 2
             }
         }
-        // toolbar buttons join the half they sit over; any others get a small pad of their own
-        val margin = stripH
+        val acc = Path()
+        // toolbar buttons belong to the half they sit over
         for ((_, r) in stripRects) {
             val cx = r.centerX()
-            val g = groups.firstOrNull { gg -> span[gg]?.let { cx >= it[0] - margin && cx <= it[1] + margin } == true }
-            if (g != null) {
-                pts[g]?.addAll(listOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
-            } else {
-                polys.add(floatArrayOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
-            }
+            val g = groups.firstOrNull { gg -> span[gg]?.let { cx >= it[0] - stripH && cx <= it[1] + stripH } == true }
+            if (g != null) pts[g]?.addAll(listOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
+            else acc.addRoundRect(r, r.height() / 2, r.height() / 2, Path.Direction.CW)
         }
-        // each half reaches out to its own screen edge and down to the bottom, so only its
-        // inner side (and its top) is a free curve
-        val w = width.toFloat()
-        val far = height + outlinePad
-        val rowH = keys.map { min(it.h, it.w) }.sorted().let { if (it.isEmpty()) dp(40f) else it[it.size / 2] }
+        val pad = outlinePad
+        val foot = h - navInsetPx
+        val m = dp(10f)
         for (g in groups) {
             val list = pts[g] ?: continue
             if (list.size < 6) continue
             val leftSide = g == 0
-            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-            var i = 0
-            while (i + 1 < list.size) {
-                minX = min(minX, list[i]); maxX = max(maxX, list[i]); maxY = max(maxY, list[i + 1])
-                i += 2
-            }
-            // top of the outer column (toolbar buttons included)
-            var outerTop = Float.MAX_VALUE
-            // inner edge of the bottom row
-            var innerBottom = if (leftSide) -Float.MAX_VALUE else Float.MAX_VALUE
-            i = 0
-            while (i + 1 < list.size) {
-                val x = list[i]; val y = list[i + 1]
-                val outer = if (leftSide) x < minX + stripH * 2 else x > maxX - stripH * 2
-                if (outer) outerTop = min(outerTop, y)
-                if (y > maxY - rowH * 0.6f) innerBottom = if (leftSide) max(innerBottom, x) else min(innerBottom, x)
-                i += 2
-            }
-            val edge = if (leftSide) -outlinePad else w + outlinePad
-            list.addAll(listOf(edge, outerTop, edge, far, innerBottom, far))
-            polys.add(hull(list.toFloatArray()))
-        }
-        var sig = 31 * 7 + width
-        sig = sig * 31 + height
-        for (poly in polys) for (v in poly) sig = sig * 31 + (v * 2).toInt()
-        for ((_, r) in sideButtons) {
-            sig = sig * 31 + r.left.toInt()
-            sig = sig * 31 + r.top.toInt()
-        }
-        if (sig == shapeSig && !shapePath.isEmpty) return
-        shapeSig = sig
-        val buttons = sideButtons.values.toList()
-        val outline = Outline.build(width, height, outlinePad, padParams) { c, paint ->
-            val q = Path()
-            for (poly in polys) {
-                q.rewind()
-                q.moveTo(poly[0], poly[1])
-                var i = 2
-                while (i + 1 < poly.size) {
-                    q.lineTo(poly[i], poly[i + 1])
-                    i += 2
+            val side = if (leftSide) 1f else -1f
+            val xo = if (leftSide) 0f else w
+            var minY = Float.MAX_VALUE
+            var i = 1
+            while (i < list.size) { minY = min(minY, list[i]); i += 2 }
+            var b = (foot - minY + m) * 1.06f
+            val cap = w / 2 - dp(6f)
+            var a = 0f
+            for (attempt in 0 until 12) {
+                a = 0f
+                var j = 0
+                while (j + 1 < list.size) {
+                    val dx = side * (list[j] - xo) + m
+                    val q = (foot - list[j + 1] + m) / b
+                    if (dx > 0f && q > 0f) {
+                        a = if (q >= 0.999f) Float.MAX_VALUE else max(a, dx / Math.cbrt((1f - q * q).toDouble()).toFloat())
+                    }
+                    j += 2
                 }
-                q.close()
-                c.drawPath(q, paint)
+                if (a <= cap) break
+                b *= 1.1f // not enough room: give the pad a higher top so it can reach further in
             }
-            for (r in buttons) c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint)
+            a = min(a, cap)
+            val p = Path()
+            p.moveTo(xo - side * pad, foot - b)
+            val steps = 72
+            for (k in 0..steps) {
+                val u = k / steps.toFloat()
+                val t = 1f - (1f - u) * (1f - u) // denser where the curve turns down
+                val e = sqrt(max(0f, 1f - t * t * t))
+                p.lineTo(xo + side * a * t, foot - b * e)
+            }
+            p.lineTo(xo + side * a, h + pad)
+            p.lineTo(xo - side * pad, h + pad)
+            p.close()
+            acc.op(p, Path.Op.UNION)
         }
-        shapePath.set(outline)
+        if (navInsetPx > 0) {
+            val nb = Path()
+            nb.addRect(-pad, foot - dp(1f), w + pad, h + pad, Path.Direction.CW)
+            acc.op(nb, Path.Op.UNION)
+        }
+        for ((_, r) in sideButtons) {
+            val c = Path()
+            c.addRoundRect(r, r.height() / 2, r.height() / 2, Path.Direction.CW)
+            acc.op(c, Path.Op.UNION)
+        }
+        shapeSig = 0
+        shapePath.set(acc)
     }
 
     /** Convex hull of a few points (x0, y0, x1, y1, ...), as a polygon. */

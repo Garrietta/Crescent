@@ -287,7 +287,7 @@ class SetupActivity : Activity() {
         } catch (_: Exception) {
             emptyMap<String, DoubleArray>()
         }
-        val shown = if (prefs.tileKeys) keys else LayoutSolver.fanned(keys, mode, l, r)
+        val shown = keys
         view.preview = CalibrationView.Preview(l, r, shown, if (prefs.tileKeys) cells else emptyMap())
         view.mode = CalibrationView.NONE
         view.guideRight = null

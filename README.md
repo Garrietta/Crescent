@@ -38,6 +38,10 @@ Keys are rotated to follow their row, so they face the thumb's arc. The same sol
 - the fanned split halves on the main screen,
 - the one-thumb fan.
 
+### Smooth rows
+
+After every solve and every adjustment, each row is fitted with one smooth curve and the keys are drawn onto it, turned to follow it. On the split keyboard the rows of a half share a family of curves with the pad's inner edge: flat toward the outer edge, bending down toward the middle, all heading for the pad's foot at the bottom. On the folded keyboard each row is a gentle arc, with the rows sharing most of their curvature.
+
 ### 3. Learning while you type
 
 Every press is logged relative to the key centre and broken down relative to the thumb that made it:
@@ -58,7 +62,7 @@ A notice lets you undo the last adjustment. Settings can freeze the layout, rese
 
 - **Split keyboard (unfolded):** each half is laid out like a split desk keyboard, with a tall thumb **space key** on its inner side, reaching from the bottom row up past the end of the row above.
 - **Key style** (Settings, Fit to your hands): *Keycaps that fan with your thumb* (separate rounded keys that turn along your thumb's arc) or *Tiles that fill the space* (trapezoids that share their edges, frequent keys slightly larger). Either way a tap anywhere between keys still goes to the nearest one.
-- **Split keyboard background:** *Rounded pads* (each half filled out to its screen edge and down to the bottom, with a smooth curve along its inner side and top) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). Only the unfolded split keyboard is shaped: the folded and one-thumb keyboards have a flat top edge with the toolbar in one straight row.
+- **Split keyboard background:** *Rounded pads* (each half filled out to its screen edge and down to the bottom; its top and inner side are one smooth curve set by how far your keys reach, flat over the outer keys and bending down to meet the bottom) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). Only the unfolded split keyboard is shaped: the folded and one-thumb keyboards have a flat top edge with the toolbar in one straight row.
 
 ## Dictation
 

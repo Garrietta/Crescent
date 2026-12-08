@@ -67,9 +67,16 @@ Tap the orange mic and tap again to finish, or hold it while you speak.
 
 **Command mode:** select text, tap the mic and say what to do with it, for example "make this friendlier", "translate to Spanish" or "bullet points". This works with Gemini, with Whisper plus a clean-up model, and with Google speech plus a Gemini key.
 
+## Typing test
+
+Settings → **Typing test – tune key positions**. Type the phrases shown; every tap (including the ones you fix) is matched to the letter you meant, so Crescent learns exactly where your thumbs land for each key. **Apply to my fit** moves the keys; run it a few times to keep refining.
+
 ## Typing extras
 
-- System spell-checker suggestions, and autocorrect. Backspace right after a correction undoes it.
+- Autocorrect that knows the keyboard (neighbouring-key slips, doubled or swapped letters, missing apostrophes), plus word completions. Backspace right after a correction undoes it and remembers the word.
+- Smart touch: a tap that lands between two letters goes to the one that fits what you just typed.
+- Clipboard history (with pins), an emoji panel, and inline autofill chips from your password manager.
+- The keyboard's background follows the shape of the keys; taps outside it go to the app.
 - Auto-capitalisation, and double-space for a period.
 - Long-press, or flick down, for the character in a key's corner. Long-press also gives accents.
 - Slide along the space bar to move the cursor. Hold space to switch keyboards.
@@ -91,3 +98,5 @@ app/src/main/java/com/garrietta/crescent/
 The `core` package has no Android dependencies, so it can be compiled and simulated on any JVM.
 
 The APK is signed with `app/crescent-debug.keystore`, a throwaway sideload key with the password `android`, so that updates install over each other. Use your own key if you ever publish the app.
+
+Word frequencies come from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0).

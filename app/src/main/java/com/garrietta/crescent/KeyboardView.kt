@@ -899,7 +899,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     when (k.cap.kind) {
                         KeyKind.SPACE -> {
                             val stepPx = dp(11f)
-                            if (!p.cursorMode && abs(x - p.down.x) > dp(18f)) {
+                            if (!p.cursorMode && abs(x - p.down.x) > dp(30f)) {
                                 p.cursorMode = true
                                 p.cursorAnchor = x
                                 p.longPress?.let { mainHandler.removeCallbacks(it) }

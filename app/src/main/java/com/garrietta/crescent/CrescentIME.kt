@@ -512,8 +512,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val now = SystemClock.uptimeMillis()
         ic.beginBatchEdit()
         val before2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-        if (prefs.doubleSpacePeriod && allowAutoCap && !training && now - lastSpaceTime < 1200 && before2.length == 2 &&
-            before2[1] == ' ' && before2[0].isLetterOrDigit()) {
+        // double-tap space -> ". " (works in every field except passwords and the typing test)
+        if (prefs.doubleSpacePeriod && !isPassword && !training && now - lastSpaceTime < 1500 && before2.length == 2 &&
+            before2[1] == ' ' && (before2[0].isLetterOrDigit() || before2[0] in ")\"'”’")) {
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             lastSpaceTime = 0

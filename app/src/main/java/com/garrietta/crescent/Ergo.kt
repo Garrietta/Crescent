@@ -286,17 +286,17 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     //  - Angles are the real ThumbProfile's LOCAL phi (radians), via
     //    profile.localPhi / reachRadius / pointAt — no world-angle degrees.
 
-    /** Reach-shaped pads + toolbar curve for the engine's current layout. */
+    /** Reach-shaped pads + toolbar curve + canopy wave for the engine's current layout. */
     fun reachArcs(): ReachArcs = reachArcs(layout, tiles)
 
-    /** Reach-shaped pads + toolbar curve for an explicit layout / tile set. */
+    /** Reach-shaped pads + toolbar curve + canopy wave for an explicit layout / tile set. */
     fun reachArcs(layout: Array<Placed>, tiles: KeyCells.Result?): ReachArcs {
         val w = display.widthMm
         val leftKeys = layout.filter { if (mode == Mode.SPLIT) it.cluster == 0 else it.x < w / 2 }
         val rightKeys = layout.filter { if (mode == Mode.SPLIT) it.cluster == 1 else it.x >= w / 2 }
         val leftPad = buildScaledReachPad(right = false, left, leftKeys)
         val rightPad = buildScaledReachPad(right = true, right, rightKeys)
-        return ReachArcs(leftPad, rightPad, buildToolbarCurve(layout))
+        return ReachArcs(leftPad, rightPad, buildToolbarCurve(layout), buildCanopyWave(layout))
     }
 
     /**
@@ -353,6 +353,22 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     }
 
     fun hitOffsetMm(slot: String): DoubleArray = model.hitOffset(slot, params.pitchX, params.pitchY)
+
+    /**
+     * Canopy upper edge (C1 wave): [TOOLBAR_CURVE_SAMPLES] samples from x = 0
+     * to the board width, each LayoutSolver.topEdge(layout) +
+     * [canopyWaveHeightMm]. The lower edge is the toolbar curve; together
+     * they bound the wave canopy. The upper edge is a clean wave, independent
+     * of the key contour — only the lower edge follows the keys.
+     */
+    private fun buildCanopyWave(layout: Array<Placed>): List<DoubleArray> {
+        val w = display.widthMm
+        val top = LayoutSolver.topEdge(layout)
+        return (0 until TOOLBAR_CURVE_SAMPLES).map { i ->
+            val x = w * i.toDouble() / (TOOLBAR_CURVE_SAMPLES - 1)
+            doubleArrayOf(x, top + canopyWaveHeightMm(x / w))
+        }
+    }
 
     // -------------------------------------------------------------- learning
 
@@ -604,12 +620,15 @@ data class ReachPad(
     val innerEdgeMaxDistMm: Double,
 )
 
-/** Both reach pads plus the toolbar curve, built once per layout. */
+/** Both reach pads plus the toolbar curve and canopy wave, built once per layout. */
 data class ReachArcs(
     val leftPad: ReachPad,
     val rightPad: ReachPad,
     /** Toolbar lower boundary, mm, sampled x = 0..board width. */
     val toolbarCurveMm: List<DoubleArray>,
+    /** Canopy upper boundary (C1 wave), mm, sampled x = 0..board width:
+     *  LayoutSolver.topEdge(layout) + [canopyWaveHeightMm]. */
+    val canopyWaveMm: List<DoubleArray>,
 )
 
 /** Reach-pad tuning constants (Gemini's values, ported verbatim). */
@@ -620,6 +639,22 @@ private const val REACH_ARC_SAMPLES = 32
 private const val PAD_ANGLE_SAMPLES = 28
 private const val TOOLBAR_CURVE_SAMPLES = 25
 private const val TOOLBAR_CURVE_GAP_MM = 1.2
+/** Wave-canopy profile (C1, Dec 8): height of the canopy's upper edge above
+ *  the top-row top edge, mm, at fractions of the board width. One long
+ *  asymmetric sweep — crest left of centre, dipping right of centre,
+ *  lifting again at the right edge — traced from the top-shape mockups'
+ *  shape C ("wave canopy"). Not a straight line, not a plain curve, not a
+ *  quadratic with a centre and stems: the sweep is the shape's signature.
+ *  Shared by split and folded; the folded wave keeps the same asymmetry. */
+private val CANOPY_WAVE_T = doubleArrayOf(0.0, 0.14, 0.32, 0.53, 0.74, 0.89, 1.0)
+private val CANOPY_WAVE_H_MM = doubleArrayOf(10.0, 20.0, 23.0, 16.0, 9.0, 13.0, 6.0)
+/** Highest canopy point + 1mm margin; the view sizes the top space from
+ *  this so the crest always fits. */
+const val CANOPY_PEAK_MM = 24.0
+/** How far the canopy's lower edge extends below the toolbar curve, mm —
+ *  the canopy overlaps the pads by this much so no slit of app shows at
+ *  the junction (replaces the old bridge rects). */
+const val CANOPY_OVERLAP_MM = 1.3
 /** Hug-the-inner-keys (Dec 8): angular width of the envelope -> reach-arc
  *  blend above the inner column, and the key-envelope sampling window in
  *  units of the pad's angular sample spacing. */
@@ -670,6 +705,31 @@ private fun interpolateArcRadius(arc: List<ThumbProfile.ArcPoint>, phi: Double, 
         }
     }
     return fallback
+}
+
+/** Height of the canopy's upper edge above the top-row top edge, mm, at
+ *  board fraction [t] (0 = left edge, 1 = right edge). Catmull-Rom through
+ *  the shape-C control points, so the sweep is smooth with no straight
+ *  segments and no kinks at the control points. */
+fun canopyWaveHeightMm(t: Double): Double {
+    val tc = t.coerceIn(0.0, 1.0)
+    val n = CANOPY_WAVE_T.size
+    if (tc <= CANOPY_WAVE_T[0]) return CANOPY_WAVE_H_MM[0]
+    if (tc >= CANOPY_WAVE_T[n - 1]) return CANOPY_WAVE_H_MM[n - 1]
+    var i = 0
+    while (i < n - 2 && tc > CANOPY_WAVE_T[i + 1]) i++
+    val t0 = CANOPY_WAVE_T[i]
+    val t1 = CANOPY_WAVE_T[i + 1]
+    val u = (tc - t0) / (t1 - t0)
+    val p0 = CANOPY_WAVE_H_MM[(i - 1).coerceAtLeast(0)]
+    val p1 = CANOPY_WAVE_H_MM[i]
+    val p2 = CANOPY_WAVE_H_MM[i + 1]
+    val p3 = CANOPY_WAVE_H_MM[(i + 2).coerceAtMost(n - 1)]
+    // Catmull-Rom.
+    val u2 = u * u
+    val u3 = u2 * u
+    return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
 }
 
 /**

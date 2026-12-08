@@ -55,7 +55,9 @@ class KeyGeometry private constructor(
     val rightPadPathPx: Path,
     val baseplatePathPx: Path,
     val toolbarBottomPathPx: Path,
-    val toolbarAreaPathPx: Path,
+    /** Wave canopy (C1): upper edge is the wave, lower edge is the toolbar
+     *  curve extended below it so it overlaps the pads. */
+    val canopyPathPx: Path,
     val toolbarHeightPx: Float,
 ) {
     data class KeyEntry(
@@ -248,23 +250,39 @@ class KeyGeometry private constructor(
                 }
             }
 
-            // Toolbar area: flush to the top, left (0) and right (viewWidthPx)
-            // screen edges with zero gap; bottom is the toolbar curve.
-            val toolbarAreaPath = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(viewWidthPx, 0f)
-                if (toolbarCurvePx.isNotEmpty()) {
-                    lineTo(viewWidthPx, toolbarCurvePx.last().y)
+            // Canopy (C1 wave): upper edge is the wave, lower edge is the
+            // toolbar curve extended CANOPY_OVERLAP_MM below it so the canopy
+            // overlaps the pads and no slit of app shows at the junction.
+            // Above the wave stays transparent — the app shows through where
+            // the wave dips. Falls back to the old toolbar area (flush to the
+            // view top) only when the wave samples are missing.
+            val canopyWavePx = reachArcs.canopyWaveMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
+            val canopyPath = Path().apply {
+                if (canopyWavePx.isNotEmpty() && toolbarCurvePx.isNotEmpty()) {
+                    moveTo(canopyWavePx.first().x, canopyWavePx.first().y)
+                    for (pt in canopyWavePx) lineTo(pt.x, pt.y)
+                    lineTo(viewWidthPx, toolbarCurvePx.last().y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
                     for (i in toolbarCurvePx.indices.reversed()) {
-                        lineTo(toolbarCurvePx[i].x, toolbarCurvePx[i].y)
+                        lineTo(toolbarCurvePx[i].x, toolbarCurvePx[i].y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
                     }
-                    lineTo(0f, toolbarCurvePx.first().y)
+                    lineTo(0f, toolbarCurvePx.first().y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
+                    close()
                 } else {
-                    val hPx = (toolbarHeightMm * pxPerMmY).toFloat()
-                    lineTo(viewWidthPx, hPx)
-                    lineTo(0f, hPx)
+                    moveTo(0f, 0f)
+                    lineTo(viewWidthPx, 0f)
+                    if (toolbarCurvePx.isNotEmpty()) {
+                        lineTo(viewWidthPx, toolbarCurvePx.last().y)
+                        for (i in toolbarCurvePx.indices.reversed()) {
+                            lineTo(toolbarCurvePx[i].x, toolbarCurvePx[i].y)
+                        }
+                        lineTo(0f, toolbarCurvePx.first().y)
+                    } else {
+                        val hPx = (toolbarHeightMm * pxPerMmY).toFloat()
+                        lineTo(viewWidthPx, hPx)
+                        lineTo(0f, hPx)
+                    }
+                    close()
                 }
-                close()
             }
 
             return KeyGeometry(
@@ -281,7 +299,7 @@ class KeyGeometry private constructor(
                 rightPadPathPx = rightPadPath,
                 baseplatePathPx = baseplatePath,
                 toolbarBottomPathPx = toolbarLinePath,
-                toolbarAreaPathPx = toolbarAreaPath,
+                canopyPathPx = canopyPath,
                 toolbarHeightPx = (toolbarHeightMm * pxPerMmY).toFloat(),
             )
         }

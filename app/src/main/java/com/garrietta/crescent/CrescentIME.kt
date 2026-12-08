@@ -276,13 +276,35 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
     }
 
-    /** Make the strip under the keyboard (navigation bar) the keyboard's colour. */
+    /**
+     * The strip under the keyboard (navigation bar).
+     *
+     * Folded: the keyboard's colour, as before — the strip is system UI
+     * below the keyboard and colouring it makes the keyboard look
+     * continuous.
+     *
+     * Unfolded (split, Dec 8): edge-to-edge. The IME window draws behind
+     * the nav bar (decorFitsSystemWindows false, transparent nav bar
+     * colour) so the pads run down into the bottom corners under the nav
+     * bar; the valley between the pads stays transparent so the app
+     * behind shows through — no solid fill anywhere in the nav strip.
+     * KeyboardView grows by the nav inset in split mode (onMeasure) and
+     * onGeometryChanged keeps the keys' reserve against the old gap, so
+     * the keys do not move; only the pads extend down.
+     */
     private fun applyNavBarColor() {
         val w = window?.window ?: return
         val t = KbTheme.from(this, prefs)
         try {
-            @Suppress("DEPRECATION")
-            w.navigationBarColor = t.panel
+            if (engine.mode == Mode.SPLIT) {
+                @Suppress("DEPRECATION")
+                w.navigationBarColor = Color.TRANSPARENT
+                w.setDecorFitsSystemWindows(false)
+            } else {
+                @Suppress("DEPRECATION")
+                w.navigationBarColor = t.panel
+                w.setDecorFitsSystemWindows(true)
+            }
             w.isNavigationBarContrastEnforced = false
         } catch (_: Exception) {
         }
@@ -352,6 +374,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         v.trapezoidShape = prefs.trapezoidShape
         v.shift = shift
         v.lettersPage = page == Page.LETTERS
+        // A fold mid-session changes the mode (and the nav-bar treatment)
+        // without a fresh onStartInputView; re-apply the window mode here.
+        applyNavBarColor()
     }
 
     /**
@@ -370,7 +395,16 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float) {
         val pid = engine.posture.id
-        val newReserve = (bottomGapMm + navInsetMm + 1.5f).toDouble()
+        // Split edge-to-edge (Dec 8): the view now runs to the screen bottom
+        // so the pads draw under the nav bar, and the measured gap is 0 —
+        // but the keys were solved against the old gap (one nav inset above
+        // the screen bottom). Reserve against that gap or the layout
+        // re-solves one nav inset lower and the bottom row slides under the
+        // nav bar. The stored bottom gap itself still takes the measured 0,
+        // which is what keeps the keys' on-screen position (view height grew
+        // by the inset, gap shrank by the same amount).
+        val gapForReserve = if (engine.mode == Mode.SPLIT) navInsetMm else bottomGapMm
+        val newReserve = (gapForReserve + navInsetMm + 1.5f).toDouble()
         var dirty = false
         if (abs(bottomGapMm - this.bottomGapMm) > 0.3f) {
             this.bottomGapMm = bottomGapMm

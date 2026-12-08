@@ -220,6 +220,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val padTop = dp(14f)
     private val loc = IntArray(2)
     private var navInsetPx = 0
+    /**
+     * Split edge-to-edge (Dec 8): unfolded only, the IME window draws
+     * behind the nav bar and this view runs to the screen bottom, so the
+     * pads extend into the bottom corners under the nav bar. The valley
+     * between the pads stays transparent — no full-width fill in the nav
+     * strip (see rebuildPads / the outline path below).
+     */
+    private val edgeToEdgeNav get() = mode == Mode.SPLIT && navInsetPx > 0
     private val stripRects = HashMap<StripAction, RectF>()
     private val leftPill = RectF()
     private val rightPill = RectF()
@@ -348,6 +356,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         if (nav != navInsetPx) {
             navInsetPx = nav
+            // Split edge-to-edge: the view height includes the nav inset,
+            // so a changed inset re-measures (keys stay put — the height
+            // grows by the inset while the bottom gap shrinks by the same).
+            if (mode == Mode.SPLIT) requestLayout()
             post { reportGeometry() }
         }
         return super.onApplyWindowInsets(insets)
@@ -357,7 +369,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val d = display
         val keysH = if (d != null) ((topEdgeMm - assumedGapMm) * d.pxPerMmY).toFloat() else dp(220f)
-        val h = (stripH + padTop + max(dp(120f), keysH)).toInt()
+        // Split edge-to-edge: run to the screen bottom so the pads draw
+        // under the nav bar. Keys do not move: the measured height grows by
+        // the inset while the bottom gap (assumedGapMm) shrinks by the same.
+        val h = (stripH + padTop + max(dp(120f), keysH) +
+            if (edgeToEdgeNav) navInsetPx.toFloat() else 0f).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -912,7 +928,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         run {
             // when the system draws the bar itself (in the keyboard colour) the join is the view's bottom edge
             val yn = if (navInsetPx > 0) h - navInsetPx - dp(2f) else h
-            polys.add(floatArrayOf(-pad, yn, w + pad, yn, w + pad, far, -pad, far))
+            // Split edge-to-edge (Dec 8): no full-width strip — the row
+            // shapes already run to the bottom edge, and the strip would
+            // fill the valley between the pads.
+            if (!edgeToEdgeNav) polys.add(floatArrayOf(-pad, yn, w + pad, yn, w + pad, far, -pad, far))
             for (g in groups) {
                 val right = innerRight(g) ?: continue
                 val mine = keys.filter { it.group == g }.mapNotNull { corners[it] }
@@ -1054,7 +1073,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             p.close()
             acc.op(p, Path.Op.UNION)
         }
-        if (navInsetPx > 0) {
+        // The nav strip below the pads' foot: a full-width rect used to join
+        // the pads to the system nav bar (itself coloured to match). Split
+        // edge-to-edge (Dec 8): skip it — the pads already run to the screen
+        // bottom, and the rect would fill the valley between them. Folded
+        // and non-edge-to-edge split keep the old join.
+        if (navInsetPx > 0 && !edgeToEdgeNav) {
             val nb = Path()
             nb.addRect(-pad, foot - dp(1f), w + pad, h + pad, Path.Direction.CW)
             acc.op(nb, Path.Op.UNION)

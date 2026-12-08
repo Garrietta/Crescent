@@ -54,6 +54,12 @@ Every press is logged relative to the key centre and broken down relative to the
 
 A notice lets you undo the last adjustment. Settings can freeze the layout, reset to your setup fit, or forget the learned data.
 
+## Look
+
+- **Split keyboard (unfolded):** each half is laid out like a split desk keyboard, with a tall thumb **space key** on its inner side, reaching from the bottom row up past the end of the row above.
+- **Key style** (Settings, Fit to your hands): *Keycaps that fan with your thumb* (separate rounded keys that turn along your thumb's arc) or *Tiles that fill the space* (trapezoids that share their edges, frequent keys slightly larger). Either way a tap anywhere between keys still goes to the nearest one.
+- **Background shape:** *Split pads* (one rounded pad under each half) or *Flowing to the bottom* (follows the keys and runs down into the navigation bar). The folded keyboard always uses the flowing shape.
+
 ## Dictation
 
 Tap the orange mic and tap again to finish, or hold it while you speak.

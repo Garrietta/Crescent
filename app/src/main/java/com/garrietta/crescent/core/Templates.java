@@ -71,6 +71,15 @@ public final class Templates {
         out.add(new KeySpec(slot, cluster, row, gx, w, defaultFreq(slot), pRight));
     }
 
+    private static void addTall(List<KeySpec> out, String slot, int cluster, int row, double gx, double w, double pRight, double h) {
+        out.add(new KeySpec(slot, cluster, row, gx, w, defaultFreq(slot), pRight, h));
+    }
+
+    /** Bumped whenever a template changes shape, so stored layouts for the old one are not reused. */
+    public static final int VERSION = 2;
+    /** Size of the split keyboard's thumb space key: key units wide, rows tall. */
+    public static final double THUMB_W = 1.3, THUMB_H = 2.0;
+
     /** Classic split points: letters per row typed by the left thumb (t|y, g|h, b|n). */
     public static final int[] CLASSIC_SPLIT = {5, 5, 5};
     public static final int ROW0 = 10, ROW1 = 9, ROW2 = 7;
@@ -118,9 +127,18 @@ public final class Templates {
     }
 
     /**
-     * Ergonomic split keyboard (unfolded / landscape). Each half is its own grid.
-     * Positions keep a real keyboard's stagger so muscle memory carries over;
-     * {@code split} says how many letters of each row live on the left half.
+     * Ergonomic split keyboard (unfolded / landscape), shaped like a split desk
+     * keyboard: each half keeps a real keyboard's stagger so muscle memory carries
+     * over, and each half has a tall thumb space key on its inner side, reaching
+     * from the bottom row up past the end of the row above. {@code split} says how
+     * many letters of each row live on the left half.
+     *
+     * <pre>
+     *  q w e r t            y u i o p ⌫
+     *   a s d f g          h j k l ↵
+     *  ⇧ z x c  ┃␣┃    ┃␣┃ v b n m
+     *  123  ☺   ┃ ┃    ┃ ┃ , .
+     * </pre>
      */
     public static KeySpec[] split(int[] split) {
         int s0 = (int) Geo.clamp(split[0], 2, ROW0 - 2);
@@ -132,20 +150,45 @@ public final class Templates {
         for (int c = 0; c < s1; c++) add(k, "r1c" + c, 0, 1, 1.0 + c, 1, 0);
         add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
         for (int c = 0; c < s2; c++) add(k, "r2c" + (c + 1), 0, 2, 2.0 + c, 1, 0);
-        double leftEdge = Math.max(5.0, Math.max(s0, Math.max(0.5 + s1, 1.5 + s2)));
-        add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
-        add(k, "r3c1", 0, 3, 1.875, 1.25, 0);
-        add(k, SPACE_L, 0, 3, 2.5 + (leftEdge - 2.5) / 2, leftEdge - 2.5, 0);
-        // ---- right half: full-keyboard x shifted so its inner edge starts at 0
+        double row2End = 1.5 + s2;
+        // bottom row up to the thumb key: 123 and emoji, plus punctuation when there is room
+        double a = Math.max(2.5, row2End);
+        boolean commaLeft = false, periodLeft = false;
+        if (a < 4.6) {
+            add(k, "r3c0", 0, 3, a / 4, a / 2, 0);
+            add(k, "r3c1", 0, 3, a * 3 / 4, a / 2, 0);
+        } else if (a < 6.1) {
+            add(k, "r3c0", 0, 3, 0.625, 1.25, 0);
+            add(k, "r3c1", 0, 3, 1.875, 1.25, 0);
+            add(k, "r3c2", 0, 3, 2.5 + (a - 2.5) / 2, a - 2.5, 0);
+            commaLeft = true;
+        } else {
+            double w = a / 4;
+            add(k, "r3c0", 0, 3, w / 2, w, 0);
+            add(k, "r3c1", 0, 3, w * 1.5, w, 0);
+            add(k, "r3c2", 0, 3, w * 2.5, w, 0);
+            add(k, "r3c4", 0, 3, w * 3.5, w, 0);
+            commaLeft = periodLeft = true;
+        }
+        addTall(k, SPACE_L, 0, 3, a + 0.06 + THUMB_W / 2, THUMB_W, 0, THUMB_H);
+
+        // ---- right half: full-keyboard x shifted so its inner edge starts near 0
         double origin = Math.min(s0, Math.min(0.5 + s1, 1.5 + s2));
         for (int c = s0; c < ROW0; c++) add(k, "r0c" + c, 1, 0, 0.5 + c - origin, 1, 1);
         add(k, "r2c8", 1, 0, 10.75 - origin, 1.5, 1);
         for (int c = s1; c < ROW1; c++) add(k, "r1c" + c, 1, 1, 1.0 + c - origin, 1, 1);
         add(k, "r3c5", 1, 1, 10.5 - origin, 2.0, 1);
         for (int c = s2; c < ROW2; c++) add(k, "r2c" + (c + 1), 1, 2, 2.0 + c - origin, 1, 1);
-        add(k, "r3c2", 1, 2, 9.0 - origin, 1, 1);
-        add(k, "r3c4", 1, 2, 10.0 - origin, 1, 1);
-        add(k, SPACE_R, 1, 3, 2.0, 4.0, 1);
+        double inner = 1.5 + s2 - origin;      // left edge of the right half's bottom letter row
+        double outer = 1.5 + ROW2 - origin;    // its right edge
+        addTall(k, SPACE_R, 1, 3, inner - 0.06 - THUMB_W / 2, THUMB_W, 1, THUMB_H);
+        List<String> punct = new ArrayList<>();
+        if (!commaLeft) punct.add("r3c2");
+        if (!periodLeft) punct.add("r3c4");
+        if (!punct.isEmpty()) {
+            double w = Geo.clamp((outer - inner) / punct.size(), 1.0, 2.0);
+            for (int i = 0; i < punct.size(); i++) add(k, punct.get(i), 1, 3, inner + w * (i + 0.5), w, 1);
+        }
         return k.toArray(new KeySpec[0]);
     }
 

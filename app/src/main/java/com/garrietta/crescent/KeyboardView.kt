@@ -82,8 +82,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var hitTile: FloatArray? = null
         var labelX = cx
         var labelY = cy
-        /** Tile corners in view px: TL, TR, BR, BL. */
+        /** Corners of the drawn key in view px: TL, TR, BR, BL. */
         var corners: FloatArray? = null
+        /** Outline of the drawn key in view px (tile or keycap), for the toolbar and background. */
+        var shape: FloatArray? = null
 
         fun inTile(x: Float, y: Float): Boolean {
             val p = hitTile ?: return false
@@ -170,6 +172,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var showHints = true
     var shaped = true
         set(v) { field = v; rebuildShape(); invalidate() }
+    /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
+    var tileKeys = true
+        set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
+    /** "pads": a rounded pad per half like a split desk keyboard; "flow": runs down to the navigation bar. */
+    var backdrop = "pads"
+        set(v) { if (field != v) { field = v; shapeSig = 0; rebuildShape(); invalidate() } }
     /** When a panel (emoji, clipboard) covers the keys. */
     var keysHidden = false
         set(v) { field = v; cancelAllPointers(); layoutSideButtons(); layoutStrip(); rebuildShape(); invalidate() }
@@ -207,6 +215,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val outlinePad get() = dp(11f) * 3 + dp(6f)
     private val outlineParams by lazy {
         Outline.Params(cell = dp(2f), sigma = dp(11f), level = dp(6.5f), minGap = dp(4f), blend = dp(3f))
+    }
+    private val padParams by lazy {
+        Outline.Params(cell = dp(2f), sigma = dp(13f), level = dp(10f), minGap = dp(7f), blend = dp(4f))
     }
     private var leftGroupRight = 0f
     private var rightGroupLeft = 0f
@@ -355,27 +366,26 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun py(y: Double) = (height - (y - assumedGapMm) * d.pxPerMmY).toFloat()
         for (k in keys) {
             val cell = res?.tiles?.get(k.slot)
-            if (cell == null) {
-                buildOutline(k)
+            var t: FloatArray? = null
+            if (cell != null) {
+                // the tile always decides what a touch hits, so there are no dead gaps between keys
+                t = FloatArray(cell.size) { if (it % 2 == 0) px(cell[it]) else py(cell[it]) }
+                k.tile = t
+                val off = hitOffsets[k.slot]
+                val dx = if (off != null) (off[0] * d.pxPerMmX).toFloat() else 0f
+                val dy = if (off != null) -(off[1] * d.pxPerMmY).toFloat() else 0f
+                k.hitTile = FloatArray(t.size) { if (it % 2 == 0) t[it] + dx else t[it] + dy }
+            }
+            if (!tileKeys || t == null) {
+                buildCap(k)
                 continue
             }
-            val n = cell.size / 2
-            val t = FloatArray(cell.size)
-            for (i in 0 until n) {
-                t[2 * i] = px(cell[2 * i])
-                t[2 * i + 1] = py(cell[2 * i + 1])
-            }
-            k.tile = t
-            val off = hitOffsets[k.slot]
-            val dx = if (off != null) (off[0] * d.pxPerMmX).toFloat() else 0f
-            val dy = if (off != null) -(off[1] * d.pxPerMmY).toFloat() else 0f
-            k.hitTile = FloatArray(t.size) { if (it % 2 == 0) t[it] + dx else t[it] + dy }
-            res.corners[k.slot]?.let { c -> k.corners = FloatArray(8) { if (it % 2 == 0) px(c[it]) else py(c[it]) } }
-            val a = res.anchors[k.slot]
-            if (a != null) {
+            res?.corners?.get(k.slot)?.let { c -> k.corners = FloatArray(8) { if (it % 2 == 0) px(c[it]) else py(c[it]) } }
+            res?.anchors?.get(k.slot)?.let { a ->
                 k.labelX = px(a[0])
                 k.labelY = py(a[1])
             }
+            k.shape = t
             val p = k.outline
             p.reset()
             val corners = k.corners
@@ -386,6 +396,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 m.preTranslate(-k.labelX, -k.labelY)
                 p.transform(m)
             } else {
+                val n = t.size / 2
                 for (i in 0 until n) {
                     val ox = t[2 * i] - k.labelX
                     val oy = t[2 * i + 1] - k.labelY
@@ -399,13 +410,35 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         buildContour()
     }
 
+    /** A separate keycap: a rounded rectangle at the key's own angle, a small gap all round. */
+    private fun buildCap(k: RKey) {
+        val g = min(dp(3f), k.h * 0.06f)
+        val hw = max(1f, k.w / 2 - g)
+        val hh = max(1f, k.h / 2 - g)
+        val r = min(dp(8f), min(hw, hh) * 0.36f)
+        k.labelX = k.cx
+        k.labelY = k.cy
+        k.outline.reset()
+        k.outline.addRoundRect(RectF(-hw, -hh, hw, hh), r, r, Path.Direction.CW)
+        val c = FloatArray(8)
+        val signs = floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f)
+        for (i in 0 until 4) {
+            val lx = signs[2 * i] * hw
+            val ly = signs[2 * i + 1] * hh
+            c[2 * i] = k.cx + lx * k.c - ly * k.s
+            c[2 * i + 1] = k.cy + lx * k.s + ly * k.c
+        }
+        k.corners = c
+        k.shape = c
+    }
+
     /** Highest key edge at every x across the view: the line the toolbar rides on. */
     private fun buildContour() {
         val step = contourStep
         val n = (width / step).toInt() + 2
         val c = FloatArray(n) { Float.NaN }
         for (k in keys) {
-            val t = k.tile ?: continue
+            val t = k.shape ?: continue
             val m = t.size / 2
             for (i in 0 until m) {
                 val x0 = t[2 * i]
@@ -472,25 +505,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             k = k.coerceIn(-limit, limit)
             for (r in row) r.kappa = k
         }
-    }
-
-    private fun buildOutline(k: RKey) {
-        val gx = min(dp(3.2f), k.w * 0.07f)
-        val gy = min(dp(3.6f), k.h * 0.08f)
-        val hw = k.w / 2 - gx
-        val hh = k.h / 2 - gy
-        val p = k.outline
-        p.reset()
-        val n = 8
-        for (i in 0..n) {
-            k.localPoint(-hw + 2 * hw * i / n, -hh, pt)
-            if (i == 0) p.moveTo(pt[0], pt[1]) else p.lineTo(pt[0], pt[1])
-        }
-        for (i in 0..n) {
-            k.localPoint(hw - 2 * hw * i / n, hh, pt)
-            p.lineTo(pt[0], pt[1])
-        }
-        p.close()
     }
 
     private fun layoutStrip() {
@@ -659,6 +673,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             return
         }
+        if (backdrop == "pads" && mode != Mode.FULL) {
+            rebuildPads()
+            return
+        }
         val h = height.toFloat()
         val w = width.toFloat()
         val pad = outlinePad
@@ -673,7 +691,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 k.viewPoint(-k.w / 2, k.h / 2, pt); q[6] = pt[0]; q[7] = pt[1]
             }
             corners[k] = c
-            polys.add(k.tile ?: c)
+            polys.add(k.shape ?: c)
             polys.add(floatArrayOf(c[6], c[7], c[4], c[5], c[4], far, c[6], far)) // down to the navigation bar
         }
         val rows = rowsOf()
@@ -775,6 +793,70 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         shapePath.set(outline)
     }
 
+    /**
+     * One rounded pad under each half, like the case of a split desk keyboard: the
+     * smooth outline of everything on that half (keys and its toolbar buttons),
+     * with a comfortable margin and generous curves.
+     */
+    private fun rebuildPads() {
+        val polys = ArrayList<FloatArray>()
+        val groups = keys.map { it.group }.distinct()
+        val pts = HashMap<Int, ArrayList<Float>>()
+        val span = HashMap<Int, FloatArray>()
+        for (k in keys) {
+            val sh = k.shape ?: k.corners ?: continue
+            val list = pts.getOrPut(k.group) { ArrayList() }
+            val sp = span.getOrPut(k.group) { floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE) }
+            var i = 0
+            while (i + 1 < sh.size) {
+                list.add(sh[i]); list.add(sh[i + 1])
+                sp[0] = min(sp[0], sh[i]); sp[1] = max(sp[1], sh[i])
+                i += 2
+            }
+        }
+        // toolbar buttons join the half they sit over; any others get a small pad of their own
+        val margin = stripH
+        for ((_, r) in stripRects) {
+            val cx = r.centerX()
+            val g = groups.firstOrNull { gg -> span[gg]?.let { cx >= it[0] - margin && cx <= it[1] + margin } == true }
+            if (g != null) {
+                pts[g]?.addAll(listOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
+            } else {
+                polys.add(floatArrayOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom))
+            }
+        }
+        for (g in groups) {
+            val list = pts[g] ?: continue
+            if (list.size >= 6) polys.add(hull(list.toFloatArray()))
+        }
+        var sig = 31 * 7 + width
+        sig = sig * 31 + height
+        for (poly in polys) for (v in poly) sig = sig * 31 + (v * 2).toInt()
+        for ((_, r) in sideButtons) {
+            sig = sig * 31 + r.left.toInt()
+            sig = sig * 31 + r.top.toInt()
+        }
+        if (sig == shapeSig && !shapePath.isEmpty) return
+        shapeSig = sig
+        val buttons = sideButtons.values.toList()
+        val outline = Outline.build(width, height, outlinePad, padParams) { c, paint ->
+            val q = Path()
+            for (poly in polys) {
+                q.rewind()
+                q.moveTo(poly[0], poly[1])
+                var i = 2
+                while (i + 1 < poly.size) {
+                    q.lineTo(poly[i], poly[i + 1])
+                    i += 2
+                }
+                q.close()
+                c.drawPath(q, paint)
+            }
+            for (r in buttons) c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint)
+        }
+        shapePath.set(outline)
+    }
+
     /** Convex hull of a few points (x0, y0, x1, y1, ...), as a polygon. */
     private fun hull(v: FloatArray): FloatArray {
         val pts = (0 until v.size / 2).map { Pair(v[2 * it], v[2 * it + 1]) }
@@ -853,7 +935,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         c.translate(k.labelX, k.labelY)
         c.rotate(k.rotDeg)
         keyPaint.color = keyColor(k, t, pressed)
-        keyPaint.pathEffect = if (k.tile == null) CornerPathEffect(min(dp(9f), k.h * 0.2f)) else null
+        keyPaint.pathEffect = null
         c.drawPath(k.outline, keyPaint)
 
         val fg = if (k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF) t.panel else t.text
@@ -892,6 +974,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 text.typeface = Typeface.DEFAULT
                 text.textSize = ih * 0.24f
                 if (k.w > dp(120f)) c.drawText("Crescent", 0f, centredBaseline(), text)
+                else if (k.h > k.w * 1.2f) {
+                    // a tall thumb space key: a small space-bar mark
+                    icon.color = t.textDim
+                    icon.strokeWidth = dp(1.8f)
+                    val a = min(k.w * 0.2f, dp(12f))
+                    val b = dp(4f)
+                    c.drawLine(-a, -b / 2, -a, b / 2, icon)
+                    c.drawLine(-a, b / 2, a, b / 2, icon)
+                    c.drawLine(a, b / 2, a, -b / 2, icon)
+                }
             }
             KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> {
                 text.color = fg

@@ -168,7 +168,7 @@ public final class LayoutSolver {
             for (int i = 0; i < n; i++) {
                 KeySpec k = keys[i];
                 wmm[i] = k.w * p.pitchX;
-                hmm[i] = p.pitchY;
+                hmm[i] = k.h * p.pitchY;
                 group[i] = mode == Mode.SPLIT ? k.cluster : 0;
                 pr[i] = mode == Mode.ONE_LEFT ? 0 : mode == Mode.ONE_RIGHT ? 1 : Geo.clamp(k.pRight, 0, 1);
                 if (mode == Mode.SPLIT) pr[i] = k.cluster == 1 ? 1 : 0;
@@ -202,7 +202,9 @@ public final class LayoutSolver {
                             addSpring(i, j, Math.abs(keys[i].gx - keys[j].gx) * p.pitchX);
                             rowPairs.add(new int[]{j, i});
                         }
-                        if (k > 0 && k < row.size() - 1) bends.add(new int[]{row.get(k - 1), i, row.get(k + 1)});
+                        if (k > 0 && k < row.size() - 1 && !tall(row.get(k - 1)) && !tall(i) && !tall(row.get(k + 1))) {
+                            bends.add(new int[]{row.get(k - 1), i, row.get(k + 1)});
+                        }
                     }
                     if (r < 3) {
                         List<Integer> below = rowOf(g, r + 1);
@@ -215,7 +217,8 @@ public final class LayoutSolver {
                                 double dgx = keys[j].gx - gxi;
                                 double reach = 0.55 * (keys[i].w + keys[j].w) + 0.3;
                                 if (Math.abs(dgx) <= reach) {
-                                    addSpring(i, j, Geo.hypot(dgx * p.pitchX, p.pitchY));
+                                    double dgy = keys[j].gy() - keys[i].gy();
+                                    addSpring(i, j, Geo.hypot(dgx * p.pitchX, dgy * p.pitchY));
                                     colPairs.add(new int[]{i, j});
                                 }
                             }
@@ -232,6 +235,10 @@ public final class LayoutSolver {
                     }
                 }
             }
+        }
+
+        private boolean tall(int i) {
+            return keys[i].h > 1.01;
         }
 
         private void addSpring(int i, int j, double len) {
@@ -263,7 +270,7 @@ public final class LayoutSolver {
                     if (group[i] != g) continue;
                     double a = keys[i].w;
                     cx += keys[i].gx * p.pitchX * a;
-                    cy += -keys[i].row * p.pitchY * a;
+                    cy += -keys[i].gy() * p.pitchY * a;
                     area += a;
                 }
                 cx /= area;
@@ -285,7 +292,7 @@ public final class LayoutSolver {
                 for (int i = 0; i < n; i++) {
                     if (group[i] != g) continue;
                     double lx = keys[i].gx * p.pitchX - cx;
-                    double ly = -keys[i].row * p.pitchY - cy;
+                    double ly = -keys[i].gy() * p.pitchY - cy;
                     x[i] = ax + c * lx - s * ly;
                     y[i] = ay + s * lx + c * ly;
                     rot[i] = tilt;
@@ -364,7 +371,7 @@ public final class LayoutSolver {
                     double th = 0.5 * (rot[i] + rot[j]);
                     double ux = -Math.sin(th), uy = Math.cos(th);
                     double proj = (x[i] - x[j]) * ux + (y[i] - y[j]) * uy;
-                    double minP = 0.85 * p.pitchY;
+                    double minP = 0.85 * p.pitchY * (keys[j].gy() - keys[i].gy());
                     if (proj < minP) {
                         double f = K_ORDER * (minP - proj);
                         fx[i] += f * ux; fy[i] += f * uy;
@@ -445,6 +452,8 @@ public final class LayoutSolver {
             boolean[] has = new boolean[n];
             for (int i = 0; i < n; i++) {
                 int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
+                if (l >= 0 && tall(l)) l = -1;     // a tall key's raised centre would skew the row's angle
+                if (rr >= 0 && tall(rr)) rr = -1;
                 double dx, dy;
                 if (l >= 0 && rr >= 0) { dx = x[rr] - x[l]; dy = y[rr] - y[l]; }
                 else if (rr >= 0) { dx = x[rr] - x[i]; dy = y[rr] - y[i]; }
@@ -453,6 +462,7 @@ public final class LayoutSolver {
                 r[i] = Geo.clamp(Math.atan2(dy, dx), -0.6, 0.6);
                 has[i] = true;
             }
+            for (int i = 0; i < n; i++) if (tall(i)) has[i] = false;
             for (int pass = 0; pass < 3; pass++) {
                 for (int i = 0; i < n; i++) {
                     if (has[i]) continue;
@@ -462,7 +472,7 @@ public final class LayoutSolver {
             double[] sm = r.clone();
             for (int i = 0; i < n; i++) {
                 int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
-                if (l >= 0 && rr >= 0) sm[i] = 0.5 * r[i] + 0.25 * (r[l] + r[rr]);
+                if (l >= 0 && rr >= 0 && !tall(i) && !tall(l) && !tall(rr)) sm[i] = 0.5 * r[i] + 0.25 * (r[l] + r[rr]);
             }
             System.arraycopy(sm, 0, rot, 0, n);
         }
@@ -478,6 +488,76 @@ public final class LayoutSolver {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * Angles for keycap-style keys: each key turns to face the base of the thumb
+     * that types it (its top points away from the thumb's pivot), so keys fan out
+     * along the thumb's arc the way they do on a split desk keyboard. A little of
+     * the row's own angle is kept so neighbours never swing into each other.
+     * A full-width keyboard (both thumbs) keeps its row angles.
+     */
+    public static Placed[] fanned(Placed[] keys, Mode mode, ThumbProfile left, ThumbProfile right) {
+        if (mode == Mode.FULL) return keys;
+        Placed[] out = new Placed[keys.length];
+        double[] d = new double[keys.length];
+        Map<String, double[]> rowMean = new HashMap<>();
+        for (int i = 0; i < keys.length; i++) {
+            Placed q = keys[i];
+            boolean useRight = mode == Mode.ONE_RIGHT || (mode == Mode.SPLIT && q.cluster == 1);
+            ThumbProfile t = useRight ? right : left;
+            double facing = Math.atan2(q.y - t.pivotY, q.x - t.pivotX) - Math.PI / 2;
+            d[i] = Geo.wrap(facing - q.rot);
+            double[] m = rowMean.computeIfAbsent(q.cluster + ":" + q.row, k -> new double[2]);
+            m[0] += d[i];
+            m[1] += 1;
+        }
+        double[] off = new double[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            double[] m = rowMean.get(keys[i].cluster + ":" + keys[i].row);
+            off[i] = Geo.clamp(0.5 * (d[i] - m[0] / Math.max(1, m[1])), -0.12, 0.12);
+        }
+        // never let the fan swing two keycaps into each other: calm the pair down until they clear
+        for (int pass = 0; pass < 6; pass++) {
+            boolean hit = false;
+            for (int i = 0; i < keys.length; i++) {
+                for (int j = i + 1; j < keys.length; j++) {
+                    Placed a = keys[i], b = keys[j];
+                    if (a.cluster != b.cluster && mode == Mode.SPLIT) continue;
+                    if (off[i] == 0 && off[j] == 0) continue;
+                    double reach = 0.5 * (Math.max(a.w, a.h) + Math.max(b.w, b.h));
+                    if (Math.abs(a.x - b.x) > reach || Math.abs(a.y - b.y) > reach) continue;
+                    double g = 0.05 * Math.min(a.h, b.h);
+                    if (capsOverlap(a, a.rot + off[i], b, b.rot + off[j], g)) {
+                        off[i] *= 0.4;
+                        off[j] *= 0.4;
+                        if (pass == 5) { off[i] = 0; off[j] = 0; }
+                        hit = true;
+                    }
+                }
+            }
+            if (!hit) break;
+        }
+        for (int i = 0; i < keys.length; i++) {
+            Placed q = keys[i].copy();
+            q.rot = q.rot + off[i];
+            out[i] = q;
+        }
+        return out;
+    }
+
+    /** Do two keycaps (rectangles shrunk by g on every side) overlap? Separating-axis test. */
+    private static boolean capsOverlap(Placed a, double ra, Placed b, double rb, double g) {
+        double ahw = a.w / 2 - g, ahh = a.h / 2 - g, bhw = b.w / 2 - g, bhh = b.h / 2 - g;
+        double[] axes = {ra, ra + Math.PI / 2, rb, rb + Math.PI / 2};
+        for (double th : axes) {
+            double ux = Math.cos(th), uy = Math.sin(th);
+            double pa = ahw * Math.abs(Math.cos(ra) * ux + Math.sin(ra) * uy) + ahh * Math.abs(-Math.sin(ra) * ux + Math.cos(ra) * uy);
+            double pb = bhw * Math.abs(Math.cos(rb) * ux + Math.sin(rb) * uy) + bhh * Math.abs(-Math.sin(rb) * ux + Math.cos(rb) * uy);
+            double dist = Math.abs((b.x - a.x) * ux + (b.y - a.y) * uy);
+            if (dist >= pa + pb) return false;
+        }
+        return true;
+    }
 
     /** Largest distance any key moved between two layouts (mm). */
     public static double maxShift(Placed[] a, Placed[] b) {

@@ -287,7 +287,8 @@ class SetupActivity : Activity() {
         } catch (_: Exception) {
             emptyMap<String, DoubleArray>()
         }
-        view.preview = CalibrationView.Preview(l, r, keys, cells)
+        val shown = if (prefs.tileKeys) keys else LayoutSolver.fanned(keys, mode, l, r)
+        view.preview = CalibrationView.Preview(l, r, shown, if (prefs.tileKeys) cells else emptyMap())
         view.mode = CalibrationView.NONE
         view.guideRight = null
 
@@ -445,7 +446,20 @@ class SetupActivity : Activity() {
             keyPaint.pathEffect = android.graphics.CornerPathEffect(6 * dens)
             for (k in p.keys) {
                 val cell = p.cells[k.slot]
-                if (cell != null) {
+                if (cell == null) {
+                    // keycap: a rounded rectangle at the key's own angle
+                    val ctr0 = toPx(k.x, k.y)
+                    val kw = (k.w * d.pxPerMmX).toFloat()
+                    val kh = (k.h * d.pxPerMmY).toFloat()
+                    val g = minOf(3f * dens, kh * 0.06f)
+                    c.save()
+                    c.translate(ctr0[0], ctr0[1])
+                    c.rotate((-Math.toDegrees(k.rot)).toFloat())
+                    val rr = minOf(8f * dens, minOf(kw, kh) / 2 * 0.36f)
+                    keyPaint.pathEffect = null
+                    c.drawRoundRect(-kw / 2 + g, -kh / 2 + g, kw / 2 - g, kh / 2 - g, rr, rr, keyPaint)
+                    c.restore()
+                } else {
                     val inset = cell
                     val kp = Path()
                     for (i in 0 until inset.size / 2) {

@@ -183,6 +183,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             v.showHints = prefs.showHints
             v.smartTouch = prefs.smartTouch
             v.shaped = prefs.shapedBackground
+            v.tileKeys = prefs.tileKeys
+            v.backdrop = prefs.backdrop
             v.lettersPage = page == Page.LETTERS
             v.micState = if (isPassword) KeyboardView.MicState.DISABLED else KeyboardView.MicState.IDLE
             v.enterLabel = enterLabelFor(info)
@@ -312,8 +314,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val v = kv ?: return
         val hits = HashMap<String, DoubleArray>()
         for (q in engine.layout) hits[q.slot] = engine.hitOffsetMm(q.slot)
-        v.setLayout(engine.layout, Pages.forPage(page), hits, engine.display, engine.topEdgeMm(), bottomGapMm,
-            engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles)
+        v.tileKeys = prefs.tileKeys
+        v.backdrop = prefs.backdrop
+        v.setLayout(engine.visualLayout(!prefs.tileKeys), Pages.forPage(page), hits, engine.display, engine.topEdgeMm(),
+            bottomGapMm, engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles)
         v.shift = shift
         v.lettersPage = page == Page.LETTERS
     }

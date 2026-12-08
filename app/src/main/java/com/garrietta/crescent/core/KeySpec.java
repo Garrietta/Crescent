@@ -20,8 +20,18 @@ public final class KeySpec {
     public double freq;
     /** Probability the right thumb presses this key (0..1). Learned over time. */
     public double pRight;
+    /**
+     * Height in rows. A key taller than one row (the split keyboard's thumb space key)
+     * belongs to {@link #row} and reaches up into the row above it, so its centre sits
+     * (h - 1) / 2 rows higher than the rest of its row.
+     */
+    public final double h;
 
     public KeySpec(String slot, int cluster, int row, double gx, double w, double freq, double pRight) {
+        this(slot, cluster, row, gx, w, freq, pRight, 1.0);
+    }
+
+    public KeySpec(String slot, int cluster, int row, double gx, double w, double freq, double pRight, double h) {
         this.slot = slot;
         this.cluster = cluster;
         this.row = row;
@@ -29,9 +39,15 @@ public final class KeySpec {
         this.w = w;
         this.freq = freq;
         this.pRight = pRight;
+        this.h = h;
+    }
+
+    /** Vertical grid position of the key's centre, in rows (0 = top row). */
+    public double gy() {
+        return row - (h - 1) / 2;
     }
 
     public KeySpec copy() {
-        return new KeySpec(slot, cluster, row, gx, w, freq, pRight);
+        return new KeySpec(slot, cluster, row, gx, w, freq, pRight, h);
     }
 }

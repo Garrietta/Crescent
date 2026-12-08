@@ -55,6 +55,10 @@ class Prefs(context: Context) {
         )
         set(v) = sp.edit().putInt("split0", v[0]).putInt("split1", v[1]).putInt("split2", v[2]).apply()
     var shapedBackground: Boolean get() = bool("shaped", true); set(v) = setBool("shaped", v)
+    /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
+    var tileKeys: Boolean get() = bool("tileKeys", false); set(v) = setBool("tileKeys", v)
+    /** Background: "pads" (one rounded pad per half, like a split desk keyboard) or "flow" (runs down to the navigation bar). */
+    var backdrop: String get() = str("backdrop", "pads"); set(v) = setStr("backdrop", v)
     /** Bumped whenever setup or settings change the geometry, so the keyboard reloads. */
     var ergoVersion: Int get() = sp.getInt("ergoVersion", 0); set(v) = sp.edit().putInt("ergoVersion", v).apply()
     fun bumpErgo() { ergoVersion = ergoVersion + 1 }

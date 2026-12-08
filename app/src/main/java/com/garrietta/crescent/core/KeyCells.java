@@ -51,6 +51,14 @@ public final class KeyCells {
             groups.computeIfAbsent(g, x -> new TreeMap<>()).computeIfAbsent(k.row, x -> new ArrayList<>()).add(k);
         }
         for (TreeMap<Integer, List<LayoutSolver.Placed>> rowsMap : groups.values()) {
+            // a key two rows tall (the thumb space key) takes part in both rows
+            List<LayoutSolver.Placed> tall = new ArrayList<>();
+            for (List<LayoutSolver.Placed> r : new ArrayList<>(rowsMap.values())) {
+                for (LayoutSolver.Placed k : r) {
+                    if (k.h > 1.5 * pitchY && rowsMap.containsKey(k.row - 1)) tall.add(k);
+                }
+            }
+            for (LayoutSolver.Placed k : tall) rowsMap.get(k.row - 1).add(k);
             List<List<LayoutSolver.Placed>> rows = new ArrayList<>();
             for (List<LayoutSolver.Placed> r : rowsMap.values()) {
                 r.sort(Comparator.comparingDouble(k -> k.gx));
@@ -59,13 +67,97 @@ public final class KeyCells {
             // one dividing line above each row, plus one below the last
             List<List<double[]>> lines = new ArrayList<>();
             lines.add(outerLine(rows.get(0), true, pitchX, pitchY));
-            for (int i = 0; i + 1 < rows.size(); i++) lines.add(sharedLine(rows.get(i), rows.get(i + 1), pitchX, pitchY));
+            for (int i = 0; i + 1 < rows.size(); i++) {
+                List<LayoutSolver.Placed> a = new ArrayList<>(rows.get(i)), b = new ArrayList<>(rows.get(i + 1));
+                a.removeAll(tall);  // the line runs through the middle of a tall key: it is not a border
+                b.removeAll(tall);
+                if (a.isEmpty()) a = rows.get(i);
+                if (b.isEmpty()) b = rows.get(i + 1);
+                lines.add(sharedLine(a, b, pitchX, pitchY));
+            }
             lines.add(outerLine(rows.get(rows.size() - 1), false, pitchX, pitchY));
+            Map<String, Cell> upper = new HashMap<>();
             for (int i = 0; i < rows.size(); i++) {
-                tileRow(rows.get(i), lines.get(i), lines.get(i + 1), freq, pitchX, res);
+                for (Cell c : tileRow(rows.get(i), lines.get(i), lines.get(i + 1), freq, pitchX)) {
+                    if (tall.contains(c.k)) {
+                        Cell up = upper.get(c.k.slot);
+                        if (up == null) { upper.put(c.k.slot, c); continue; }
+                        put(res, c.k, merge(up, c));
+                    } else {
+                        put(res, c.k, c);
+                    }
+                }
             }
         }
         return res;
+    }
+
+    /** One key's piece of a row: where its cuts cross the row's top and bottom lines ({param, x, y}). */
+    private static final class Cell {
+        LayoutSolver.Placed k;
+        double[] tl, tr, br, bl;
+        List<double[]> top, bot;
+        /** Outline (x, y pairs), TL first; and its four corners. */
+        double[] poly;
+        double[] corners;
+    }
+
+    private static void put(Result res, LayoutSolver.Placed k, Cell c) {
+        res.tiles.put(k.slot, c.poly);
+        res.corners.put(k.slot, c.corners);
+        double[] q = c.corners;
+        res.anchors.put(k.slot, new double[]{(q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4});
+    }
+
+    /** Vertices of the polyline strictly between parameters a and b, in order from a to b. */
+    private static List<double[]> between(List<double[]> line, double a, double b) {
+        List<double[]> out = new ArrayList<>();
+        if (a < b) {
+            for (int v = (int) Math.floor(a) + 1; v <= Math.floor(b) && v < line.size(); v++) {
+                if (v > a && v < b) out.add(line.get(v).clone());
+            }
+        } else {
+            for (int v = (int) Math.floor(a); v > b && v >= 0; v--) {
+                if (v < a && v < line.size()) out.add(line.get(v).clone());
+            }
+        }
+        return out;
+    }
+
+    private static double[] xy(double[] c) {
+        return new double[]{c[1], c[2]};
+    }
+
+    private static double[] flatten(List<double[]> pts) {
+        double[] flat = new double[pts.size() * 2];
+        for (int i = 0; i < pts.size(); i++) {
+            flat[2 * i] = pts.get(i)[0];
+            flat[2 * i + 1] = pts.get(i)[1];
+        }
+        return flat;
+    }
+
+    /** A tall key's two pieces (upper row, lower row) joined along the line between them. */
+    private static Cell merge(Cell u, Cell d) {
+        List<double[]> p = new ArrayList<>();
+        p.add(xy(u.tl));
+        p.addAll(between(u.top, u.tl[0], u.tr[0]));
+        p.add(xy(u.tr));
+        p.add(xy(u.br));
+        p.addAll(between(u.bot, u.br[0], d.tr[0]));
+        p.add(xy(d.tr));
+        p.add(xy(d.br));
+        p.addAll(between(d.bot, d.br[0], d.bl[0]));
+        p.add(xy(d.bl));
+        p.add(xy(d.tl));
+        p.addAll(between(d.top, d.tl[0], u.bl[0]));
+        p.add(xy(u.bl));
+        Cell m = new Cell();
+        m.k = u.k;
+        m.tl = u.tl; m.tr = u.tr; m.br = d.br; m.bl = d.bl;
+        m.poly = flatten(p);
+        m.corners = new double[]{u.tl[1], u.tl[2], u.tr[1], u.tr[2], d.br[1], d.br[2], d.bl[1], d.bl[2]};
+        return m;
     }
 
     // ------------------------------------------------------------------ dividing lines
@@ -247,8 +339,8 @@ public final class KeyCells {
         return best;
     }
 
-    private static void tileRow(List<LayoutSolver.Placed> row, List<double[]> topLine, List<double[]> botLine,
-                                Map<String, Double> freq, double pitchX, Result res) {
+    private static List<Cell> tileRow(List<LayoutSolver.Placed> row, List<double[]> topLine, List<double[]> botLine,
+                                      Map<String, Double> freq, double pitchX) {
         int n = row.size();
         // cut i separates key i-1 and key i (cut 0 = outer left side, cut n = outer right side)
         double[][] cutP = new double[n + 1][];
@@ -281,31 +373,24 @@ public final class KeyCells {
             top[i] = cross(topLine, cutP[i], cutD[i]);
             bot[i] = cross(botLine, cutP[i], cutD[i]);
         }
+        List<Cell> out = new ArrayList<>();
         for (int j = 0; j < n; j++) {
+            Cell c = new Cell();
+            c.k = row.get(j);
+            c.tl = top[j]; c.tr = top[j + 1]; c.br = bot[j + 1]; c.bl = bot[j];
+            c.top = topLine; c.bot = botLine;
             List<double[]> poly = new ArrayList<>();
-            poly.add(new double[]{top[j][1], top[j][2]});
-            for (int v = (int) Math.floor(top[j][0]) + 1; v <= Math.floor(top[j + 1][0]) && v < topLine.size(); v++) {
-                if (v > top[j][0] && v < top[j + 1][0]) poly.add(topLine.get(v).clone());
-            }
-            poly.add(new double[]{top[j + 1][1], top[j + 1][2]});
-            poly.add(new double[]{bot[j + 1][1], bot[j + 1][2]});
-            for (int v = (int) Math.floor(bot[j + 1][0]); v > bot[j][0] && v >= 0; v--) {
-                if (v < bot[j + 1][0]) poly.add(botLine.get(v).clone());
-            }
-            poly.add(new double[]{bot[j][1], bot[j][2]});
-            double[] flat = new double[poly.size() * 2];
-            for (int i = 0; i < poly.size(); i++) {
-                flat[2 * i] = poly.get(i)[0];
-                flat[2 * i + 1] = poly.get(i)[1];
-            }
-            LayoutSolver.Placed k = row.get(j);
-            res.tiles.put(k.slot, flat);
-            res.corners.put(k.slot, new double[]{top[j][1], top[j][2], top[j + 1][1], top[j + 1][2],
-                    bot[j + 1][1], bot[j + 1][2], bot[j][1], bot[j][2]});
-            res.anchors.put(k.slot, new double[]{
-                    (top[j][1] + top[j + 1][1] + bot[j][1] + bot[j + 1][1]) / 4,
-                    (top[j][2] + top[j + 1][2] + bot[j][2] + bot[j + 1][2]) / 4});
+            poly.add(xy(c.tl));
+            poly.addAll(between(topLine, c.tl[0], c.tr[0]));
+            poly.add(xy(c.tr));
+            poly.add(xy(c.br));
+            poly.addAll(between(botLine, c.br[0], c.bl[0]));
+            poly.add(xy(c.bl));
+            c.poly = flatten(poly);
+            c.corners = new double[]{c.tl[1], c.tl[2], c.tr[1], c.tr[2], c.br[1], c.br[2], c.bl[1], c.bl[2]};
+            out.add(c);
         }
+        return out;
     }
 
     // ------------------------------------------------------------------ polygon helpers

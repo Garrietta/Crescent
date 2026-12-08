@@ -15,6 +15,9 @@ import java.util.TreeMap;
  * bounded by those shared lines, so tiles always meet exactly: a wide key such
  * as the space bar bends with the row above it, and nothing can overlap. Cuts
  * lean toward the less-used key, so frequent keys get a slightly larger share.
+ * All cuts in one half-row share ONE direction (the row's average up-vector),
+ * so the cuts are parallel and every tile's top and bottom edges come out the
+ * same length instead of spreading wider at the top.
  *
  * Coordinates: display millimetres, y up. Each tile polygon starts at its
  * top-left corner and runs clockwise on screen (top edge left to right, right
@@ -51,14 +54,6 @@ public final class KeyCells {
             groups.computeIfAbsent(g, x -> new TreeMap<>()).computeIfAbsent(k.row, x -> new ArrayList<>()).add(k);
         }
         for (TreeMap<Integer, List<LayoutSolver.Placed>> rowsMap : groups.values()) {
-            // a key two rows tall (the thumb space key) takes part in both rows
-            List<LayoutSolver.Placed> tall = new ArrayList<>();
-            for (List<LayoutSolver.Placed> r : new ArrayList<>(rowsMap.values())) {
-                for (LayoutSolver.Placed k : r) {
-                    if (k.h > 1.5 * pitchY && rowsMap.containsKey(k.row - 1)) tall.add(k);
-                }
-            }
-            for (LayoutSolver.Placed k : tall) rowsMap.get(k.row - 1).add(k);
             List<List<LayoutSolver.Placed>> rows = new ArrayList<>();
             for (List<LayoutSolver.Placed> r : rowsMap.values()) {
                 r.sort(Comparator.comparingDouble(k -> k.gx));
@@ -68,24 +63,12 @@ public final class KeyCells {
             List<List<double[]>> lines = new ArrayList<>();
             lines.add(outerLine(rows.get(0), true, pitchX, pitchY));
             for (int i = 0; i + 1 < rows.size(); i++) {
-                List<LayoutSolver.Placed> a = new ArrayList<>(rows.get(i)), b = new ArrayList<>(rows.get(i + 1));
-                a.removeAll(tall);  // the line runs through the middle of a tall key: it is not a border
-                b.removeAll(tall);
-                if (a.isEmpty()) a = rows.get(i);
-                if (b.isEmpty()) b = rows.get(i + 1);
-                lines.add(sharedLine(a, b, pitchX, pitchY));
+                lines.add(sharedLine(rows.get(i), rows.get(i + 1), pitchX, pitchY));
             }
             lines.add(outerLine(rows.get(rows.size() - 1), false, pitchX, pitchY));
-            Map<String, Cell> upper = new HashMap<>();
             for (int i = 0; i < rows.size(); i++) {
                 for (Cell c : tileRow(rows.get(i), lines.get(i), lines.get(i + 1), freq, pitchX)) {
-                    if (tall.contains(c.k)) {
-                        Cell up = upper.get(c.k.slot);
-                        if (up == null) { upper.put(c.k.slot, c); continue; }
-                        put(res, c.k, merge(up, c));
-                    } else {
-                        put(res, c.k, c);
-                    }
+                    put(res, c.k, c);
                 }
             }
         }
@@ -96,7 +79,6 @@ public final class KeyCells {
     private static final class Cell {
         LayoutSolver.Placed k;
         double[] tl, tr, br, bl;
-        List<double[]> top, bot;
         /** Outline (x, y pairs), TL first; and its four corners. */
         double[] poly;
         double[] corners;
@@ -135,29 +117,6 @@ public final class KeyCells {
             flat[2 * i + 1] = pts.get(i)[1];
         }
         return flat;
-    }
-
-    /** A tall key's two pieces (upper row, lower row) joined along the line between them. */
-    private static Cell merge(Cell u, Cell d) {
-        List<double[]> p = new ArrayList<>();
-        p.add(xy(u.tl));
-        p.addAll(between(u.top, u.tl[0], u.tr[0]));
-        p.add(xy(u.tr));
-        p.add(xy(u.br));
-        p.addAll(between(u.bot, u.br[0], d.tr[0]));
-        p.add(xy(d.tr));
-        p.add(xy(d.br));
-        p.addAll(between(d.bot, d.br[0], d.bl[0]));
-        p.add(xy(d.bl));
-        p.add(xy(d.tl));
-        p.addAll(between(d.top, d.tl[0], u.bl[0]));
-        p.add(xy(u.bl));
-        Cell m = new Cell();
-        m.k = u.k;
-        m.tl = u.tl; m.tr = u.tr; m.br = d.br; m.bl = d.bl;
-        m.poly = flatten(p);
-        m.corners = new double[]{u.tl[1], u.tl[2], u.tr[1], u.tr[2], d.br[1], d.br[2], d.bl[1], d.bl[2]};
-        return m;
     }
 
     // ------------------------------------------------------------------ dividing lines
@@ -342,6 +301,21 @@ public final class KeyCells {
     private static List<Cell> tileRow(List<LayoutSolver.Placed> row, List<double[]> topLine, List<double[]> botLine,
                                       Map<String, Double> freq, double pitchX) {
         int n = row.size();
+        // ONE uniform cut direction for the whole half-row (Build 15 item 4): the
+        // average of every key's up-vector, so all cuts are parallel. The old
+        // per-cut direction (average of the two neighbours' up-vectors) spread
+        // upward as the row's rotation grew along it, so every tile came out
+        // wider at the top by 1.01-1.17x. Parallel cuts keep each tile's top and
+        // bottom edges the same length (top/bottom ratio 1.000 on straight
+        // dividing lines, ~1.000 on the gently curved ones used here).
+        double ux = 0, uy = 0;
+        for (LayoutSolver.Placed k : row) {
+            double[] u = up(k);
+            ux += u[0];
+            uy += u[1];
+        }
+        double ul = Math.max(1e-9, Math.hypot(ux, uy));
+        double[] rowUp = new double[]{ux / ul, uy / ul};
         // cut i separates key i-1 and key i (cut 0 = outer left side, cut n = outer right side)
         double[][] cutP = new double[n + 1][];
         double[][] cutD = new double[n + 1][];
@@ -351,7 +325,7 @@ public final class KeyCells {
                 double[] u = along(k);
                 double s = (i == 0 ? -1 : 1) * (k.w / 2 + OUTER_PAD * pitchX);
                 cutP[i] = new double[]{k.x + u[0] * s, k.y + u[1] * s};
-                cutD[i] = up(k);
+                cutD[i] = rowUp;
             } else {
                 LayoutSolver.Placed a = row.get(i - 1), b = row.get(i);
                 double[] ua = along(a), ub = along(b);
@@ -363,9 +337,7 @@ public final class KeyCells {
                 double bias = Geo.clamp(0.06 * Math.log(Math.max(1e-3, fa) / Math.max(1e-3, fb)), -MAX_BIAS, MAX_BIAS)
                         * Math.min(a.w, b.w);
                 cutP[i] = new double[]{(ra[0] + lb[0]) / 2 + dx / dl * bias, (ra[1] + lb[1]) / 2 + dy / dl * bias};
-                double[] va = up(a), vb = up(b);
-                double vx = va[0] + vb[0], vy = va[1] + vb[1], vl = Math.max(1e-9, Math.hypot(vx, vy));
-                cutD[i] = new double[]{vx / vl, vy / vl};
+                cutD[i] = rowUp;
             }
         }
         double[][] top = new double[n + 1][], bot = new double[n + 1][];
@@ -378,7 +350,6 @@ public final class KeyCells {
             Cell c = new Cell();
             c.k = row.get(j);
             c.tl = top[j]; c.tr = top[j + 1]; c.br = bot[j + 1]; c.bl = bot[j];
-            c.top = topLine; c.bot = botLine;
             List<double[]> poly = new ArrayList<>();
             poly.add(xy(c.tl));
             poly.addAll(between(topLine, c.tl[0], c.tr[0]));

@@ -58,4 +58,6 @@ kotlin {
 
 dependencies {
     implementation("androidx.autofill:autofill:1.1.0")
+    // Build 15, item 9: JVM geometry + swipe tests (CrescentGeometryAndSwipeTest).
+    testImplementation("junit:junit:4.13.2")
 }

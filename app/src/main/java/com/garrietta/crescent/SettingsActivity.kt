@@ -159,6 +159,23 @@ class SettingsActivity : Activity() {
         choiceRow(fit, "Split keyboard background", listOf("pads" to "Rounded pads", "flow" to "Flowing to the bottom"),
             { prefs.backdrop }) { prefs.backdrop = it; prefs.bumpErgo() }
 
+        // Build 15 toggles (Gemini SettingsActivity, ported to the real
+        // switchRow helper — no MaterialSwitch / appcompat in this app).
+        // Each persists via Prefs and bumps the ergo version so the keyboard
+        // reloads; the solver flags themselves are applied in CrescentIME.
+        switchRow(fit, "Baseplate",
+            "OFF: app visible between pads. ON: solid continuous baseplate flush to edges.",
+            { prefs.baseplate }) { prefs.baseplate = it; prefs.bumpErgo() }
+        switchRow(fit, "Converging rows",
+            "OFF: rows stay parallel across keys. ON: rows converge across keys.",
+            { prefs.convergingRows }) { prefs.convergingRows = it; prefs.bumpErgo() }
+        switchRow(fit, "Trapezoid key shape",
+            "OFF: rotated rounded keycaps. ON: tiled trapezoidal cells.",
+            { prefs.trapezoidShape }) { prefs.trapezoidShape = it; prefs.bumpErgo() }
+        switchRow(fit, "Vertical center spacebar",
+            "OFF: one-row space keys on each half. ON: tall vertical centre space keys.",
+            { prefs.verticalCenterSpace }) { prefs.verticalCenterSpace = it; prefs.bumpErgo() }
+
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         actions.addView(button("Undo last automatic adjustment") {
             val e = engineHere()
@@ -205,6 +222,22 @@ class SettingsActivity : Activity() {
         typing.addView(button("Forget learned words") {
             prefs.clearPersonalWords()
             toast("Personal words cleared")
+        })
+        // Build 15 wish list: custom predictive words (Gemini's addCustomWord ==
+        // Prefs.addPersonalWord — the same store autocorrect and suggestions
+        // already read, so a word added here is never autocorrected and is
+        // offered as a suggestion). The live type-test field is the existing
+        // "Try it" EditText at the bottom of this page.
+        val wordEdit = editRow(typing, "Add a personal word", "A word the keyboard should never autocorrect", false, { "" }) {}
+        typing.addView(button("Save personal word") {
+            val w = wordEdit.text.toString().trim()
+            if (w.isNotEmpty()) {
+                prefs.addPersonalWord(w)
+                wordEdit.setText("")
+                toast("Added \"$w\" to personal words")
+            } else {
+                toast("Type a word first")
+            }
         })
         hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · top-left buttons switch layout and open the clipboard · the smiley key opens emoji.")
 

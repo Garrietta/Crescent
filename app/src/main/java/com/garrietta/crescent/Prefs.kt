@@ -60,6 +60,16 @@ class Prefs(context: Context) {
     var tileKeys: Boolean get() = bool("tileKeys", false); set(v) = setBool("tileKeys", v)
     /** Background: "pads" (one rounded pad per half, like a split desk keyboard) or "flow" (runs down to the navigation bar). */
     var backdrop: String get() = str("backdrop", "pads"); set(v) = setStr("backdrop", v)
+    // ---- Build 15 toggles (all default off; keys are the exact names other
+    // Build 15 code references — do not rename)
+    /** Baseplate: on = solid plate flush to all edges; off = app visible between pads. */
+    var baseplate: Boolean get() = bool("baseplate", false); set(v) = setBool("baseplate", v)
+    /** Converging rows: on = rows converge within the keys; off = parallel across keys. */
+    var convergingRows: Boolean get() = bool("convergingRows", false); set(v) = setBool("convergingRows", v)
+    /** Trapezoid key shape: on = tile polygons; off = separate rounded keycaps. */
+    var trapezoidShape: Boolean get() = bool("trapezoidShape", false); set(v) = setBool("trapezoidShape", v)
+    /** Vertical centre space bar. */
+    var verticalCenterSpace: Boolean get() = bool("verticalCenterSpace", false); set(v) = setBool("verticalCenterSpace", v)
     /** Bumped whenever setup or settings change the geometry, so the keyboard reloads. */
     var ergoVersion: Int get() = sp.getInt("ergoVersion", 0); set(v) = sp.edit().putInt("ergoVersion", v).apply()
     fun bumpErgo() { ergoVersion = ergoVersion + 1 }

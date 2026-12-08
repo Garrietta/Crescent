@@ -10,13 +10,38 @@ import java.util.Map;
  * Swipe (gesture) typing: turns a finger path across the letter keys into words.
  *
  * Candidates are dictionary words whose first and last letters sit near where the
- * path starts and ends. Each is scored by how closely the path follows the straight
- * line through its letters' keys (both paths resampled to the same number of points),
- * by whether the path really passes every letter in order, and by how common the
- * word is. Key positions come from the live layout, so it works on any shape.
+ * path starts and ends. Each is scored by the Gemini Build 15 cost model
+ * (0.45 * shape + 0.30 * start + 0.25 * end, distances in key widths; a word
+ * whose first or last key is more than 1.35 key widths from the path's ends is
+ * rejected), with the path's letter-visit check kept as a rejection gate and
+ * word frequency as a small tiebreak. Key positions come from the live layout,
+ * so it works on any shape.
  */
 public final class SwipeDecoder {
     private static final int N = 40;
+
+    /**
+     * Gemini Build 15 swipe cost model (all distances in key widths):
+     * cost = 0.45 * shape + 0.30 * start + 0.25 * end, and a word's confidence
+     * is exp(-1.6 * cost). A word is rejected when its first or last key sits
+     * further than MAX_END_DIST key widths from the path's start or end.
+     */
+    public static final double W_SHAPE = 0.45;
+    public static final double W_START = 0.30;
+    public static final double W_END = 0.25;
+    public static final double MAX_END_DIST = 1.35;
+    public static final double CONFIDENCE_DECAY = 1.6;
+    /**
+     * Word frequency stays in the ranking, but only as a tiebreak: at the old
+     * 0.45-per-Zipf weight it would swamp the new 0-1.46 cost range (a Zipf-7
+     * word would gain -3.15), so it is scaled to 0.02 per Zipf unit (max -0.14).
+     */
+    public static final double FREQ_TIEBREAK = 0.02;
+
+    /** Confidence of a word from its total cost: exp(-1.6 * cost). */
+    public static double confidence(double totalCost) {
+        return Math.exp(-CONFIDENCE_DECAY * totalCost);
+    }
 
     private final WordDict dict;
     /** Letters-only form of each word (null when it has characters that are not keys). */
@@ -74,7 +99,8 @@ public final class SwipeDecoder {
                 int[] idx = byEnds.get(s * 128 + e);
                 if (idx == null) continue;
                 for (int i : idx) {
-                    double sc = score(forms[i], dict.freqAt(i), user, len, keys, keyW);
+                    double sc = score(forms[i], dict.freqAt(i), user, len, keys, keyW,
+                            path[0], path[1], path[path.length - 2], path[path.length - 1]);
                     if (!Double.isNaN(sc)) scored.add(new double[]{sc, i});
                 }
             }
@@ -90,7 +116,8 @@ public final class SwipeDecoder {
 
     /** Lower is better; NaN when the word is clearly not what was swiped. */
     private static double score(String form, int freq, float[] user, double userLen,
-                                Map<Character, float[]> keys, float keyW) {
+                                Map<Character, float[]> keys, float keyW,
+                                float startX, float startY, float endX, float endY) {
         // the keys the word passes through (a doubled letter is one stop)
         float[] ideal = new float[form.length() * 2];
         int m = 0;
@@ -150,10 +177,22 @@ public final class SwipeDecoder {
             if (a > 0.55) miss += (a - 0.55) * (a - 0.55);
             if (j > 0) at = arg[j][at];
         }
-        if (miss > 1.2) return Double.NaN;
+        if (miss > 1.2) return Double.NaN; // a letter the path never visits: not this word
 
+        // 3. endpoints (Gemini Build 15): how far the path starts/ends from the
+        //    word's first/last keys, in key widths; too far away rejects the word
+        float[] first = keys.get(form.charAt(0));
+        float[] last = keys.get(form.charAt(form.length() - 1));
+        double startDist = Math.hypot(startX - first[0], startY - first[1]) / keyW;
+        double endDist = Math.hypot(endX - last[0], endY - last[1]) / keyW;
+        if (startDist > MAX_END_DIST || endDist > MAX_END_DIST) return Double.NaN;
+
+        // Gemini cost model: 0.45 * shape + 0.30 * start + 0.25 * end. Ranking by
+        // this cost ascending is ranking by confidence = exp(-1.6 * cost)
+        // descending; word frequency stays only as a small tiebreak.
+        double totalCost = W_SHAPE * loc + W_START * startDist + W_END * endDist;
         double zipf = freq / 100.0;
-        return 2.4 * loc + 4.0 * miss - 0.45 * zipf;
+        return totalCost - FREQ_TIEBREAK * zipf;
     }
 
     private static List<Character> nearKeys(Map<Character, float[]> keys, float x, float y, float keyW) {

@@ -3,7 +3,6 @@ package com.garrietta.crescent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.CornerPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -20,14 +19,12 @@ import android.view.View
 import android.view.WindowInsets
 import com.garrietta.crescent.core.LetterModel
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -40,6 +37,13 @@ import kotlin.math.sqrt
  * - The background hugs the keys; everything else is transparent and lets
  *   touches through (see [touchRegion]).
  * - Taps that land between letters are settled with a letter model of English.
+ *
+ * Build 15: when the IME supplies reach arcs ([setLayout]'s [reachArcs]), one
+ * shared [KeyGeometry] snapshot is built per layout (item 6) and is the single
+ * source for drawing the keycaps/tiles, hit-testing, label anchors, the
+ * reach-shaped pads (item 2) and the curved toolbar. The key SHAPE rotates;
+ * the glyph on it stays upright (item 7). Without reach arcs the view behaves
+ * exactly as Build 13 (legacy pads, contour toolbar, tile hit-testing).
  */
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
@@ -76,8 +80,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         private val rad = Math.toRadians(rotDeg.toDouble())
         val c = cos(rad).toFloat()
         val s = sin(rad).toFloat()
-        /** Row curvature (1/px). Positive: row arches like ∩; negative: like ∪. */
-        var kappa = 0f
         val outline = Path()
         /** The key's tile (trapezoid filling the space), view px: TL, TR, BR, BL. */
         var tile: FloatArray? = null
@@ -89,6 +91,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var corners: FloatArray? = null
         /** Outline of the drawn key in view px (tile or keycap), for the toolbar and background. */
         var shape: FloatArray? = null
+        /** Shared-geometry entry for this key (Build 15, item 6); null when the
+         *  caller did not supply reach arcs and no KeyGeometry was built. */
+        var geo: KeyGeometry.KeyEntry? = null
+        /** KeyShape outline in view px, before the local-frame transform below:
+         *  the upright draw path (item 7) draws the shape without rotating the
+         *  canvas, so it needs the outline in view coordinates. */
+        var outlineView: Path? = null
 
         fun inTile(x: Float, y: Float): Boolean {
             val p = hitTile ?: return false
@@ -106,19 +115,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             return inside
         }
 
-        /** Touch point -> (along-row, across-row) coordinates relative to the hit centre, following the curve. */
+        /**
+         * Touch point -> (along-row, across-row) coordinates relative to the hit
+         * centre. (Item 8: the row-curvature term is gone — kappa was always 0,
+         * computeCurvature() was never called, so this is a plain rotation into
+         * the key's frame, with identical behaviour.)
+         */
         fun curved(x: Float, y: Float): FloatArray {
             val dx = x - hitCx
             val dy = y - hitCy
-            val lx = dx * c + dy * s
-            val ly = -dx * s + dy * c
-            val k = kappa
-            if (abs(k) < 1e-5f) return floatArrayOf(lx, ly)
-            val r = 1f / k
-            val sg = sign(r)
-            val ddy = ly - r
-            val dist = hypot(lx, ddy)
-            return floatArrayOf(r * atan2(lx * sg, -ddy * sg), r - sg * dist)
+            return floatArrayOf(dx * c + dy * s, -dx * s + dy * c)
         }
 
         /** Normalised squared distance (1 = on the key's edge). */
@@ -131,14 +137,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         /** Point at (along s, across v) in the key's local frame. */
         fun localPoint(s: Float, v: Float, out: FloatArray) {
-            val k = kappa
-            if (abs(k) < 1e-5f) {
-                out[0] = s; out[1] = v
-                return
-            }
-            val f = 1f - k * v
-            out[0] = f / k * sin(k * s)
-            out[1] = (1f - f * cos(k * s)) / k
+            out[0] = s
+            out[1] = v
         }
 
         /** Same point in view coordinates. */
@@ -189,6 +189,19 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var swipeTyping = true
     var smartTouch = true
     var lettersPage = true
+    /** Baseplate toggle (Prefs.baseplate, Build 15): when on, one solid plate
+     *  flush to every edge; when off, the app shows between the pads. */
+    var baseplate = Prefs(context).baseplate
+        set(v) { if (field != v) { field = v; rebuildShape(); invalidate() } }
+    /** Trapezoid-shape toggle (Prefs.trapezoidShape, Build 15): tile polygons
+     *  when on, separate rounded keycaps when off. */
+    var trapezoidShape = Prefs(context).trapezoidShape
+        set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
+    /** Tile polygons or separate keycaps. The legacy tileKeys setting and the
+     *  Build 15 trapezoid toggle mean the same thing; either one selects tiles.
+     *  (Prefs.convergingRows and Prefs.verticalCenterSpace are solver/template
+     *  concerns and have no view behaviour, so the view does not read them.) */
+    private val useTiles get() = tileKeys || trapezoidShape
 
     // strip content
     private var suggestions: List<String> = emptyList()
@@ -236,9 +249,31 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val shapePath = Path()
     private val pt = FloatArray(2)
 
+    /** Reach arcs for this layout, supplied by the IME (ErgoEngine.reachArcs);
+     *  null when the caller did not pass them — the view then behaves exactly
+     *  as Build 13 (legacy pads, contour toolbar, tile hit-testing). */
+    private var reachArcs: ReachArcs? = null
+    /** Shared geometry snapshot (Build 15, item 6), built once per layout. */
+    private var geometry: KeyGeometry? = null
+    private var geometryPlaced: Array<Placed>? = null
+    private var geometryTiles: com.garrietta.crescent.core.KeyCells.Result? = null
+    private var geometryArcs: ReachArcs? = null
+    private var geometryW = 0
+    private var geometryH = 0
+    private var geometryGap = Float.NaN
+    private val keysBySlot = HashMap<String, RKey>()
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Single uniform key outline (Build 15 outline fix): one 1.6px ROUND-join
+     *  stroke on every drawn key, in the theme's hairline colour. */
+    private val keyStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -260,7 +295,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     fun setLayout(placed: Array<Placed>, caps: Map<String, KeyCap>, hitOffsets: Map<String, DoubleArray>,
                   display: DisplayMm, topEdgeMm: Double, gapMm: Float, mode: Mode, theme: KbTheme, calibrated: Boolean,
-                  tiles: com.garrietta.crescent.core.KeyCells.Result? = null) {
+                  tiles: com.garrietta.crescent.core.KeyCells.Result? = null,
+                  reachArcs: ReachArcs? = null) {
         this.placed = placed
         this.tilesMm = tiles
         this.caps = caps
@@ -271,6 +307,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         this.mode = mode
         this.theme = theme
         this.calibrated = calibrated
+        this.reachArcs = reachArcs
         cancelAllPointers()
         requestLayout()
         rebuild()
@@ -363,10 +400,56 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             keys.add(RKey(q.slot, cap, cx, cy, (q.w * d.pxPerMmX).toFloat(), (q.h * d.pxPerMmY).toFloat(),
                 (-Math.toDegrees(q.rot)).toFloat(), hx, hy, group, q.row, q.gx))
         }
+        keysBySlot.clear()
+        for (k in keys) keysBySlot[k.slot] = k
+        refreshGeometry()
         buildTiles(d)
         layoutStrip()
         layoutSideButtons()
         rebuildShape()
+    }
+
+    /**
+     * Builds (or reuses) the shared [KeyGeometry] snapshot for the current layout
+     * (Build 15, item 6). The toolbar height is the measured strip height in mm;
+     * [assumedGapMm] is the y-offset, matching the view's own px conversion.
+     * Rebuilt only when an input actually changed; without reach arcs there is
+     * no geometry and every legacy path below is used instead.
+     */
+    private fun refreshGeometry() {
+        val arcs = reachArcs
+        if (arcs == null || placed.isEmpty() || width == 0 || height == 0) {
+            geometry = null
+            geometryPlaced = null
+            geometryTiles = null
+            geometryArcs = null
+            return
+        }
+        if (geometry != null && placed === geometryPlaced && tilesMm === geometryTiles && arcs === geometryArcs &&
+            width == geometryW && height == geometryH && assumedGapMm == geometryGap) return
+        val d = display ?: return
+        geometry = KeyGeometry.build(
+            placed, tilesMm, arcs, d.pxPerMmX, d.pxPerMmY,
+            width.toFloat(), height.toFloat(),
+            (stripH / d.pxPerMmY).toDouble(), assumedGapMm.toDouble(),
+        )
+        geometryPlaced = placed
+        geometryTiles = tilesMm
+        geometryArcs = arcs
+        geometryW = width
+        geometryH = height
+        geometryGap = assumedGapMm
+    }
+
+    /**
+     * KeyGeometry paths are in display px (x = mm * pxPerMmX); the view draws
+     * in view px, offset by its on-screen x. The y mapping already matches
+     * (view height minus (mm - gap) * pxPerMmY), so only x needs shifting.
+     */
+    private fun geoMatrix(): Matrix {
+        val m = Matrix()
+        m.setTranslate(-loc[0].toFloat(), 0f)
+        return m
     }
 
     private fun buildTiles(d: DisplayMm) {
@@ -374,6 +457,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun px(x: Double) = (x * d.pxPerMmX - loc[0]).toFloat()
         fun py(y: Double) = (height - (y - assumedGapMm) * d.pxPerMmY).toFloat()
         for (k in keys) {
+            k.geo = geometry?.entryForSlot(k.slot)
             val cell = res?.tiles?.get(k.slot)
             var t: FloatArray? = null
             if (cell != null) {
@@ -385,35 +469,50 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val dy = if (off != null) -(off[1] * d.pxPerMmY).toFloat() else 0f
                 k.hitTile = FloatArray(t.size) { if (it % 2 == 0) t[it] + dx else t[it] + dy }
             }
-            if (!tileKeys || t == null) {
+            if (!useTiles || t == null) {
                 buildCap(k)
                 continue
             }
             res?.corners?.get(k.slot)?.let { c -> k.corners = FloatArray(8) { if (it % 2 == 0) px(c[it]) else py(c[it]) } }
-            res?.anchors?.get(k.slot)?.let { a ->
-                k.labelX = px(a[0])
-                k.labelY = py(a[1])
+            val geoEntry = k.geo
+            if (geoEntry != null) {
+                // the label anchor from the shared geometry (same KeyCells anchor,
+                // converted through KeyGeometry's display-px mapping)
+                k.labelX = geoEntry.labelPx.x - loc[0]
+                k.labelY = geoEntry.labelPx.y
+            } else {
+                res?.anchors?.get(k.slot)?.let { a ->
+                    k.labelX = px(a[0])
+                    k.labelY = py(a[1])
+                }
             }
             k.shape = t
             val p = k.outline
             p.reset()
             val corners = k.corners
             if (corners != null && KeyShape.build(t, corners, dp(1.5f), min(dp(7f), k.h * 0.18f), p)) {
+                // View-coords copy: the upright draw path (item 7) draws the shape
+                // without rotating the canvas, so it needs the outline before the
+                // local-frame transform below.
+                k.outlineView = Path(p)
                 // into the key's own frame (drawKey translates to the label and rotates)
                 val m = Matrix()
                 m.setRotate(-k.rotDeg)
                 m.preTranslate(-k.labelX, -k.labelY)
                 p.transform(m)
             } else {
-                val n = t.size / 2
-                for (i in 0 until n) {
-                    val ox = t[2 * i] - k.labelX
-                    val oy = t[2 * i + 1] - k.labelY
-                    val lx = ox * k.c + oy * k.s
-                    val ly = -ox * k.s + oy * k.c
-                    if (i == 0) p.moveTo(lx, ly) else p.lineTo(lx, ly)
-                }
-                p.close()
+                // KeyShape could not shape this tile. Statically unreachable with
+                // the current KeyCells (put() always stores corners, and build()
+                // keeps >= 4 points so it always returns true) — but a degenerate
+                // tile must never render as a sharp raw polygon, so fall back to
+                // a uniformly rounded quad from the tile corners instead.
+                val fallback = fallbackTilePath(t, corners, min(dp(7f), k.h * 0.18f))
+                k.outlineView = Path(fallback)
+                p.set(fallback)
+                val m = Matrix()
+                m.setRotate(-k.rotDeg)
+                m.preTranslate(-k.labelX, -k.labelY)
+                p.transform(m)
             }
         }
         buildContour()
@@ -425,8 +524,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val hw = max(1f, k.w / 2 - g)
         val hh = max(1f, k.h / 2 - g)
         val r = min(dp(8f), min(hw, hh) * 0.36f)
-        k.labelX = k.cx
-        k.labelY = k.cy
+        val geoEntry = k.geo
+        if (geoEntry != null) {
+            k.labelX = geoEntry.labelPx.x - loc[0]
+            k.labelY = geoEntry.labelPx.y
+        } else {
+            k.labelX = k.cx
+            k.labelY = k.cy
+        }
         k.outline.reset()
         k.outline.addRoundRect(RectF(-hw, -hh, hw, hh), r, r, Path.Direction.CW)
         val c = FloatArray(8)
@@ -439,6 +544,57 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         k.corners = c
         k.shape = c
+    }
+
+    /**
+     * Uniform rounded polygon through [pts] (x0, y0, ... in view px). Corner
+     * radius is clamped per corner to 0.32x the shorter adjacent edge, like
+     * KeyGeometry's cap rounding, so no corner ever comes out square.
+     */
+    private fun roundedPolyPath(pts: FloatArray, radiusPx: Float): Path {
+        val p = Path()
+        val n = pts.size / 2
+        if (n < 3) return p
+        for (i in 0 until n) {
+            val prevX = pts[2 * ((i - 1 + n) % n)]
+            val prevY = pts[2 * ((i - 1 + n) % n) + 1]
+            val curX = pts[2 * i]
+            val curY = pts[2 * i + 1]
+            val nextX = pts[2 * ((i + 1) % n)]
+            val nextY = pts[2 * ((i + 1) % n) + 1]
+            val l1 = hypot(prevX - curX, prevY - curY).coerceAtLeast(1e-3f)
+            val l2 = hypot(nextX - curX, nextY - curY).coerceAtLeast(1e-3f)
+            val r = radiusPx.coerceAtMost(minOf(l1, l2) * 0.32f)
+            val p1x = curX + (prevX - curX) / l1 * r
+            val p1y = curY + (prevY - curY) / l1 * r
+            val p2x = curX + (nextX - curX) / l2 * r
+            val p2y = curY + (nextY - curY) / l2 * r
+            if (i == 0) p.moveTo(p1x, p1y) else p.lineTo(p1x, p1y)
+            p.quadTo(curX, curY, p2x, p2y)
+        }
+        p.close()
+        return p
+    }
+
+    /** Degenerate-tile fallback: a uniformly rounded quad from the tile corners
+     *  (or the tile's bounding box when no corners were stored). */
+    private fun fallbackTilePath(t: FloatArray, corners: FloatArray?, radiusPx: Float): Path {
+        val quad = corners ?: run {
+            var minX = Float.MAX_VALUE
+            var maxX = -Float.MAX_VALUE
+            var minY = Float.MAX_VALUE
+            var maxY = -Float.MAX_VALUE
+            var i = 0
+            while (i + 1 < t.size) {
+                minX = min(minX, t[i])
+                maxX = max(maxX, t[i])
+                minY = min(minY, t[i + 1])
+                maxY = max(maxY, t[i + 1])
+                i += 2
+            }
+            floatArrayOf(minX, minY, maxX, minY, maxX, maxY, minX, maxY)
+        }
+        return roundedPolyPath(quad, radiusPx)
     }
 
     /** Highest key edge at every x across the view: the line the toolbar rides on. */
@@ -490,31 +646,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun rowsOf(): Map<Pair<Int, Int>, List<RKey>> =
         keys.groupBy { Pair(it.group, it.row) }.mapValues { e -> e.value.sortedBy { it.gx } }
-
-    /** Curvature of each row from how key angles change along it. */
-    private fun computeCurvature() {
-        val rows = rowsOf()
-        val rowK = HashMap<Pair<Int, Int>, Float>()
-        for ((key, row) in rows) {
-            if (row.size < 2) continue
-            var num = 0f
-            var den = 0f
-            for (i in 1 until row.size) {
-                val a = row[i - 1]
-                val b = row[i]
-                num += Math.toRadians((b.rotDeg - a.rotDeg).toDouble()).toFloat()
-                den += hypot(b.cx - a.cx, b.cy - a.cy)
-            }
-            if (den > 0) rowK[key] = num / den
-        }
-        for ((key, row) in rows) {
-            var k = rowK[key] ?: rowK[Pair(key.first, key.second - 1)] ?: 0f
-            val hMin = row.minOf { it.h }
-            val limit = 1f / max(1f, hMin * 3.5f)
-            k = k.coerceIn(-limit, limit)
-            for (r in row) r.kappa = k
-        }
-    }
 
     private fun layoutStrip() {
         stripRects.clear()
@@ -677,6 +808,52 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shapeSig = 0
             val r = dp(12f)
             shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
+            return
+        }
+        val geo = geometry
+        if (geo != null && baseplate) {
+            // Baseplate ON: one solid plate, flush to every edge — nothing
+            // bleeds through between the pads.
+            shapePath.reset()
+            val p = Path(geo.baseplatePathPx)
+            p.transform(geoMatrix())
+            shapePath.set(p)
+            shapeSig = 0
+            return
+        }
+        if (geo != null && backdrop == "pads") {
+            // Reach-shaped pads (item 2) + curved toolbar flush to the top,
+            // left and right edges (item 6), all from the shared geometry.
+            // The strip buttons sit inside the toolbar area, above the toolbar
+            // curve, so they need no separate background.
+            val m = geoMatrix()
+            val acc = Path()
+            val lp = Path(geo.leftPadPathPx)
+            lp.transform(m)
+            val rp = Path(geo.rightPadPathPx)
+            rp.transform(m)
+            val tb = Path(geo.toolbarAreaPathPx)
+            tb.transform(m)
+            acc.op(lp, Path.Op.UNION)
+            acc.op(rp, Path.Op.UNION)
+            acc.op(tb, Path.Op.UNION)
+            // Bridge: the toolbar area ends on the toolbar curve (1.2mm above
+            // the top keys) while the pads end on the reach arc (~1.6mm out);
+            // the two nominally meet, but a thin bridge under the curve over
+            // each pad's span guarantees no slit of app shows between them.
+            // It sits behind the top keys and never crosses the centre gap.
+            val curveBottom = geo.toolbarCurvePx().maxOfOrNull { it.y } ?: geo.toolbarHeightPx
+            val lb = RectF()
+            lp.computeBounds(lb, true)
+            val rb = RectF()
+            rp.computeBounds(rb, true)
+            for (r in listOf(lb, rb)) {
+                val b = Path()
+                b.addRect(r.left, 0f, r.right, curveBottom + dp(8f), Path.Direction.CW)
+                acc.op(b, Path.Op.UNION)
+            }
+            shapeSig = 0
+            shapePath.set(acc)
             return
         }
         if (backdrop == "pads") {
@@ -966,13 +1143,46 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun drawKey(c: Canvas, k: RKey, t: KbTheme) {
         val pressed = isPressed(k)
+        keyPaint.color = keyColor(k, t, pressed)
+        keyPaint.pathEffect = null
+        keyStrokePaint.color = t.divider
+        val entry = k.geo
+        if (entry != null) {
+            // Shared-geometry path (items 6 + 7): the SHAPE is drawn already
+            // rotated, in view coordinates; the GLYPH stays upright at the
+            // label anchor. One uniform stroke on the shape (outline fix).
+            if (useTiles) {
+                k.outlineView?.let { c.drawPath(it, keyPaint) }
+                k.outlineView?.let { c.drawPath(it, keyStrokePaint) }
+            } else {
+                c.save()
+                c.translate(-loc[0].toFloat(), 0f)
+                c.drawPath(entry.capPathPx, keyPaint)
+                c.drawPath(entry.capPathPx, keyStrokePaint)
+                c.restore()
+            }
+            drawKeyContent(c, k, t, k.labelX, k.labelY)
+            return
+        }
+        // Legacy path: no shared geometry (the caller did not supply reach
+        // arcs). The key rotates with its row, glyph and all, as in Build 13.
         c.save()
         c.translate(k.labelX, k.labelY)
         c.rotate(k.rotDeg)
-        keyPaint.color = keyColor(k, t, pressed)
-        keyPaint.pathEffect = null
         c.drawPath(k.outline, keyPaint)
+        c.drawPath(k.outline, keyStrokePaint)
+        drawKeyContent(c, k, t, 0f, 0f)
+        c.restore()
+    }
 
+    /**
+     * The glyph or icon on a key, always drawn upright (item 7) at (x, y): the
+     * key SHAPE rotates, the letter does not. On the legacy path this runs
+     * inside the rotated frame (x = 0, y = 0), so the glyph rotates with the
+     * key exactly as before; on the shared-geometry path it runs in view
+     * coordinates at the label anchor, so the glyph stays upright.
+     */
+    private fun drawKeyContent(c: Canvas, k: RKey, t: KbTheme, x: Float, y: Float) {
         val fg = if (k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF) t.panel else t.text
         val ih = k.h * 0.84f
         val s = min(k.w * 0.86f, ih)
@@ -984,50 +1194,49 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 text.color = fg
                 text.typeface = Typeface.DEFAULT
                 text.textSize = ih * (if (label.length > 1) 0.34f else 0.44f)
-                c.drawText(label, 0f, centredBaseline(), text)
+                c.drawText(label, x, y + centredBaseline(), text)
                 val hint = k.cap.hint
                 if (showHints && hint != null) {
                     text.color = t.textDim
                     text.textSize = ih * 0.2f
-                    c.drawText(hint, k.w * 0.3f, -k.h * 0.26f + text.textSize * 0.35f, text)
+                    c.drawText(hint, x + k.w * 0.3f, y - k.h * 0.26f + text.textSize * 0.35f, text)
                 }
             }
-            KeyKind.SHIFT -> Icons.shift(c, 0f, 0f, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
-            KeyKind.DELETE -> Icons.backspace(c, 0f, 0f, s * 0.6f, icon)
+            KeyKind.SHIFT -> Icons.shift(c, x, y, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
+            KeyKind.DELETE -> Icons.backspace(c, x, y, s * 0.6f, icon)
             KeyKind.ENTER -> {
-                if (enterLabel == "↵") Icons.enter(c, 0f, 0f, s * 0.6f, icon)
+                if (enterLabel == "↵") Icons.enter(c, x, y, s * 0.6f, icon)
                 else {
                     text.color = fg
                     text.typeface = Typeface.DEFAULT_BOLD
                     text.textSize = ih * 0.28f
-                    c.drawText(enterLabel, 0f, centredBaseline(), text)
+                    c.drawText(enterLabel, x, y + centredBaseline(), text)
                 }
             }
-            KeyKind.EMOJI -> Icons.smiley(c, 0f, 0f, s * 0.56f, icon)
+            KeyKind.EMOJI -> Icons.smiley(c, x, y, s * 0.56f, icon)
             KeyKind.SPACE -> {
                 text.color = t.textDim
                 text.typeface = Typeface.DEFAULT
                 text.textSize = ih * 0.24f
-                if (k.w > dp(120f)) c.drawText("Crescent", 0f, centredBaseline(), text)
+                if (k.w > dp(120f)) c.drawText("Crescent", x, y + centredBaseline(), text)
                 else if (k.h > k.w * 1.2f) {
                     // a tall thumb space key: a small space-bar mark
                     icon.color = t.textDim
                     icon.strokeWidth = dp(1.8f)
                     val a = min(k.w * 0.2f, dp(12f))
                     val b = dp(4f)
-                    c.drawLine(-a, -b / 2, -a, b / 2, icon)
-                    c.drawLine(-a, b / 2, a, b / 2, icon)
-                    c.drawLine(a, b / 2, a, -b / 2, icon)
+                    c.drawLine(x - a, y - b / 2, x - a, y + b / 2, icon)
+                    c.drawLine(x - a, y + b / 2, x + a, y + b / 2, icon)
+                    c.drawLine(x + a, y + b / 2, x + a, y - b / 2, icon)
                 }
             }
             KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> {
                 text.color = fg
                 text.typeface = Typeface.DEFAULT
                 text.textSize = ih * 0.3f
-                c.drawText(k.cap.label, 0f, centredBaseline(), text)
+                c.drawText(k.cap.label, x, y + centredBaseline(), text)
             }
         }
-        c.restore()
     }
 
     private fun drawStrip(c: Canvas, t: KbTheme) {
@@ -1211,8 +1420,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun isLetterKey(k: RKey): Boolean =
         k.cap.kind == KeyKind.CHAR && k.cap.label.length == 1 && k.cap.label[0].isLetter()
 
-    /** Geometric nearest key, measured along the curve. */
+    /** Geometric nearest key: the shared geometry when available, else the legacy tile/curve search. */
     private fun nearestKey(x: Float, y: Float): RKey? {
+        val geo = geometry
+        if (geo != null) {
+            // The drawn keycap is the hit key (item 6). Touch x is in view px;
+            // KeyGeometry works in display px, so shift by the view's on-screen x.
+            val entry = geo.hitTestPx(x + loc[0], y, useTiles) ?: return null
+            return keysBySlot[entry.slot]
+        }
         for (k in keys) if (k.inTile(x, y)) return k
         var inside: RKey? = null
         var insideD = Float.MAX_VALUE

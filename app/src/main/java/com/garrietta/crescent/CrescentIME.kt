@@ -26,9 +26,11 @@ import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.common.ImageViewStyle
@@ -329,12 +331,41 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val v = kv ?: return
         val hits = HashMap<String, DoubleArray>()
         for (q in engine.layout) hits[q.slot] = engine.hitOffsetMm(q.slot)
+        // Build 15 solver flags: ErgoEngine.paramsFor() (wave-1 Ergo.kt) does not
+        // read Prefs.convergingRows / verticalCenterSpace yet, so sync them onto
+        // the live Params here. This affects the NEXT solve (tuneIfDue); it cannot
+        // re-solve the stored layout by itself — see syncGeometryFlags().
+        syncGeometryFlags()
         v.tileKeys = prefs.tileKeys
         v.backdrop = prefs.backdrop
         v.setLayout(engine.visualLayout(!prefs.tileKeys), Pages.forPage(page), hits, engine.display, engine.topEdgeMm(),
-            bottomGapMm, engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles)
+            bottomGapMm, engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles,
+            // Build 15, item 6: hand the reach arcs to the view. The view builds
+            // the shared KeyGeometry once per layout from them (measured strip
+            // height as the toolbar height, assumedGapMm as the y-offset) and
+            // falls back to the Build 13 legacy paths when they are null.
+            try { engine.reachArcs() } catch (_: Exception) { null })
+        // Build 15 view toggles: the view initialises these from Prefs at
+        // construction, but Settings may have changed them while this IME was
+        // alive, so re-apply them on every layout push.
+        v.baseplate = prefs.baseplate
+        v.trapezoidShape = prefs.trapezoidShape
         v.shift = shift
         v.lettersPage = page == Page.LETTERS
+    }
+
+    /**
+     * Build 15: copy the two solver-affecting Settings toggles onto the live
+     * LayoutSolver.Params. ErgoEngine.paramsFor() now also reads both prefs
+     * (coordinator fix, Dec 8), and signature() includes both flags plus
+     * Templates.VERSION for all modes, with LayoutSolver.VERSION bumped 2 -> 3
+     * — so a toggle flip forces a fresh solve instead of silently restoring a
+     * layout solved under the old flag value. This sync is still needed as a
+     * belt-and-braces after every refresh (params is rebuilt by refresh()).
+     */
+    private fun syncGeometryFlags() {
+        engine.params.convergingRows = prefs.convergingRows
+        engine.params.verticalCenterSpace = prefs.verticalCenterSpace
     }
 
     override fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float) {
@@ -738,11 +769,26 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         val seq = ++suggestSeq
         val personal = prefs.personalWords()
+        // Build 15 wish list, screen context: words from the field's hint text
+        // (what the app shows on screen — the "screenshot" context), ≥3 chars,
+        // lowercased. Captured here on the main thread; EditorInfo must not be
+        // read from the background thread below.
+        val hintWords = currentInputEditorInfo?.hintText?.toString()
+            ?.split(Regex("\\W+"))
+            ?.filter { it.length >= 3 }
+            ?.map { it.lowercase() }
+            ?: emptyList()
         bg.execute {
             val lower = word.lowercase()
             val known = d.contains(lower) || personal.contains(lower)
             val auto = if (personal.contains(lower)) null else try { c.autocorrect(word) } catch (_: Exception) { null }
             val comps = d.complete(lower, 3)
+            // Suggestion sources, all filtered by the current prefix, top 3:
+            // personal words first, then hint-text words, then the lexicon.
+            // (Gemini's customDictionaryWords == Prefs.personalWords();
+            // there is no DefaultLexicon — the lexicon is WordDict.)
+            val extra = (personal.filter { it.startsWith(lower) } +
+                hintWords.filter { it.startsWith(lower) })
             main.post {
                 if (seq != suggestSeq) return@post
                 cachedWord = word
@@ -754,7 +800,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                     list.add(matchCase(auto.word, word))
                     bold = 1
                 }
-                for (s in comps) {
+                for (s in extra + comps) {
                     val m = matchCase(s, word)
                     if (list.size < 3 && list.none { it.equals(m, ignoreCase = true) }) list.add(m)
                 }
@@ -833,9 +879,23 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     // ------------------------------------------------------------------ panels
 
+    /**
+     * Build 15, item 3: a panel is never taller than the keyboard. The host sits
+     * below the toolbar (topMargin = strip height), so its height is set
+     * explicitly to keyboard height − toolbar height instead of relying on
+     * MATCH_PARENT — the cap then holds even if the root is measured taller
+     * than the keyboard view. Falls back to MATCH_PARENT when the view has not
+     * been laid out yet (panel opened before first measure).
+     */
     private fun showPanel(view: View) {
         val host = panelHost ?: return
         host.removeAllViews()
+        val v = kv
+        val cappedH = if (v != null && v.height > 0) (v.height - v.stripH.toInt()).coerceAtLeast(1) else null
+        host.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            cappedH ?: ViewGroup.LayoutParams.MATCH_PARENT,
+        ).apply { topMargin = v?.stripH?.toInt() ?: 0 }
         host.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         host.visibility = View.VISIBLE
         panelOpen = true
@@ -856,16 +916,46 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun emojiRecents(): List<String> =
         prefs.sp.getString("emojiRecent", "")!!.split(' ').filter { it.isNotEmpty() }
 
+    /**
+     * Build 15 wish list: the emoji picker is a horizontal strip (recents first,
+     * then every category), not the fullscreen EmojiPanel grid. EmojiPanel stays
+     * in the codebase but is no longer used by the IME; removing it is a
+     * Panels.kt cleanup (item 8 dead code), not an IME change. The strip itself
+     * is capped by showPanel (item 3) like every other panel.
+     */
     private fun showEmojiPanel() {
         val t = KbTheme.from(this, prefs)
-        showPanel(EmojiPanel(this, t, { emojiRecents() }, { e ->
-            currentInputConnection?.commitText(e, 1)
-            val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
-            prefs.sp.edit().putString("emojiRecent", list.joinToString(" ")).apply()
-            feedback(KeyKind.CHAR)
-        }, { hidePanel() }, { onDelete(null, true) }, {
-            currentInputConnection?.commitText(" ", 1)
-        }))
+        val dens = resources.displayMetrics.density
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((8 * dens).toInt(), 0, (8 * dens).toInt(), 0)
+        }
+        fun chip(text: String, sizeSp: Float, click: () -> Unit): TextView = TextView(this).apply {
+            this.text = text
+            textSize = sizeSp
+            setTextColor(t.text)
+            val p = (10 * dens).toInt()
+            setPadding(p, p, p, p)
+            setOnClickListener { click() }
+        }
+        row.addView(chip("✕", 18f) { hidePanel() })
+        // The old grid panel had space / delete on its bottom bar; the keys are
+        // hidden while a panel is open, so the strip keeps both as chips.
+        row.addView(chip("space", 15f) { currentInputConnection?.commitText(" ", 1) })
+        row.addView(chip("⌫", 18f) { onDelete(null, true) })
+        val items = (emojiRecents() + Emoji.categories.flatMap { it.items }).distinct().take(64)
+        for (e in items) {
+            row.addView(chip(e, 26f) {
+                currentInputConnection?.commitText(e, 1)
+                val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
+                prefs.sp.edit().putString("emojiRecent", list.joinToString(" ")).apply()
+                feedback(KeyKind.CHAR)
+            })
+        }
+        scroll.addView(row)
+        showPanel(scroll)
     }
 
     private fun toggleClipboardPanel() {
@@ -874,10 +964,50 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             return
         }
         val t = KbTheme.from(this, prefs)
-        showPanel(ClipboardPanel(this, t, clips, { text ->
+        // Build 15 wish list: a dedicated Paste button above the history list —
+        // tap pastes the current clipboard text, long-press pastes it too. The
+        // history rows themselves already paste on tap (ClipboardPanel); a
+        // row-level long-press would need Panels.kt, which this merge does not
+        // own, so the button is the IME-side long-press surface.
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val paste = Button(this).apply {
+            text = "Paste"
+            isAllCaps = false
+            setTextColor(t.text)
+            setOnClickListener { if (pasteClipboardNow()) hidePanel() }
+            setOnLongClickListener { if (pasteClipboardNow()) hidePanel(); true }
+        }
+        wrap.addView(paste, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wrap.addView(ClipboardPanel(this, t, clips, { text ->
             currentInputConnection?.commitText(text, 1)
             hidePanel()
-        }, { hidePanel() }))
+        }, { hidePanel() }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        showPanel(wrap)
+    }
+
+    /**
+     * Paste the current clipboard text straight from the ClipboardManager (not
+     * the cached clipText, so it is fresh). Refuses password fields, blank
+     * clips, and clips marked sensitive; never touches ClipStore history.
+     * Returns false when there is nothing safe to paste.
+     */
+    private fun pasteClipboardNow(): Boolean {
+        if (isPassword) return false
+        val ic = currentInputConnection ?: return false
+        val text = try {
+            val cm = getSystemService(ClipboardManager::class.java) ?: return false
+            val clip = cm.primaryClip ?: return false
+            if (clip.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) return false
+            if (clip.itemCount == 0) return false
+            clip.getItemAt(0).coerceToText(this)?.toString()
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        if (text.isBlank()) return false
+        ic.commitText(text, 1)
+        clipTime = 0 // the strip clip suggestion goes away once pasted
+        afterEdit()
+        return true
     }
 
     // ------------------------------------------------------------------ autofill (passwords, addresses…)
@@ -949,7 +1079,12 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 cycleMode()
             }
             KeyboardView.StripAction.CLIPBOARD -> toggleClipboardPanel()
-            KeyboardView.StripAction.MIC -> {}
+            KeyboardView.StripAction.MIC -> onMicDown() // fallback only: the view
+            // delivers the mic button via onMicDown/onMicUp (press-and-hold), never
+            // through onStrip, so this arm is normally unreachable. The working
+            // mic path is the existing Dictation (Gemini/Whisper/Google engines);
+            // Gemini's standalone SpeechRecognizer was rejected — it would bypass
+            // the engine choice, dictation context and mic-permission flow.
             KeyboardView.StripAction.SUGGESTION -> pickSuggestion(index)
             KeyboardView.StripAction.SETTINGS -> openActivity(SettingsActivity::class.java, null)
             KeyboardView.StripAction.HIDE -> requestHideSelf(0)

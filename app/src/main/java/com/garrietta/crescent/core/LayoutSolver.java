@@ -21,6 +21,39 @@ import java.util.Map;
  *   <li>optional targets from adaptive learning.</li>
  * </ul>
  * Keys are finally rotated to follow their row, so they face the thumb's arc.
+ *
+ * <p>Build 15, item 5 (merged from Gemini's clean-room Build 15 {@code familyAxes}):
+ * rows are parallel across keys by default. The same row on both halves shares one
+ * axis angle (a straight shared axis, kind 4 below); the rows converge only past the
+ * innermost key edge, which the straight axis realises by simply not fanning inside
+ * the key span. The per-half curve family (kind 1) is kept for
+ * {@code Params.convergingRows == true} (the Settings toggle), where rows fan toward
+ * the thumb pivots inside the keys. In both modes the two halves' row heights are
+ * coupled: each row's height parameter is pooled across halves, and each half's own
+ * fit may deviate from the pooled value by at most {@link #BILATERAL_MAX_BIAS_MM}
+ * (0.55 mm) at the innermost key, so matching rows stay aligned within 0.15 key
+ * heights of each other (Gemini's soft bilateral coupling, adapted to the curve
+ * family: shared baseline + capped per-thumb bias). A light bilateral spring in
+ * {@link Solver#run} and the {@link Solver#alignRows} post-pass hold that alignment
+ * against the comfort pull, and the post-pass also enforces >= 96% of key height
+ * vertical centre distance between adjacent rows at the innermost key
+ * (Gemini's {@code relax()} minimum, 0.96 * keyHeight).
+ *
+ * <p>Build 15, item 8 (solver share): the tall-key special cases are gone. There is
+ * no {@code tall()} predicate any more: every key, whatever its {@link KeySpec#h},
+ * takes part in bends, row-axis fits and rotation smoothing through the same generic
+ * path, and its height flows through {@code hmm} into the repel / clamp / spacing
+ * terms. No {@code computeCurvature}/{@code kappa} code ever lived in this file
+ * (it is in {@code KeyboardView.kt}, outside this file's scope). Note the tall-key
+ * removal in the solver does not by itself remove tall keys from the template:
+ * Build 13 {@code Templates} still emits 2-row thumb space keys, and item 1
+ * (Templates VERSION 3) is what replaces them with normal-height spaces.
+ *
+ * <p>Rotation is capped at 20 degrees ({@link #MAX_ROTATION_RAD}), Gemini's
+ * {@code MAX_ROTATION_DEG}, in both the axis path and the neighbour fallback of
+ * {@link Solver#updateRotations} (Build 13 clamped at ~57 degrees / 0.6 rad in the
+ * fallback; measured peaks were already ~20 degrees, so the cap guards the clamp
+ * rather than changing typical layouts).
  */
 public final class LayoutSolver {
 
@@ -37,6 +70,28 @@ public final class LayoutSolver {
         /** Every row follows one smooth curve (and the rows of a half share a family of curves). */
         public boolean rowAxis = true;
         public int iterations = 600;
+        /**
+         * Build 15 Settings toggle (default OFF = parallel rows): false = the same row
+         * on both halves shares one axis angle and rows stay parallel across the keys,
+         * converging only past the innermost key edge; true = rows fan / converge
+         * toward the thumb pivots inside the key span (the per-half curve family).
+         * Gemini's convergence rate applies only when true; when false the rate is 0.
+         */
+        public boolean convergingRows = false;
+        /**
+         * Wish-list toggle (default OFF): tall vertical centre space keys, 1.45x key
+         * height (Gemini). The solver honours it generically: the split space slots
+         * ({@code Templates.SPACE_L} / {@code Templates.SPACE_R}) get {@code hmm}
+         * scaled by {@link #VERTICAL_CENTER_SPACE_HEIGHT} and take part in every
+         * term like any other key — no tall-key branch is restored for it.
+         * Tension with item 8: this reintroduces a taller-than-one-row key when the
+         * toggle is on, which is exactly what item 8 removed for the old 2-row thumb
+         * spaces; the flag defaults to false, so default Build 15 layouts have no
+         * tall keys at all, and the narrower 1.15u widths / centre placement of the
+         * vertical spaces belong to Templates (item 1), not to this solver.
+         * With the flag off, or in non-SPLIT modes, this field changes nothing.
+         */
+        public boolean verticalCenterSpace = false;
     }
 
     public static final class Placed {
@@ -71,12 +126,29 @@ public final class LayoutSolver {
     private static final double K_ORDER = 3.0;
     private static final double K_TARGET = 2.0;
     private static final double K_AXIS = 0.9;
-    /** Bumped when the solver's geometry changes, so stored layouts are solved again. */
-    public static final int VERSION = 2;
+    /** Soft bilateral coupling between matching rows on the two halves (item 5). */
+    private static final double K_BILATERAL = 0.25;
+    /** Bumped when the solver's geometry changes, so stored layouts are solved again.
+     * Build 15: bumped 2 -> 3 — rotation cap 20 deg, shared parallel row axes,
+     * bilateral coupling, tall-key removal. Stored v2 layouts must NOT be reused. */
+    public static final int VERSION = 3;
     /** Exponent of the curve family: y = yF + b * sqrt(1 - t^AXIS_N), flat outside, bending down toward the middle. */
     public static final double AXIS_N = 3.0;
     /** Cap on the comfort pull per key, so comfort can bend the layout but never tangle it. */
     private static final double MAX_COMFORT_FORCE = 2.4;
+    /** Build 15, item 5: key rotation is capped at 20 degrees (Gemini MAX_ROTATION_DEG). */
+    public static final double MAX_ROTATION_DEG = 20.0;
+    public static final double MAX_ROTATION_RAD = Math.toRadians(MAX_ROTATION_DEG);
+    /**
+     * Build 15, item 5 (Gemini): each half's row-height fit may deviate from the
+     * pooled cross-half value by at most this much (mm) at the innermost key, so
+     * the halves differ by at most 2 * 0.55 = 1.1 mm &lt; 0.15 key heights.
+     */
+    public static final double BILATERAL_MAX_BIAS_MM = 0.55;
+    /** Build 15, item 5 (Gemini relax()): minimum vertical centre distance between adjacent rows, as a fraction of key height. */
+    public static final double MIN_INNER_ROW_SPACING_FRAC = 0.96;
+    /** Wish-list vertical centre space height, as a multiple of key height (Gemini: 1.45x). */
+    public static final double VERTICAL_CENTER_SPACE_HEIGHT = 1.45;
 
     private LayoutSolver() {}
 
@@ -90,7 +162,15 @@ public final class LayoutSolver {
         s.targets = targets;
         int iters = start != null ? Math.max(120, p.iterations / 3) : p.iterations;
         s.run(iters, true);
+        // Item 5 post-pass: pull matching rows on the two halves to a shared height
+        // (capped shifts, so per-thumb bias survives) and enforce >= 96% key-height
+        // row spacing at the innermost key, before the constraints-only tidy-up.
+        s.alignRows();
         s.run(60, false); // final tidy-up: constraints only
+        // The tidy-up's axis pull can drift rows apart again by a fraction of a key,
+        // so align once more: the post-pass is the last word on row heights/spacing
+        // before rotations are derived (it only shifts whole rows in y, and clamps).
+        s.alignRows();
         s.updateRotations();
         Placed[] out = s.export();
         if (!finite(out)) {
@@ -114,6 +194,8 @@ public final class LayoutSolver {
         q.strainWeight = 0;
         q.rowAxis = p.rowAxis;
         q.iterations = 80;
+        q.convergingRows = p.convergingRows;
+        q.verticalCenterSpace = p.verticalCenterSpace;
         return q;
     }
 
@@ -150,13 +232,20 @@ public final class LayoutSolver {
         final List<int[]> rowPairs = new ArrayList<>();  // left, right neighbours in a row
         final List<int[]> colPairs = new ArrayList<>();  // upper, lower neighbours
         final List<int[]> rowNeighbours = new ArrayList<>(); // per key: left, right (or -1)
+        final List<int[]> bilateralPairs = new ArrayList<>(); // item 5: same row, same rank from the inner edge, across halves
         final int[] above;
         Map<String, double[]> targets;
         /**
          * Smooth row axes. Per key: kind 1 = curve family of a half {1, xo, side, a, yF, b},
-         * kind 2 = quadratic {2, c0, c1, c2}, kind 3 = slope only {3, slope}; null = none.
+         * kind 2 = quadratic {2, c0, c1, c2}, kind 3 = slope only {3, slope},
+         * kind 4 = shared straight axis {4, x0, y0, slope} — item 5, one angle per row
+         * shared by both halves when convergingRows is false; null = none.
          */
         double[][] axis;
+        /** Per-half curve-family geometry fitted by fitHalfFamily: {xo, side, a, yF}. */
+        final double[][] halfGeom = new double[2][4];
+        /** Each half's own fitted row-height parameter b_r, before bilateral coupling. NaN = row empty. */
+        final double[][] ownB = new double[2][4];
 
         Solver(KeySpec[] keys, Mode mode, ThumbProfile left, ThumbProfile right,
                StrainField sl, StrainField sr, Params p) {
@@ -177,11 +266,18 @@ public final class LayoutSolver {
             freq = new double[n];
             group = new int[n];
             above = new int[n];
+            for (int g = 0; g < 2; g++) Arrays.fill(ownB[g], Double.NaN);
             double fsum = 0;
             for (int i = 0; i < n; i++) {
                 KeySpec k = keys[i];
                 wmm[i] = k.w * p.pitchX;
                 hmm[i] = k.h * p.pitchY;
+                // Wish-list vertical centre space: the split space slots grow to 1.45x
+                // key height through the generic hmm path (no tall-key branch).
+                if (p.verticalCenterSpace && mode == Mode.SPLIT
+                        && (Templates.SPACE_L.equals(k.slot) || Templates.SPACE_R.equals(k.slot))) {
+                    hmm[i] = VERTICAL_CENTER_SPACE_HEIGHT * p.pitchY;
+                }
                 group[i] = mode == Mode.SPLIT ? k.cluster : 0;
                 pr[i] = mode == Mode.ONE_LEFT ? 0 : mode == Mode.ONE_RIGHT ? 1 : Geo.clamp(k.pRight, 0, 1);
                 if (mode == Mode.SPLIT) pr[i] = k.cluster == 1 ? 1 : 0;
@@ -215,7 +311,8 @@ public final class LayoutSolver {
                             addSpring(i, j, Math.abs(keys[i].gx - keys[j].gx) * p.pitchX);
                             rowPairs.add(new int[]{j, i});
                         }
-                        if (k > 0 && k < row.size() - 1 && !tall(row.get(k - 1)) && !tall(i) && !tall(row.get(k + 1))) {
+                        // Item 8: no tall-key exclusion any more — every key bends its row.
+                        if (k > 0 && k < row.size() - 1) {
                             bends.add(new int[]{row.get(k - 1), i, row.get(k + 1)});
                         }
                     }
@@ -248,10 +345,19 @@ public final class LayoutSolver {
                     }
                 }
             }
-        }
-
-        private boolean tall(int i) {
-            return keys[i].h > 1.01;
+            // Item 5: bilateral pairs — same row, same rank counted from the inner
+            // edge (left row from its highest gx, right row from its lowest gx).
+            if (mode == Mode.SPLIT) {
+                for (int r = 0; r < 4; r++) {
+                    List<Integer> leftRow = rowOf(0, r);
+                    List<Integer> rightRow = rowOf(1, r);
+                    int m = Math.min(leftRow.size(), rightRow.size());
+                    for (int k = 0; k < m; k++) {
+                        bilateralPairs.add(new int[]{
+                                leftRow.get(leftRow.size() - 1 - k), rightRow.get(k)});
+                    }
+                }
+            }
         }
 
         private void addSpring(int i, int j, double len) {
@@ -299,7 +405,7 @@ public final class LayoutSolver {
                     ax = rp[0];
                     ay = rp[1];
                     double world = t.worldAngle(t.restPhi);
-                    tilt = Geo.clamp(0.45 * Geo.wrap(world - Math.PI / 2), -0.45, 0.45);
+                    tilt = Geo.clamp(0.45 * Geo.wrap(world - Math.PI / 2), -MAX_ROTATION_RAD, MAX_ROTATION_RAD);
                 }
                 double c = Math.cos(tilt), s = Math.sin(tilt);
                 for (int i = 0; i < n; i++) {
@@ -349,9 +455,18 @@ public final class LayoutSolver {
                 if (axis != null) {
                     for (int i = 0; i < n; i++) {
                         double[] ax = axis[i];
-                        if (ax == null || (ax[0] != 1 && ax[0] != 2)) continue;
+                        if (ax == null || (ax[0] != 1 && ax[0] != 2 && ax[0] != 4)) continue;
                         fy[i] += K_AXIS * (axisY(ax, x[i]) - y[i]);
                     }
+                }
+                // item 5: soft bilateral coupling — matching rows across halves pull
+                // toward a shared height (the axes are already coupled; this spring
+                // holds the alignment against the per-thumb comfort pull).
+                for (int[] pr2 : bilateralPairs) {
+                    int i = pr2[0], j = pr2[1];
+                    double f = K_BILATERAL * (y[j] - y[i]);
+                    fy[i] += f;
+                    fy[j] -= f;
                 }
                 double kc = K_COMFORT * p.comfortWeight;
                 if (withComfort && kc > 0) {
@@ -395,7 +510,10 @@ public final class LayoutSolver {
                     double th = 0.5 * (rot[i] + rot[j]);
                     double ux = -Math.sin(th), uy = Math.cos(th);
                     double proj = (x[i] - x[j]) * ux + (y[i] - y[j]) * uy;
-                    double minP = 0.85 * p.pitchY * (keys[j].gy() - keys[i].gy());
+                    // Item 5: rows stay at least 95% of a key height apart (was 85%).
+                    // The repel term below already enforces ~98.5% for touching keys;
+                    // this floor is the ordering guard, now at the done-criterion level.
+                    double minP = 0.95 * p.pitchY * (keys[j].gy() - keys[i].gy());
                     if (proj < minP) {
                         double f = K_ORDER * (minP - proj);
                         fx[i] += f * ux; fy[i] += f * uy;
@@ -459,6 +577,89 @@ public final class LayoutSolver {
             }
         }
 
+        /**
+         * Item 5 post-pass (Gemini's {@code relax()} adapted to the joint solve):
+         * SPLIT only. For each row, shift both halves' rows toward their shared mean
+         * height, at most 1.0 mm per half per pass (so a row is never yanked, and
+         * per-thumb bias survives in small steps); and for each half, push adjacent
+         * rows apart at the innermost key until their vertical centre distance is at
+         * least {@link #MIN_INNER_ROW_SPACING_FRAC} of the pair's mean key height.
+         * Ten passes: each pass closes at least half of any remaining gap even when
+         * one side is pinned against a screen bound (the other side then moves the
+         * full half-deficit), so the halves' row heights converge to within the
+         * 0.15-key tolerance and the spacing floor is met to float precision.
+         * Callers run the constraints-only tidy-up afterwards, which re-enforces
+         * no-overlap and bounds.
+         */
+        void alignRows() {
+            if (mode != Mode.SPLIT) return;
+            for (int pass = 0; pass < 10; pass++) {
+                for (int r = 0; r < 4; r++) {
+                    List<Integer> leftRow = rowOf(0, r);
+                    List<Integer> rightRow = rowOf(1, r);
+                    if (leftRow.isEmpty() || rightRow.isEmpty()) continue;
+                    // Couple on the INNERMOST key's height, not the row mean: the
+                    // done criteria are measured at the innermost key, and on a tilted
+                    // row the mean and the innermost height differ — coupling by mean
+                    // fights the spacing pass, which works on innermost centres.
+                    int il = innerKey(0, leftRow);
+                    int ir = innerKey(1, rightRow);
+                    double shared = 0.5 * (y[il] + y[ir]);
+                    double dL = Geo.clamp(shared - y[il], -1.0, 1.0);
+                    double dR = Geo.clamp(shared - y[ir], -1.0, 1.0);
+                    for (int i : leftRow) y[i] += dL;
+                    for (int i : rightRow) y[i] += dR;
+                }
+                // Row spacing at the innermost key: cascade, don't split. A symmetric
+                // half-and-half push stalls in a chain — the pair above pushes a row
+                // down while the pair below pushes it back up, and the top row is
+                // pinned against yMax so its half of the push is lost to the clamp.
+                // Top-down: push the lower row down by the FULL deficit (cascades:
+                // the next pair then sees its own shrunken gap and pushes its lower
+                // row too). Bottom-up: push the upper row up by any remaining deficit.
+                // clampAll() runs between the sweeps: a top-down push that runs a
+                // tall key into the bottom bound is undone by the clamp, and the
+                // bottom-up sweep must see the clamped position, not the pushed one,
+                // or it concludes the gap is satisfied and the pair stays short.
+                clampAll();
+                for (int g = 0; g < 2; g++) {
+                    for (int r = 0; r < 3; r++) {
+                        List<Integer> upper = rowOf(g, r);
+                        List<Integer> lower = rowOf(g, r + 1);
+                        if (upper.isEmpty() || lower.isEmpty()) continue;
+                        int iu = innerKey(g, upper);
+                        int il = innerKey(g, lower);
+                        double minD = MIN_INNER_ROW_SPACING_FRAC * 0.5 * (hmm[iu] + hmm[il]);
+                        double deficit = minD - (y[iu] - y[il]);
+                        if (deficit <= 0) continue;
+                        for (int i : lower) y[i] -= deficit;
+                    }
+                    clampAll();
+                    for (int r = 2; r >= 0; r--) {
+                        List<Integer> upper = rowOf(g, r);
+                        List<Integer> lower = rowOf(g, r + 1);
+                        if (upper.isEmpty() || lower.isEmpty()) continue;
+                        int iu = innerKey(g, upper);
+                        int il = innerKey(g, lower);
+                        double minD = MIN_INNER_ROW_SPACING_FRAC * 0.5 * (hmm[iu] + hmm[il]);
+                        double deficit = minD - (y[iu] - y[il]);
+                        if (deficit <= 0) continue;
+                        for (int i : upper) y[i] += deficit;
+                    }
+                    clampAll();
+                }
+            }
+        }
+
+        /** Innermost key of a row: highest gx on the left half, lowest gx on the right. */
+        private int innerKey(int g, List<Integer> row) {
+            int best = row.get(0);
+            for (int i : row) {
+                if (g == 0 ? keys[i].gx > keys[best].gx : keys[i].gx < keys[best].gx) best = i;
+            }
+            return best;
+        }
+
         void clampAll() {
             for (int i = 0; i < n; i++) {
                 double c = Math.abs(Math.cos(rot[i])), s = Math.abs(Math.sin(rot[i]));
@@ -476,7 +677,7 @@ public final class LayoutSolver {
                 boolean ok = true;
                 for (int i = 0; i < n; i++) if (axis[i] == null) { ok = false; break; }
                 if (ok) {
-                    for (int i = 0; i < n; i++) rot[i] = Geo.clamp(Math.atan(axisSlope(axis[i], x[i])), -1.0, 1.0);
+                    for (int i = 0; i < n; i++) rot[i] = Geo.clamp(Math.atan(axisSlope(axis[i], x[i])), -MAX_ROTATION_RAD, MAX_ROTATION_RAD);
                     return;
                 }
             }
@@ -484,17 +685,14 @@ public final class LayoutSolver {
             boolean[] has = new boolean[n];
             for (int i = 0; i < n; i++) {
                 int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
-                if (l >= 0 && tall(l)) l = -1;     // a tall key's raised centre would skew the row's angle
-                if (rr >= 0 && tall(rr)) rr = -1;
                 double dx, dy;
                 if (l >= 0 && rr >= 0) { dx = x[rr] - x[l]; dy = y[rr] - y[l]; }
                 else if (rr >= 0) { dx = x[rr] - x[i]; dy = y[rr] - y[i]; }
                 else if (l >= 0) { dx = x[i] - x[l]; dy = y[i] - y[l]; }
                 else continue;
-                r[i] = Geo.clamp(Math.atan2(dy, dx), -0.6, 0.6);
+                r[i] = Geo.clamp(Math.atan2(dy, dx), -MAX_ROTATION_RAD, MAX_ROTATION_RAD);
                 has[i] = true;
             }
-            for (int i = 0; i < n; i++) if (tall(i)) has[i] = false;
             for (int pass = 0; pass < 3; pass++) {
                 for (int i = 0; i < n; i++) {
                     if (has[i]) continue;
@@ -504,7 +702,7 @@ public final class LayoutSolver {
             double[] sm = r.clone();
             for (int i = 0; i < n; i++) {
                 int l = rowNeighbours.get(i)[0], rr = rowNeighbours.get(i)[1];
-                if (l >= 0 && rr >= 0 && !tall(i) && !tall(l) && !tall(rr)) sm[i] = 0.5 * r[i] + 0.25 * (r[l] + r[rr]);
+                if (l >= 0 && rr >= 0) sm[i] = 0.5 * r[i] + 0.25 * (r[l] + r[rr]);
             }
             System.arraycopy(sm, 0, rot, 0, n);
         }
@@ -517,31 +715,36 @@ public final class LayoutSolver {
          * outer edge and bending down toward the middle, all heading for the same point at the
          * bottom (the inner foot of the pad), each row with its own height b_r averaged from its
          * keys. A full-width keyboard gets one gentle quadratic per row, curvature shared.
+         *
+         * <p>Item 5: in SPLIT mode the two halves no longer fit b_r independently.
+         * {@link #fitHalfFamily} fits each half's geometry (xo, side, a, yF) and its own
+         * b_r; {@link #assignFamilyAxes} then pools each row's b across both halves and
+         * clamps each half's b to the pooled value +/- {@link #BILATERAL_MAX_BIAS_MM}
+         * at the innermost key (Gemini's shared baseline + capped per-thumb bias).
+         * When {@code convergingRows} is false the assigned axis is a straight line
+         * (kind 4) whose slope is the pooled slope of the two halves' fitted curves
+         * at the row centre — one angle per row, shared by both halves, parallel
+         * across the keys and converging only past the innermost edge. When true the
+         * per-half curve family (kind 1) is kept, so rows fan toward the pivots
+         * inside the keys; Gemini's convergence rate
+         * ({@code (rowFromBottom - 1.5) * 0.055 deg/mm}) is the fan the family
+         * realises — top rows fan one way, bottom rows the other — rather than a
+         * separate parameter, because the real solver's fan lives in the per-row b_r
+         * spread, not in a per-x angle function.
          */
         void computeAxes() {
             if (!p.rowAxis) { axis = null; return; }
             axis = new double[n][];
             int groups = mode == Mode.SPLIT ? 2 : 1;
             for (int g = 0; g < groups; g++) {
-                if (mode == Mode.FULL) quadraticAxes(g); else familyAxes(g);
+                if (mode == Mode.FULL) quadraticAxes(g); else fitHalfFamily(g);
             }
-            // a tall key (thumb space) lines up with its nearest neighbour in the rows it spans
-            for (int i = 0; i < n; i++) {
-                if (!tall(i)) continue;
-                int best = -1;
-                double bd = Double.MAX_VALUE;
-                for (int j = 0; j < n; j++) {
-                    if (j == i || tall(j) || group[j] != group[i] || axis[j] == null) continue;
-                    if (keys[j].row != keys[i].row && keys[j].row != keys[i].row - 1) continue;
-                    double d = Geo.hypot(x[j] - x[i], y[j] - y[i]);
-                    if (d < bd) { bd = d; best = j; }
-                }
-                axis[i] = new double[]{3, best < 0 ? 0 : axisSlope(axis[best], x[best])};
-            }
+            if (mode != Mode.FULL) assignFamilyAxes();
             for (int i = 0; i < n; i++) if (axis[i] == null) axis[i] = new double[]{3, rot.length > i ? Math.tan(rot[i]) : 0};
         }
 
-        private void familyAxes(int g) {
+        /** Fits one half's curve-family geometry and its own (uncoupled) b_r per row. */
+        private void fitHalfFamily(int g) {
             boolean leftSide = mode == Mode.ONE_LEFT || (mode == Mode.SPLIT && g == 0);
             double side = leftSide ? 1 : -1;
             double xo = leftSide ? p.xMin - 1.2 : p.xMax + 1.2;
@@ -567,19 +770,93 @@ public final class LayoutSolver {
                     a = Math.max(a, dx / Math.cbrt(1 - q * q));
                 }
             }
+            halfGeom[g][0] = xo;
+            halfGeom[g][1] = side;
+            halfGeom[g][2] = a;
+            halfGeom[g][3] = yF;
             for (int r = 0; r < 4; r++) {
                 List<Integer> row = rowOf(g, r);
                 double num = 0, den = 0;
                 for (int i : row) {
-                    if (tall(i)) continue;
                     double t = Geo.clamp(side * (x[i] - xo) / a, 0, 0.97);
                     double e = Math.sqrt(1 - Math.pow(t, AXIS_N));
                     num += wmm[i] * (y[i] - yF) / e;
                     den += wmm[i];
                 }
                 if (den <= 0) continue;
-                double b = num / den;
-                for (int i : row) if (!tall(i)) axis[i] = new double[]{1, xo, side, a, yF, b};
+                ownB[g][r] = num / den;
+            }
+        }
+
+        /**
+         * Couples the halves' row heights and assigns the axes. For each row the
+         * height parameter is pooled across both halves (single half for ONE_*),
+         * each half's own fit is clamped to pooled +/- bias at the innermost key,
+         * and the axis is assigned per {@link Params#convergingRows}.
+         */
+        private void assignFamilyAxes() {
+            int groups = mode == Mode.SPLIT ? 2 : 1;
+            double yF = p.yMin;
+            for (int r = 0; r < 4; r++) {
+                // Pooled b_r: every key of this row on either half, each measured
+                // against its own half's curve (its own t/e).
+                double num = 0, den = 0;
+                for (int g = 0; g < groups; g++) {
+                    double xo = halfGeom[g][0], side = halfGeom[g][1], a = halfGeom[g][2];
+                    if (a == 0) continue;
+                    for (int i : rowOf(g, r)) {
+                        double t = Geo.clamp(side * (x[i] - xo) / a, 0, 0.97);
+                        double e = Math.sqrt(1 - Math.pow(t, AXIS_N));
+                        num += wmm[i] * (y[i] - yF) / e;
+                        den += wmm[i];
+                    }
+                }
+                if (den <= 0) continue;
+                double bShared = num / den;
+                // Shared slope for the parallel (non-converging) axis: pooled mean of
+                // the halves' fitted curve slopes at their row centres, capped at 20 deg.
+                double slopeNum = 0, slopeDen = 0;
+                double[] bCoupled = new double[2];
+                double[] anchorX = new double[2];
+                double[] anchorY = new double[2];
+                for (int g = 0; g < groups; g++) {
+                    List<Integer> row = rowOf(g, r);
+                    if (row.isEmpty()) continue;
+                    double xo = halfGeom[g][0], side = halfGeom[g][1], a = halfGeom[g][2];
+                    if (a == 0) continue; // fitHalfFamily bailed out (degenerate half); leave kind-3 fallback
+                    double bOwn = ownB[g][r];
+                    double b = Double.isNaN(bOwn) ? bShared : bOwn;
+                    int inner = innerKey(g, row);
+                    double tInner = a == 0 ? 0 : Geo.clamp(side * (x[inner] - xo) / a, 0, 0.97);
+                    double eInner = Math.sqrt(1 - Math.pow(tInner, AXIS_N));
+                    double deltaB = BILATERAL_MAX_BIAS_MM / Math.max(1e-3, eInner);
+                    bCoupled[g] = Geo.clamp(b, bShared - deltaB, bShared + deltaB);
+                    double xc = 0, wsum = 0;
+                    for (int i : row) { xc += wmm[i] * x[i]; wsum += wmm[i]; }
+                    xc /= wsum;
+                    anchorX[g] = xc;
+                    double[] probe = new double[]{1, xo, side, a, yF, bCoupled[g]};
+                    anchorY[g] = axisY(probe, xc);
+                    double s = axisSlope(probe, xc);
+                    slopeNum += wsum * s;
+                    slopeDen += wsum;
+                }
+                double sharedSlope = slopeDen == 0 ? 0
+                        : Geo.clamp(slopeNum / slopeDen, -Math.tan(MAX_ROTATION_RAD), Math.tan(MAX_ROTATION_RAD));
+                for (int g = 0; g < groups; g++) {
+                    List<Integer> row = rowOf(g, r);
+                    if (row.isEmpty()) continue;
+                    double xo = halfGeom[g][0], side = halfGeom[g][1], a = halfGeom[g][2];
+                    if (a == 0) continue;
+                    for (int i : row) {
+                        if (p.convergingRows) {
+                            axis[i] = new double[]{1, xo, side, a, yF, bCoupled[g]};
+                        } else {
+                            // One straight axis per row, one angle shared by both halves.
+                            axis[i] = new double[]{4, anchorX[g], anchorY[g], sharedSlope};
+                        }
+                    }
+                }
             }
         }
 
@@ -601,7 +878,7 @@ public final class LayoutSolver {
                 // rows share most of their curvature so they read as one family
                 double c2 = coef[r] != null ? 0.4 * coef[r][2] + 0.6 * c2mean : c2mean;
                 double[] c = fitQuadratic(row, c2);
-                for (int i : row) if (!tall(i)) axis[i] = new double[]{2, c[0], c[1], c[2]};
+                for (int i : row) axis[i] = new double[]{2, c[0], c[1], c[2]};
             }
         }
 
@@ -672,6 +949,7 @@ public final class LayoutSolver {
             return yF + b * Math.sqrt(1 - Math.pow(t, AXIS_N));
         }
         if (ax[0] == 2) return ax[1] + ax[2] * x + ax[3] * x * x;
+        if (ax[0] == 4) return ax[2] + ax[3] * (x - ax[1]);
         return Double.NaN;
     }
 
@@ -685,6 +963,7 @@ public final class LayoutSolver {
         }
         if (ax[0] == 2) return ax[2] + 2 * ax[3] * x;
         if (ax[0] == 3) return ax[1];
+        if (ax[0] == 4) return ax[3];
         return 0;
     }
 

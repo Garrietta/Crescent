@@ -108,6 +108,95 @@ public final class ThumbProfile {
         return m;
     }
 
+    // ------------------------------------------------------------------ reach arc (Build 15, item 2)
+    //
+    // Port of Gemini's ThumbProfile.reachArc idea into the real band model.
+    // Gemini sampled its own raw calibration radii (absolute world angles, one
+    // comfortable radius per angle) and smoothed them 0.25/0.50/0.25. The real
+    // profile has no raw radius list: it has a band (rIn/rOut per angle bin).
+    // The analogue of Gemini's comfortable radius is bandOut(phi) — the OUTER
+    // edge of the band, i.e. the comfortable reach. (bandMid is the rest
+    // position; sampling it understated the arc and forced pad scales of
+    // 1.39-1.60. Coordinator correction, Dec 8 — see reachRadius.)
+    // Angles here are LOCAL phi (radians, 0 = toward screen middle, PI/2 = up),
+    // shared by both thumbs; pointAt() handles the right-thumb mirroring, so
+    // callers never convert to world angles. No concentric-circle assumption:
+    // the radius varies angle by angle, exactly as the calibration measured.
+    // (fit() already smooths rIn/rOut with the same 0.25/0.50/0.25 kernel twice;
+    // reachRadius applies one further pass so a defaults() profile, which never
+    // went through fit(), gets the same smoothing Gemini specified.)
+
+    /** One sampled point of the smoothed reach arc, in display-frame mm (y up). */
+    public static final class ArcPoint {
+        /** World position, mm. */
+        public final double x, y;
+        /** Local angle, radians. */
+        public final double phi;
+        /** Smoothed comfortable radius at this angle, mm. */
+        public final double radius;
+
+        public ArcPoint(double x, double y, double phi, double radius) {
+            this.x = x;
+            this.y = y;
+            this.phi = phi;
+            this.radius = radius;
+        }
+    }
+
+    /**
+     * Smoothed comfortable radius at local angle phi: bandOut sampled at the
+     * BINS bin centres, one 0.25/0.50/0.25 pass over it, linearly interpolated.
+     * Angles outside the band clamp to the nearest edge bin.
+     *
+     * The arc samples bandOut (the OUTER edge of the comfort band = comfortable
+     * reach), not bandMid (the rest position). The reach pad must enclose the
+     * keys, so the arc has to be the reach curve: sampling bandMid understates
+     * it and forces pad scales of 1.39-1.60, outside the 1.00-1.20 design band.
+     * (Coordinator correction, Dec 8: measured by the item-2 JVM test.)
+     */
+    public double reachRadius(double phi) {
+        double[] mid = new double[BINS];
+        for (int i = 0; i < BINS; i++) {
+            double p = Geo.lerp(phiLo, phiHi, i / (double) (BINS - 1));
+            mid[i] = bandOut(p);
+        }
+        double[] sm = mid.clone();
+        for (int i = 0; i < BINS; i++) {
+            double a = mid[Math.max(0, i - 1)], b = mid[i], d = mid[Math.min(BINS - 1, i + 1)];
+            sm[i] = 0.25 * a + 0.50 * b + 0.25 * d;
+        }
+        double t = (phi - phiLo) / (phiHi - phiLo) * (BINS - 1);
+        if (t <= 0) return sm[0];
+        if (t >= BINS - 1) return sm[BINS - 1];
+        int i = (int) Math.floor(t);
+        return Geo.lerp(sm[i], sm[i + 1], t - i);
+    }
+
+    /**
+     * Smoothed reach arc: {@code samples} points from the low to the high end
+     * of the thumb's swept angular span (spanLo..spanHi when valid, else the
+     * full band phiLo..phiHi), radius = {@link #reachRadius(double)} at each
+     * angle, positioned with {@link #pointAt(double, double)}.
+     */
+    public List<ArcPoint> reachArc(int samples) {
+        if (samples < 2) samples = 2;
+        double lo = (spanHi > spanLo) ? spanLo : phiLo;
+        double hi = (spanHi > spanLo) ? spanHi : phiHi;
+        List<ArcPoint> out = new ArrayList<>(samples);
+        for (int s = 0; s < samples; s++) {
+            double phi = Geo.lerp(lo, hi, s / (double) (samples - 1));
+            double r = reachRadius(phi);
+            double[] p = pointAt(phi, r);
+            out.add(new ArcPoint(p[0], p[1], phi, r));
+        }
+        return out;
+    }
+
+    /** {@link #reachArc(int)} with Gemini's default sample count. */
+    public List<ArcPoint> reachArc() {
+        return reachArc(28);
+    }
+
     /**
      * Dimensionless strain of pressing at (x, y) with this thumb.
      * 0 at the resting radius, about 1 at the band edges, growing steeply beyond

@@ -148,7 +148,7 @@ class Dictation(private val context: Context, private val prefs: Prefs, private 
             return
         }
         capture = cap
-        setState(State.LISTENING, if (commandMode) "Say what to do with the selection…" else "Listening…")
+        setState(State.LISTENING, if (commandMode) "Say what to do with the selection…" else "Listening · ${engineLabel()}")
     }
 
     private fun process(wav: ByteArray) {
@@ -274,7 +274,7 @@ class Dictation(private val context: Context, private val prefs: Prefs, private 
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
             }
         }
-        setState(State.LISTENING, if (commandMode) "Say what to do with the selection…" else "Listening…")
+        setState(State.LISTENING, if (commandMode) "Say what to do with the selection…" else "Listening · ${engineLabel()}")
         try {
             sr.startListening(intent)
         } catch (e: Exception) {

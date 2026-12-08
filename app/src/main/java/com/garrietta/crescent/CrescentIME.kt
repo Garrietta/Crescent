@@ -93,14 +93,19 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         reserveMm = prefs.reserveMm(Posture.current(this).id).toDouble()
         bottomGapMm = prefs.bottomGapMm(Posture.current(this).id)
         configureForField(info)
-        refreshLayout(force = false)
+        refreshLayout(force = true)
         kv?.let { v ->
             v.showPopup = prefs.keyPopup
             v.showHints = prefs.showHints
             v.micState = if (isPassword) KeyboardView.MicState.DISABLED else KeyboardView.MicState.IDLE
             v.enterLabel = enterLabelFor(info)
-            v.setNotice(null)
             v.setDictation(null, 0f)
+            val n = pendingNotice
+            pendingNotice = null
+            noticeIsUndo = n != null
+            v.setNotice(n)
+            if (n != null) main.postDelayed({ if (noticeIsUndo) { noticeIsUndo = false; kv?.setNotice(null) } }, 6000)
+            else v.setNotice(null)
         }
         sensors.start()
         if (allowSuggestions && prefs.suggestions && spell == null) {
@@ -128,6 +133,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     }
 
     private var pendingNotice: String? = null
+    private var noticeIsUndo = false
+    private var dictLine = ""
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
@@ -210,10 +217,6 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             dirty = true
         }
         if (dirty) pushLayout()
-        pendingNotice?.let {
-            kv?.setNotice(it)
-            pendingNotice = null
-        }
     }
 
     // ------------------------------------------------------------------ keys
@@ -539,7 +542,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             KeyboardView.StripAction.DICT_DONE -> dictation.finish()
             KeyboardView.StripAction.NOTICE -> {
                 kv?.setNotice(null)
-                if (engine.canUndo && engine.undoTune()) {
+                val wasUndo = noticeIsUndo
+                noticeIsUndo = false
+                if (wasUndo && engine.canUndo && engine.undoTune()) {
                     pushLayout()
                     kv?.setNotice("Restored the previous fit")
                     main.postDelayed({ kv?.setNotice(null) }, 2000)
@@ -613,8 +618,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             Dictation.State.WORKING -> KeyboardView.MicState.WORKING
             else -> if (isPassword) KeyboardView.MicState.DISABLED else KeyboardView.MicState.IDLE
         }
+        if (line != null) dictLine = line
         when (state) {
-            Dictation.State.LISTENING, Dictation.State.WORKING -> v.setDictation(line ?: "", 0f)
+            Dictation.State.LISTENING, Dictation.State.WORKING -> v.setDictation(dictLine, 0f)
             Dictation.State.ERROR -> {
                 v.setDictation(null, 0f)
                 v.setNotice(line)
@@ -629,10 +635,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
 
     override fun dictationLevel(level: Float) {
         val v = kv ?: return
-        if (dictation.state == Dictation.State.LISTENING) v.setDictation(currentDictLine(), level)
+        if (dictation.state == Dictation.State.LISTENING) v.setDictation(dictLine, level)
     }
-
-    private fun currentDictLine(): String = "Listening… (${dictation.engineLabel()})"
 
     override fun dictationResult(text: String, replaceSelection: Boolean) {
         val ic = currentInputConnection ?: return

@@ -341,6 +341,14 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     fun save() {
         if (layout.isEmpty()) return
         if (loadedVersion != prefs.ergoVersion) return // stale: someone else changed the fit
+        try {
+            saveUnchecked()
+        } catch (_: Exception) {
+            // never let persistence problems break typing
+        }
+    }
+
+    private fun saveUnchecked() {
         val o = store.load(posture.id)
         val modes = o.optJSONObject("modes") ?: JSONObject()
         val md = JSONObject()

@@ -85,7 +85,36 @@ public final class LayoutSolver {
         s.run(iters, true);
         s.run(60, false); // final tidy-up: constraints only
         s.updateRotations();
-        return s.export();
+        Placed[] out = s.export();
+        if (!finite(out)) {
+            // Degenerate thumb data must never break typing: fall back to a plain grid.
+            double w = p.xMax + p.xMin, h = Math.max(60, (p.yMax - p.yMin) * 2.2);
+            Solver plain = new Solver(keys, mode, ThumbProfile.defaults(false, w, h), ThumbProfile.defaults(true, w, h),
+                    null, null, plainParams(p));
+            plain.initFresh();
+            plain.run(80, false);
+            plain.updateRotations();
+            out = plain.export();
+        }
+        return out;
+    }
+
+    private static Params plainParams(Params p) {
+        Params q = new Params();
+        q.pitchX = p.pitchX; q.pitchY = p.pitchY;
+        q.xMin = p.xMin; q.xMax = p.xMax; q.yMin = p.yMin; q.yMax = p.yMax;
+        q.comfortWeight = 0;
+        q.strainWeight = 0;
+        q.iterations = 80;
+        return q;
+    }
+
+    private static boolean finite(Placed[] keys) {
+        for (Placed q : keys) {
+            if (Double.isNaN(q.x) || Double.isNaN(q.y) || Double.isNaN(q.rot)
+                    || Double.isInfinite(q.x) || Double.isInfinite(q.y)) return false;
+        }
+        return true;
     }
 
     /** Thumb comfort cost for a single point, mixing both thumbs by pRight (used by tools/tests). */

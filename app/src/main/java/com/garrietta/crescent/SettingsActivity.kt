@@ -1,0 +1,526 @@
+package com.garrietta.crescent
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+
+/** Setup checklist, fit controls, typing, AI dictation and appearance - all in one scrolling page. */
+class SettingsActivity : Activity() {
+
+    companion object {
+        const val EXTRA_REQUEST_MIC = "request_mic"
+        private const val REQ_MIC = 7
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var list: LinearLayout
+    private val refreshers = ArrayList<() -> Unit>()
+
+    private val bg = 0xFF101114.toInt()
+    private val card = 0xFF1B1C21.toInt()
+    private val textMain = 0xFFF2F2F5.toInt()
+    private val textDim = 0xFF9A9AA4.toInt()
+    private val accent = 0xFFF26B3A.toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(bg)
+        list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        list.setPadding(dp(18), dp(12), dp(18), dp(40))
+        scroll.addView(list)
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
+            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        setContentView(scroll)
+        build()
+        if (intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) requestMic()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshers.forEach { it() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) requestMic()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshers.forEach { it() }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    // ------------------------------------------------------------------ page
+
+    private fun build() {
+        list.addView(TextView(this).apply {
+            text = "Crescent"
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textMain)
+            setPadding(dp(4), dp(18), 0, 0)
+        })
+        list.addView(TextView(this).apply {
+            text = "A keyboard shaped around your thumbs."
+            textSize = 15f
+            setTextColor(textDim)
+            setPadding(dp(4), dp(2), 0, dp(8))
+        })
+
+        // ---------------- get started
+        section("Get started")
+        val start = card()
+        statusRow(start, "1. Turn on Crescent", { isEnabled() }, "Open") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        statusRow(start, "2. Make it your keyboard", { isSelected() }, "Choose") {
+            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+        }
+        statusRow(start, "3. Allow the microphone (voice typing)", { hasMic() }, "Allow") { requestMic() }
+
+        // ---------------- fit
+        section("Fit to your hands")
+        val fit = card()
+        val here = TextView(this).apply { textSize = 14f; setTextColor(textDim) }
+        fit.addView(here)
+        refreshers.add {
+            val p = Posture.current(this)
+            here.text = "You're on: ${p.label}. Each way of holding the phone keeps its own fit - set up folded and unfolded separately."
+        }
+        fit.addView(button("Fit to my thumbs on this screen") {
+            startActivity(Intent(this, SetupActivity::class.java))
+        })
+        val statusBox = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(textMain)
+            setPadding(0, dp(10), 0, dp(4))
+            setLineSpacing(0f, 1.25f)
+        }
+        fit.addView(statusBox)
+        refreshers.add {
+            val store = ErgoStore(this)
+            statusBox.text = Posture.ALL.joinToString("\n") { "• ${it.label}: ${store.summary(it.id)}" }
+        }
+
+        switchRow(fit, "Keep learning as I type",
+            "Touch targets adjust immediately; visible keys move a fraction of a millimetre between typing sessions, toward where your thumbs actually land and away from strain.",
+            { prefs.learning }) { prefs.learning = it }
+        switchRow(fit, "Freeze layout", "Keep learning touch targets, but never move the keys you see.", { prefs.freeze }) { prefs.freeze = it }
+
+        sliderRow(fit, "Key size", 80, 130, { (prefs.keyScale * 100).toInt() }, { "$it%" }) {
+            prefs.keyScale = it / 100f; prefs.bumpErgo()
+        }
+        sliderRow(fit, "Key height", 85, 125, { (prefs.keyHeight * 100).toInt() }, { "$it%" }) {
+            prefs.keyHeight = it / 100f; prefs.bumpErgo()
+        }
+        sliderRow(fit, "Shape", 0, 160, { (prefs.sculpt * 100).toInt() },
+            { when { it < 15 -> "Classic grid"; it < 70 -> "Gentle"; it < 120 -> "Fitted"; else -> "Sculpted" } }) {
+            prefs.sculpt = it / 100f; prefs.bumpErgo()
+        }
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        actions.addView(button("Undo last automatic adjustment") {
+            val e = engineHere()
+            val ok = e.undoTune()
+            prefs.bumpErgo()
+            toast(if (ok) "Restored the previous fit" else "Nothing to undo yet")
+            refreshers.forEach { it() }
+        })
+        actions.addView(button("Reset keys to my setup fit") {
+            val e = engineHere()
+            e.resetToBase()
+            prefs.bumpErgo()
+            toast("Keys reset to your setup fit for this screen")
+            refreshers.forEach { it() }
+        })
+        actions.addView(button("Forget learned typing (this screen)") {
+            ErgoStore(this).forgetLearning(Posture.current(this).id)
+            prefs.bumpErgo()
+            toast("Learned typing data cleared")
+            refreshers.forEach { it() }
+        })
+        actions.addView(button("Remove thumb setup (this screen)") {
+            ErgoStore(this).forgetCalibration(Posture.current(this).id)
+            prefs.bumpErgo()
+            toast("Back to the generic fit")
+            refreshers.forEach { it() }
+        })
+        fit.addView(actions)
+
+        // ---------------- typing
+        section("Typing")
+        val typing = card()
+        switchRow(typing, "Haptic feedback", null, { prefs.haptics }) { prefs.haptics = it }
+        switchRow(typing, "Key sound", null, { prefs.sound }) { prefs.sound = it }
+        switchRow(typing, "Key preview bubble", null, { prefs.keyPopup }) { prefs.keyPopup = it }
+        switchRow(typing, "Show long-press hints", "Hold a key - or flick it down - for the character in its corner.", { prefs.showHints }) { prefs.showHints = it }
+        switchRow(typing, "Auto-capitalise", null, { prefs.autoCap }) { prefs.autoCap = it }
+        switchRow(typing, "Double-space for period", null, { prefs.doubleSpacePeriod }) { prefs.doubleSpacePeriod = it }
+        switchRow(typing, "Suggestions", "Uses your phone's spell checker.", { prefs.suggestions }) { prefs.suggestions = it }
+        switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it.", { prefs.autocorrect }) { prefs.autocorrect = it }
+        hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · tap the layout button (top-left) to switch between curved, split and one-thumb layouts.")
+
+        // ---------------- voice
+        section("Voice & AI dictation")
+        val voice = card()
+        hint(voice, "Tap the orange mic to talk and tap again to finish, or hold it while you speak. Select text first, then speak an instruction (\"make this friendlier\", \"translate to Spanish\") to rewrite it.")
+        choiceRow(voice, "Engine", listOf(
+            "gemini" to "Gemini (Flow-style)",
+            "whisper" to "Whisper",
+            "google" to "Google speech (free)",
+            "gboard" to "Gboard voice",
+        ), { prefs.dictEngine }) { prefs.dictEngine = it }
+
+        sub(voice, "Gemini")
+        editRow(voice, "Gemini API key", "Paste your key", true, { prefs.geminiKey }) { prefs.geminiKey = it }
+        voice.addView(linkButton("Get a free Gemini API key", "https://aistudio.google.com/apikey"))
+        editRow(voice, "Model", Prefs.DEFAULT_GEMINI_MODEL, false, { prefs.geminiModel }) { prefs.geminiModel = it.ifBlank { Prefs.DEFAULT_GEMINI_MODEL } }
+        hint(voice, "gemini-3.5-flash-lite is fastest; gemini-3.8-flash is smarter. Audio goes to Google only while you dictate.")
+
+        sub(voice, "Whisper (any OpenAI-compatible service)")
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val baseEdit = editRow(voice, "Server", Prefs.GROQ_BASE, false, { prefs.oaiBase }) { prefs.oaiBase = it }
+        val sttEdit = editRow(voice, "Transcription model", "whisper-large-v3-turbo", false, { prefs.oaiSttModel }) { prefs.oaiSttModel = it }
+        val chatEdit = editRow(voice, "Clean-up model (blank = none)", "openai/gpt-oss-20b", false, { prefs.oaiChatModel }) { prefs.oaiChatModel = it }
+        presets.addView(smallButton("Use Groq") {
+            baseEdit.setText(Prefs.GROQ_BASE); sttEdit.setText("whisper-large-v3-turbo"); chatEdit.setText("openai/gpt-oss-20b")
+        })
+        presets.addView(smallButton("Use OpenAI") {
+            baseEdit.setText(Prefs.OPENAI_BASE); sttEdit.setText("gpt-transcribe"); chatEdit.setText("")
+        })
+        voice.addView(presets, voice.childCount - 6) // above the three fields (label + box each)
+        editRow(voice, "API key", "Paste your key", true, { prefs.oaiKey }) { prefs.oaiKey = it }
+        voice.addView(linkButton("Get a free Groq API key", "https://console.groq.com/keys"))
+        switchRow(voice, "Clean up the transcript", "Removes ums and false starts, fixes punctuation (needs a clean-up model).", { prefs.oaiCleanup }) { prefs.oaiCleanup = it }
+
+        sub(voice, "Google speech")
+        switchRow(voice, "Prefer on-device recognition", "Private and works offline when the language pack is installed.", { prefs.googleOnDevice }) { prefs.googleOnDevice = it }
+        switchRow(voice, "Polish with Gemini", "Sends the recognised text (not audio) to Gemini to clean it up. Needs a Gemini key.", { prefs.googlePolish }) { prefs.googlePolish = it }
+
+        sub(voice, "How it writes")
+        choiceRow(voice, "Style", listOf("clean" to "Clean", "verbatim" to "Word for word"), { prefs.dictStyle }) { prefs.dictStyle = it }
+        switchRow(voice, "Stop automatically when I pause", null, { prefs.autoStop }) { prefs.autoStop = it }
+        editRow(voice, "Personal dictionary", "Names, brands, jargon - comma separated", false, { prefs.dictionary }, multiline = true) { prefs.dictionary = it }
+
+        // ---------------- appearance
+        section("Appearance")
+        val look = card()
+        choiceRow(look, "Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "System"), { prefs.theme }) { prefs.theme = it }
+        choiceRow(look, "Accent", listOf("orange" to "Orange", "dynamic" to "Material You"), { prefs.accent }) { prefs.accent = it }
+
+        // ---------------- try it
+        section("Try it")
+        val tryCard = card()
+        tryCard.addView(EditText(this).apply {
+            hint = "Type or dictate here…"
+            setHintTextColor(textDim)
+            setTextColor(textMain)
+            minLines = 3
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        })
+
+        val version = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) {
+            "?"
+        }
+        list.addView(TextView(this).apply {
+            text = "Crescent $version"
+            textSize = 12f
+            setTextColor(textDim)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, 0)
+        })
+    }
+
+    // ------------------------------------------------------------------ state helpers
+
+    private fun isEnabled(): Boolean {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return false
+        return imm.enabledInputMethodList.any { it.packageName == packageName }
+    }
+
+    private fun isSelected(): Boolean {
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: return false
+        return id.startsWith("$packageName/")
+    }
+
+    private fun hasMic(): Boolean = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestMic() {
+        if (!hasMic()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+    }
+
+    private fun engineHere(): ErgoEngine {
+        val e = ErgoEngine(this, prefs)
+        e.refresh(prefs.reserveMm(Posture.current(this).id).toDouble())
+        return e
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    // ------------------------------------------------------------------ widgets
+
+    private fun section(title: String) {
+        list.addView(TextView(this).apply {
+            text = title.uppercase(Locale.getDefault())
+            textSize = 12.5f
+            letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accent)
+            setPadding(dp(6), dp(22), 0, dp(8))
+        })
+    }
+
+    private fun card(): LinearLayout {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.setPadding(dp(16), dp(12), dp(16), dp(12))
+        c.background = GradientDrawable().apply {
+            setColor(card)
+            cornerRadius = dp(18).toFloat()
+        }
+        list.addView(c, LinearLayout.LayoutParams(-1, -2))
+        return c
+    }
+
+    private fun sub(parent: LinearLayout, title: String) {
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textMain)
+            setPadding(0, dp(16), 0, dp(2))
+        })
+    }
+
+    private fun hint(parent: LinearLayout, s: String) {
+        parent.addView(TextView(this).apply {
+            text = s
+            textSize = 13f
+            setTextColor(textDim)
+            setPadding(0, dp(6), 0, dp(6))
+            setLineSpacing(0f, 1.15f)
+        })
+    }
+
+    private fun button(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(textMain)
+        background = GradientDrawable().apply {
+            setColor(0xFF2A2B31.toInt())
+            cornerRadius = dp(14).toFloat()
+        }
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+    }
+
+    private fun smallButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(textMain)
+        background = GradientDrawable().apply {
+            setColor(0xFF2A2B31.toInt())
+            cornerRadius = dp(12).toFloat()
+        }
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8); topMargin = dp(6) }
+    }
+
+    private fun linkButton(label: String, url: String): TextView = TextView(this).apply {
+        text = "$label ↗"
+        textSize = 14f
+        setTextColor(accent)
+        setPadding(0, dp(6), 0, dp(6))
+        setOnClickListener {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+        }
+    }
+
+    private fun statusRow(parent: LinearLayout, label: String, done: () -> Boolean, action: String, onClick: () -> Unit) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, dp(6))
+        val tv = TextView(this).apply { textSize = 15f; setTextColor(textMain) }
+        val btn = smallButton(action, onClick)
+        row.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(btn)
+        parent.addView(row)
+        refreshers.add {
+            val ok = done()
+            tv.text = (if (ok) "✓  " else "○  ") + label
+            tv.setTextColor(if (ok) textDim else textMain)
+            btn.visibility = if (ok) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun switchRow(parent: LinearLayout, title: String, subtitle: String?, get: () -> Boolean, set: (Boolean) -> Unit) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(8), 0, dp(8))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(textMain) })
+        if (subtitle != null) texts.addView(TextView(this).apply {
+            text = subtitle; textSize = 12.5f; setTextColor(textDim); setPadding(0, dp(2), dp(8), 0)
+        })
+        val sw = Switch(this)
+        sw.isChecked = get()
+        sw.setOnCheckedChangeListener { _, v -> set(v) }
+        row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(sw)
+        row.setOnClickListener { sw.toggle() }
+        parent.addView(row)
+    }
+
+    private fun sliderRow(parent: LinearLayout, title: String, min: Int, max: Int, get: () -> Int,
+                          label: (Int) -> String, set: (Int) -> Unit) {
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        val t = TextView(this).apply { text = title; textSize = 15f; setTextColor(textMain) }
+        val v = TextView(this).apply { textSize = 14f; setTextColor(accent) }
+        head.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(v)
+        val bar = SeekBar(this)
+        bar.max = max - min
+        bar.progress = (get() - min).coerceIn(0, max - min)
+        v.text = label(get())
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { v.text = label(p + min) }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) { set((s?.progress ?: 0) + min) }
+        })
+        parent.addView(head)
+        parent.addView(bar, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun choiceRow(parent: LinearLayout, title: String, options: List<Pair<String, String>>, get: () -> String, set: (String) -> Unit) {
+        parent.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(textMain); setPadding(0, dp(10), 0, dp(4)) })
+        val wrap = FlowRow(this)
+        val chips = ArrayList<Pair<String, TextView>>()
+        fun paint() {
+            val cur = get()
+            for ((key, tv) in chips) {
+                val on = key == cur
+                tv.setTextColor(if (on) 0xFFFFFFFF.toInt() else textMain)
+                tv.background = GradientDrawable().apply {
+                    setColor(if (on) accent else 0xFF2A2B31.toInt())
+                    cornerRadius = dp(16).toFloat()
+                }
+            }
+        }
+        for ((key, label) in options) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 14f
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { set(key); paint() }
+            }
+            chips.add(Pair(key, tv))
+            wrap.addView(tv)
+        }
+        paint()
+        parent.addView(wrap, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun editRow(parent: LinearLayout, title: String, hint: String, secret: Boolean, get: () -> String,
+                        multiline: Boolean = false, set: (String) -> Unit): EditText {
+        parent.addView(TextView(this).apply { text = title; textSize = 13.5f; setTextColor(textDim); setPadding(0, dp(8), 0, 0) })
+        val e = EditText(this)
+        e.setText(get())
+        e.hint = hint
+        e.setHintTextColor(0xFF5E5E68.toInt())
+        e.setTextColor(textMain)
+        e.textSize = 15f
+        e.inputType = when {
+            secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            multiline -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        if (!multiline) e.isSingleLine = true
+        e.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { set(s?.toString() ?: "") }
+        })
+        parent.addView(e, LinearLayout.LayoutParams(-1, -2))
+        return e
+    }
+
+    /** Minimal wrapping row for choice chips. */
+    private class FlowRow(context: android.content.Context) : ViewGroup(context) {
+        private val gap = (8 * context.resources.displayMetrics.density).toInt()
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxW = MeasureSpec.getSize(widthMeasureSpec)
+            var x = 0
+            var y = 0
+            var rowH = 0
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                c.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                if (x > 0 && x + c.measuredWidth > maxW) {
+                    x = 0
+                    y += rowH + gap
+                    rowH = 0
+                }
+                x += c.measuredWidth + gap
+                rowH = maxOf(rowH, c.measuredHeight)
+            }
+            setMeasuredDimension(maxW, y + rowH + gap)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val maxW = r - l
+            var x = 0
+            var y = 0
+            var rowH = 0
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                if (x > 0 && x + c.measuredWidth > maxW) {
+                    x = 0
+                    y += rowH + gap
+                    rowH = 0
+                }
+                c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+                x += c.measuredWidth + gap
+                rowH = maxOf(rowH, c.measuredHeight)
+            }
+        }
+    }
+}

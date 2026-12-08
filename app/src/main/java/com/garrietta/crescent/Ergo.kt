@@ -70,6 +70,13 @@ class ErgoStore(private val context: Context) {
         file(postureId).delete()
     }
 
+    /** Drops learned typing data and tuned layouts, keeps the thumb calibration. */
+    fun forgetLearning(postureId: String) {
+        val o = load(postureId)
+        o.remove("modes")
+        save(postureId, o)
+    }
+
     fun summary(postureId: String): String {
         val o = load(postureId)
         val calibrated = isCalibrated(postureId)
@@ -147,6 +154,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     var tunes = 0; private set
     val classifier = ThumbClassifier()
     private var loadedKey = ""
+    private var loadedVersion = -1
     private val bySlot = HashMap<String, Placed>()
 
     val pitchX: Double get() = params.pitchX
@@ -160,7 +168,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         val m = modeFor(prefs, p, d)
         val key = String.format(Locale.US, "%s|%s|%d|%.1f|%dx%d", p.id, m.name, prefs.ergoVersion, reserveMm, d.widthPx, d.heightPx)
         if (key == loadedKey && layout.isNotEmpty()) return false
-        if (loadedKey.isNotEmpty()) save()
+        // If settings or setup changed the data on disk (version bump), theirs wins: don't overwrite it.
+        if (loadedKey.isNotEmpty() && loadedVersion == prefs.ergoVersion) save()
+        loadedVersion = prefs.ergoVersion
         posture = p
         display = d
         mode = m
@@ -330,6 +340,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     fun save() {
         if (layout.isEmpty()) return
+        if (loadedVersion != prefs.ergoVersion) return // stale: someone else changed the fit
         val o = store.load(posture.id)
         val modes = o.optJSONObject("modes") ?: JSONObject()
         val md = JSONObject()

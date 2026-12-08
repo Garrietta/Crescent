@@ -1,7 +1,7 @@
 package com.garrietta.crescent
 
 /** What a key does. */
-enum class KeyKind { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, SYMBOLS_MORE, MIC }
+enum class KeyKind { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, SYMBOLS_MORE, EMOJI }
 
 /**
  * The cap printed on a slot for a given page.
@@ -31,7 +31,7 @@ object Pages {
     private fun common(m: MutableMap<String, KeyCap>, symbolsLabel: String) {
         m["r2c8"] = KeyCap(KeyKind.DELETE, "⌫")
         m["r3c0"] = KeyCap(KeyKind.SYMBOLS, symbolsLabel)
-        m["r3c1"] = KeyCap(KeyKind.MIC, "mic")
+        m["r3c1"] = KeyCap(KeyKind.EMOJI, "emoji")
         m["r3c2"] = ch(",", null, ";", ":", "!", "?", "'", "\"")
         m["r3c3"] = KeyCap(KeyKind.SPACE, " ")
         m["r3c3L"] = KeyCap(KeyKind.SPACE, " ")

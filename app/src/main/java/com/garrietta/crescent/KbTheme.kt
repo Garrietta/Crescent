@@ -165,6 +165,30 @@ object Icons {
         p.style = old
     }
 
+    fun smiley(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val old = p.style
+        p.style = Paint.Style.STROKE
+        c.drawCircle(cx, cy, 0.42f * s, p)
+        rect.set(cx - 0.24f * s, cy - 0.18f * s, cx + 0.24f * s, cy + 0.26f * s)
+        c.drawArc(rect, 25f, 130f, false, p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(cx - 0.15f * s, cy - 0.12f * s, 0.05f * s, p)
+        c.drawCircle(cx + 0.15f * s, cy - 0.12f * s, 0.05f * s, p)
+        p.style = old
+    }
+
+    fun clipboard(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val old = p.style
+        p.style = Paint.Style.STROKE
+        rect.set(cx - 0.3f * s, cy - 0.36f * s, cx + 0.3f * s, cy + 0.42f * s)
+        c.drawRoundRect(rect, 0.08f * s, 0.08f * s, p)
+        rect.set(cx - 0.14f * s, cy - 0.46f * s, cx + 0.14f * s, cy - 0.28f * s)
+        c.drawRoundRect(rect, 0.05f * s, 0.05f * s, p)
+        c.drawLine(cx - 0.16f * s, cy - 0.04f * s, cx + 0.16f * s, cy - 0.04f * s, p)
+        c.drawLine(cx - 0.16f * s, cy + 0.14f * s, cx + 0.08f * s, cy + 0.14f * s, p)
+        p.style = old
+    }
+
     /** Icon for the layout button: shows what the current mode looks like. */
     fun layout(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint, mode: Mode) {
         val old = p.style

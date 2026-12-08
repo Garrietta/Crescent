@@ -121,6 +121,9 @@ class SettingsActivity : Activity() {
         fit.addView(button("Fit to my thumbs on this screen") {
             startActivity(Intent(this, SetupActivity::class.java))
         })
+        fit.addView(button("Typing test - tune key positions") {
+            startActivity(Intent(this, TrainActivity::class.java))
+        })
         val statusBox = TextView(this).apply {
             textSize = 13.5f
             setTextColor(textMain)
@@ -148,6 +151,10 @@ class SettingsActivity : Activity() {
             { when { it < 15 -> "Classic grid"; it < 70 -> "Gentle"; it < 120 -> "Fitted"; else -> "Sculpted" } }) {
             prefs.sculpt = it / 100f; prefs.bumpErgo()
         }
+
+        switchRow(fit, "Split: type y with the left thumb", null, { prefs.splitYLeft }) { prefs.splitYLeft = it; prefs.bumpErgo() }
+        switchRow(fit, "Split: type b with the right thumb", null, { prefs.splitBRight }) { prefs.splitBRight = it; prefs.bumpErgo() }
+        switchRow(fit, "Keyboard-shaped background", "Only the keys get a background; taps outside go to the app.", { prefs.shapedBackground }) { prefs.shapedBackground = it }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         actions.addView(button("Undo last automatic adjustment") {
@@ -188,13 +195,19 @@ class SettingsActivity : Activity() {
         switchRow(typing, "Auto-capitalise", null, { prefs.autoCap }) { prefs.autoCap = it }
         switchRow(typing, "Double-space for period", null, { prefs.doubleSpacePeriod }) { prefs.doubleSpacePeriod = it }
         switchRow(typing, "Suggestions", "Uses your phone's spell checker.", { prefs.suggestions }) { prefs.suggestions = it }
-        switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it.", { prefs.autocorrect }) { prefs.autocorrect = it }
-        hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · tap the layout button (top-left) to switch between curved, split and one-thumb layouts.")
+        switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it and remembers the word.", { prefs.autocorrect }) { prefs.autocorrect = it }
+        switchRow(typing, "Smart touch", "Taps between two letters go to the one that makes sense after what you just typed.", { prefs.smartTouch }) { prefs.smartTouch = it }
+        switchRow(typing, "Clipboard history", "Keeps things you copy (not passwords) for the clipboard button.", { prefs.clipboardHistory }) { prefs.clipboardHistory = it }
+        typing.addView(button("Forget learned words") {
+            prefs.clearPersonalWords()
+            toast("Personal words cleared")
+        })
+        hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · top-left buttons switch layout and open the clipboard · the smiley key opens emoji.")
 
         // ---------------- voice
         section("Voice & AI dictation")
         val voice = card()
-        hint(voice, "Tap the orange mic to talk and tap again to finish, or hold it while you speak. Select text first, then speak an instruction (\"make this friendlier\", \"translate to Spanish\") to rewrite it.")
+        hint(voice, "Tap the orange mic (top right of the keyboard) to talk and tap again to finish, or hold it while you speak. Select text first, then speak an instruction (\"make this friendlier\", \"translate to Spanish\") to rewrite it.")
         choiceRow(voice, "Engine", listOf(
             "gemini" to "Gemini (Flow-style)",
             "whisper" to "Whisper",

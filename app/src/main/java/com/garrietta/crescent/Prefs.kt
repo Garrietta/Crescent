@@ -24,6 +24,17 @@ class Prefs(context: Context) {
     var suggestions: Boolean get() = bool("suggestions", true); set(v) = setBool("suggestions", v)
     var autocorrect: Boolean get() = bool("autocorrect", true); set(v) = setBool("autocorrect", v)
 
+    var smartTouch: Boolean get() = bool("smartTouch", true); set(v) = setBool("smartTouch", v)
+    var clipboardHistory: Boolean get() = bool("clipHistory", true); set(v) = setBool("clipHistory", v)
+
+    /** Words the user typed on purpose that the dictionary doesn't know - never autocorrected. */
+    fun personalWords(): Set<String> = sp.getStringSet("personal", emptySet()) ?: emptySet()
+    fun addPersonalWord(w: String) {
+        val s = HashSet(personalWords())
+        if (s.add(w.lowercase())) sp.edit().putStringSet("personal", s).apply()
+    }
+    fun clearPersonalWords() = sp.edit().remove("personal").apply()
+
     // ---- ergonomics
     var learning: Boolean get() = bool("learning", true); set(v) = setBool("learning", v)
     var freeze: Boolean get() = bool("freeze", false); set(v) = setBool("freeze", v)
@@ -31,6 +42,10 @@ class Prefs(context: Context) {
     var keyHeight: Float get() = flt("keyHeight", 1f); set(v) = setFlt("keyHeight", v)
     /** 0 = plain grid, 1 = default ergonomic fit, 1.6 = strongly sculpted. */
     var sculpt: Float get() = flt("sculpt", 1f); set(v) = setFlt("sculpt", v)
+    /** Split layout: y sits on the left half, b on the right half. */
+    var splitYLeft: Boolean get() = bool("splitYLeft", true); set(v) = setBool("splitYLeft", v)
+    var splitBRight: Boolean get() = bool("splitBRight", true); set(v) = setBool("splitBRight", v)
+    var shapedBackground: Boolean get() = bool("shaped", true); set(v) = setBool("shaped", v)
     /** Bumped whenever setup or settings change the geometry, so the keyboard reloads. */
     var ergoVersion: Int get() = sp.getInt("ergoVersion", 0); set(v) = sp.edit().putInt("ergoVersion", v).apply()
     fun bumpErgo() { ergoVersion = ergoVersion + 1 }
@@ -40,6 +55,7 @@ class Prefs(context: Context) {
     fun bottomGapMm(postureId: String): Float = flt("gap_$postureId", 0f)
     fun setBottomGapMm(postureId: String, v: Float) = setFlt("gap_$postureId", v)
     fun reserveMm(postureId: String): Float = flt("reserve_$postureId", 2f)
+    fun hasReserve(postureId: String): Boolean = sp.contains("reserve_$postureId")
     fun setReserveMm(postureId: String, v: Float) = setFlt("reserve_$postureId", v)
 
     // ---- dictation

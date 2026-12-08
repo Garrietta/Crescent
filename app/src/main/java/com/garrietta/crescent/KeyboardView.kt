@@ -3,28 +3,39 @@ package com.garrietta.crescent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.CornerPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Region
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import com.garrietta.crescent.core.LetterModel
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sign
 import kotlin.math.sin
 
 /**
  * Draws the fitted layout and turns touches into key events.
  *
- * Keys come from the solver in display millimetres (y up). This view converts
- * them to its own pixels using its real position on screen, so a key lands
- * exactly where the thumb calibration measured it.
+ * - Keys come from the solver in display millimetres and are converted to pixels
+ *   using this view's real position on screen.
+ * - Each key is bent along its row's curve (an annular sector), not just rotated.
+ * - The background hugs the keys; everything else is transparent and lets
+ *   touches through (see [touchRegion]).
+ * - Taps that land between letters are settled with a letter model of English.
  */
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
@@ -40,9 +51,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onMicUp(heldMs: Long)
         fun onStrip(action: StripAction, index: Int)
         fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float)
+        fun textBeforeCursor(): String
     }
 
-    enum class StripAction { MODE, SUGGESTION, SETTINGS, HIDE, DICT_CANCEL, DICT_DONE, NOTICE, CALIBRATE, SWAP_SIDE, TWO_THUMBS }
+    enum class StripAction { MODE, CLIPBOARD, MIC, SUGGESTION, SETTINGS, HIDE, DICT_CANCEL, DICT_DONE, NOTICE, CALIBRATE, SWAP_SIDE, TWO_THUMBS }
     enum class ShiftState { OFF, ON, LOCK }
     enum class MicState { IDLE, LISTENING, WORKING, DISABLED }
 
@@ -53,16 +65,57 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val w: Float, val h: Float,
         val rotDeg: Float,
         val hitCx: Float, val hitCy: Float,
+        val group: Int, val row: Int, val gx: Double,
     ) {
         private val rad = Math.toRadians(rotDeg.toDouble())
         val c = cos(rad).toFloat()
         val s = sin(rad).toFloat()
+        /** Row curvature (1/px). Positive: row arches like ∩; negative: like ∪. */
+        var kappa = 0f
+        val outline = Path()
 
-        /** Touch point in the key's own (unrotated) frame, relative to its hit centre. */
-        fun local(x: Float, y: Float): FloatArray {
+        /** Touch point -> (along-row, across-row) coordinates relative to the hit centre, following the curve. */
+        fun curved(x: Float, y: Float): FloatArray {
             val dx = x - hitCx
             val dy = y - hitCy
-            return floatArrayOf(dx * c + dy * s, -dx * s + dy * c)
+            val lx = dx * c + dy * s
+            val ly = -dx * s + dy * c
+            val k = kappa
+            if (abs(k) < 1e-5f) return floatArrayOf(lx, ly)
+            val r = 1f / k
+            val sg = sign(r)
+            val ddy = ly - r
+            val dist = hypot(lx, ddy)
+            return floatArrayOf(r * atan2(lx * sg, -ddy * sg), r - sg * dist)
+        }
+
+        /** Normalised squared distance (1 = on the key's edge). */
+        fun norm2(x: Float, y: Float): Float {
+            val p = curved(x, y)
+            val nx = p[0] / (w / 2)
+            val ny = p[1] / (h / 2)
+            return nx * nx + ny * ny
+        }
+
+        /** Point at (along s, across v) in the key's local frame. */
+        fun localPoint(s: Float, v: Float, out: FloatArray) {
+            val k = kappa
+            if (abs(k) < 1e-5f) {
+                out[0] = s; out[1] = v
+                return
+            }
+            val f = 1f - k * v
+            out[0] = f / k * sin(k * s)
+            out[1] = (1f - f * cos(k * s)) / k
+        }
+
+        /** Same point in view coordinates. */
+        fun viewPoint(along: Float, across: Float, out: FloatArray) {
+            localPoint(along, across, out)
+            val lx = out[0]
+            val ly = out[1]
+            out[0] = cx + lx * c - ly * s
+            out[1] = cy + lx * s + ly * c
         }
     }
 
@@ -84,9 +137,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var enterLabel = "↵"
         set(v) { field = v; invalidate() }
     var micState = MicState.IDLE
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; layoutStrip(); rebuildShape(); invalidate() }
     var showPopup = true
     var showHints = true
+    var shaped = true
+        set(v) { field = v; rebuildShape(); invalidate() }
+    /** When a panel (emoji, clipboard) covers the keys. */
+    var keysHidden = false
+        set(v) { field = v; cancelAllPointers(); layoutSideButtons(); rebuildShape(); invalidate() }
+    var letterModel: LetterModel? = null
+    var smartTouch = true
+    var lettersPage = true
 
     // strip content
     private var suggestions: List<String> = emptyList()
@@ -101,16 +162,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     // ------------------------------------------------------------------ geometry
 
     val keys = ArrayList<RKey>()
-    private val stripH = dp(44f)
-    private val padTop = dp(6f)
+    val stripH = dp(46f)
+    private val padTop = dp(8f)
     private val loc = IntArray(2)
     private var navInsetPx = 0
     private val stripRects = HashMap<StripAction, RectF>()
+    private val leftPill = RectF()
+    private val rightPill = RectF()
+    private val centerPill = RectF()
     private val suggestionRects = ArrayList<RectF>()
     private val sideButtons = HashMap<StripAction, RectF>()
-    private var noticeRect = RectF()
+    private val shapePath = Path()
+    private val pt = FloatArray(2)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -118,17 +185,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         strokeJoin = Paint.Join.ROUND
     }
     private val rect = RectF()
-    private val panelPath = Path()
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
         isHapticFeedbackEnabled = true
+        shapePaint.style = Paint.Style.FILL
+        shapePaint.pathEffect = CornerPathEffect(dp(16f))
+        keyPaint.style = Paint.Style.FILL
     }
 
     fun dp(v: Float): Float = v * resources.displayMetrics.density
 
-    /** Installs a new layout (positions in mm) and its key caps. */
     fun setLayout(placed: Array<Placed>, caps: Map<String, KeyCap>, hitOffsets: Map<String, DoubleArray>,
                   display: DisplayMm, topEdgeMm: Double, gapMm: Float, mode: Mode, theme: KbTheme, calibrated: Boolean) {
         this.placed = placed
@@ -155,11 +223,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     fun setSuggestions(list: List<String>, bold: Int) {
         suggestions = list
         suggestionBold = bold
+        layoutCenterPill()
         invalidate()
     }
 
     fun setNotice(text: String?) {
         notice = text
+        layoutCenterPill()
         invalidate()
     }
 
@@ -168,6 +238,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         level = lvl
         levels[levelHead] = lvl
         levelHead = (levelHead + 1) % levels.size
+        layoutCenterPill()
         invalidate()
     }
 
@@ -207,9 +278,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         invalidate()
     }
 
-    private fun mmToX(x: Double, d: DisplayMm): Float = (x * d.pxPerMmX - loc[0]).toFloat()
-    private fun mmToY(y: Double, d: DisplayMm): Float = (height - (y - assumedGapMm) * d.pxPerMmY).toFloat()
-
     /** Touch point in display millimetres (x, y-up). */
     fun toMm(x: Float, y: Float): DoubleArray {
         val d = display ?: return doubleArrayOf(0.0, 0.0)
@@ -223,42 +291,130 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         getLocationOnScreen(loc)
         for (q in placed) {
             val cap = caps[q.slot] ?: continue
-            val cx = mmToX(q.x, d)
-            val cy = mmToY(q.y, d)
+            val cx = (q.x * d.pxPerMmX - loc[0]).toFloat()
+            val cy = (height - (q.y - assumedGapMm) * d.pxPerMmY).toFloat()
             val off = hitOffsets[q.slot]
             val hx = if (off != null) cx + (off[0] * d.pxPerMmX).toFloat() else cx
             val hy = if (off != null) cy - (off[1] * d.pxPerMmY).toFloat() else cy
+            val group = if (mode == Mode.SPLIT) q.cluster else 0
             keys.add(RKey(q.slot, cap, cx, cy, (q.w * d.pxPerMmX).toFloat(), (q.h * d.pxPerMmY).toFloat(),
-                (-Math.toDegrees(q.rot)).toFloat(), hx, hy))
+                (-Math.toDegrees(q.rot)).toFloat(), hx, hy, group, q.row, q.gx))
         }
+        computeCurvature()
+        for (k in keys) buildOutline(k)
         layoutStrip()
         layoutSideButtons()
+        rebuildShape()
+    }
+
+    private fun rowsOf(): Map<Pair<Int, Int>, List<RKey>> =
+        keys.groupBy { Pair(it.group, it.row) }.mapValues { e -> e.value.sortedBy { it.gx } }
+
+    /** Curvature of each row from how key angles change along it. */
+    private fun computeCurvature() {
+        val rows = rowsOf()
+        val rowK = HashMap<Pair<Int, Int>, Float>()
+        for ((key, row) in rows) {
+            if (row.size < 2) continue
+            var num = 0f
+            var den = 0f
+            for (i in 1 until row.size) {
+                val a = row[i - 1]
+                val b = row[i]
+                num += Math.toRadians((b.rotDeg - a.rotDeg).toDouble()).toFloat()
+                den += hypot(b.cx - a.cx, b.cy - a.cy)
+            }
+            if (den > 0) rowK[key] = num / den
+        }
+        for ((key, row) in rows) {
+            var k = rowK[key] ?: rowK[Pair(key.first, key.second - 1)] ?: 0f
+            val hMin = row.minOf { it.h }
+            val limit = 1f / max(1f, hMin * 3.5f)
+            k = k.coerceIn(-limit, limit)
+            for (r in row) r.kappa = k
+        }
+    }
+
+    private fun buildOutline(k: RKey) {
+        val gx = min(dp(3.2f), k.w * 0.07f)
+        val gy = min(dp(3.6f), k.h * 0.08f)
+        val hw = k.w / 2 - gx
+        val hh = k.h / 2 - gy
+        val p = k.outline
+        p.reset()
+        val n = 8
+        for (i in 0..n) {
+            k.localPoint(-hw + 2 * hw * i / n, -hh, pt)
+            if (i == 0) p.moveTo(pt[0], pt[1]) else p.lineTo(pt[0], pt[1])
+        }
+        for (i in 0..n) {
+            k.localPoint(hw - 2 * hw * i / n, hh, pt)
+            p.lineTo(pt[0], pt[1])
+        }
+        p.close()
     }
 
     private fun layoutStrip() {
         stripRects.clear()
-        suggestionRects.clear()
         val w = width.toFloat()
+        if (w <= 0f) return
         val b = stripH
-        stripRects[StripAction.MODE] = RectF(0f, 0f, b * 1.15f, b)
+        val m = dp(4f)
+        val bw = b * 1.05f
+        stripRects[StripAction.MODE] = RectF(m, m, m + bw, b - m)
+        stripRects[StripAction.CLIPBOARD] = RectF(m + bw, m, m + 2 * bw, b - m)
+        leftPill.set(m, m, m + 2 * bw, b - m)
         if (micState == MicState.LISTENING || micState == MicState.WORKING) {
-            stripRects[StripAction.DICT_DONE] = RectF(w - b * 1.15f, 0f, w, b)
-            stripRects[StripAction.DICT_CANCEL] = RectF(w - b * 2.3f, 0f, w - b * 1.15f, b)
+            stripRects[StripAction.DICT_DONE] = RectF(w - m - bw, m, w - m, b - m)
+            stripRects[StripAction.DICT_CANCEL] = RectF(w - m - 2 * bw, m, w - m - bw, b - m)
+            rightPill.set(w - m - 2 * bw, m, w - m, b - m)
         } else {
-            stripRects[StripAction.HIDE] = RectF(w - b * 1.15f, 0f, w, b)
-            stripRects[StripAction.SETTINGS] = RectF(w - b * 2.3f, 0f, w - b * 1.15f, b)
+            stripRects[StripAction.HIDE] = RectF(w - m - bw, m, w - m, b - m)
+            stripRects[StripAction.SETTINGS] = RectF(w - m - 2 * bw, m, w - m - bw, b - m)
+            stripRects[StripAction.MIC] = RectF(w - m - 3 * bw, m, w - m - 2 * bw, b - m)
+            rightPill.set(w - m - 3 * bw, m, w - m, b - m)
         }
-        val l = b * 1.15f
-        val r = w - b * 2.3f
-        noticeRect = RectF(l, 0f, r, b)
-        val n = 3
-        val cw = (r - l) / n
-        for (i in 0 until n) suggestionRects.add(RectF(l + i * cw, 0f, l + (i + 1) * cw, b))
+        layoutCenterPill()
+    }
+
+    private fun centerContent(): Int = when {
+        micState == MicState.LISTENING || micState == MicState.WORKING || dictText != null -> 1
+        notice != null -> 2
+        suggestions.isNotEmpty() -> 3
+        !calibrated -> 4
+        else -> 0
+    }
+
+    private fun layoutCenterPill() {
+        suggestionRects.clear()
+        val l = leftPill.right + dp(8f)
+        val r = rightPill.left - dp(8f)
+        if (r <= l) {
+            centerPill.setEmpty()
+            return
+        }
+        val m = dp(4f)
+        when (centerContent()) {
+            0 -> centerPill.setEmpty()
+            3 -> {
+                text.textSize = dp(16f)
+                val padX = dp(18f)
+                val widths = suggestions.map { min(text.measureText(it) + 2 * padX, (r - l) / 3f) }
+                val total = widths.sum()
+                var x = max(l, (l + r) / 2 - min(total, r - l) / 2)
+                centerPill.set(x, m, min(r, x + total), stripH - m)
+                for (wd in widths) {
+                    suggestionRects.add(RectF(x, m, x + wd, stripH - m))
+                    x += wd
+                }
+            }
+            else -> centerPill.set(l, m, r, stripH - m)
+        }
     }
 
     private fun layoutSideButtons() {
         sideButtons.clear()
-        if (keys.isEmpty() || (mode != Mode.ONE_LEFT && mode != Mode.ONE_RIGHT)) return
+        if (keys.isEmpty() || (mode != Mode.ONE_LEFT && mode != Mode.ONE_RIGHT) || keysHidden) return
         var minX = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
         for (k in keys) {
@@ -274,23 +430,80 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         sideButtons[StripAction.TWO_THUMBS] = RectF(cx - size / 2, mid + dp(8f), cx + size / 2, mid + size + dp(8f))
     }
 
+    /** Background outline: the key rows (inflated and merged) plus the toolbar pills. */
+    private fun rebuildShape() {
+        shapePath.reset()
+        if (width == 0 || height == 0) return
+        if (!shaped || keysHidden || keys.isEmpty()) {
+            val r = dp(22f)
+            shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
+            return
+        }
+        val padS = dp(7f)
+        val padV = dp(8f)
+        val acc = Path()
+        for ((_, row) in rowsOf()) {
+            val poly = Path()
+            var first = true
+            for (k in row) {
+                val hw = k.w / 2 + padS
+                for (i in 0..6) {
+                    k.viewPoint(-hw + 2 * hw * i / 6, -k.h / 2 - padV, pt)
+                    if (first) {
+                        poly.moveTo(pt[0], pt[1])
+                        first = false
+                    } else poly.lineTo(pt[0], pt[1])
+                }
+            }
+            for (k in row.asReversed()) {
+                val hw = k.w / 2 + padS
+                for (i in 0..6) {
+                    k.viewPoint(hw - 2 * hw * i / 6, k.h / 2 + padV, pt)
+                    poly.lineTo(pt[0], pt[1])
+                }
+            }
+            poly.close()
+            acc.op(poly, Path.Op.UNION)
+        }
+        val pr = (stripH - dp(8f)) / 2
+        val pills = Path()
+        pills.addRoundRect(leftPill, pr, pr, Path.Direction.CW)
+        pills.addRoundRect(rightPill, pr, pr, Path.Direction.CW)
+        acc.op(pills, Path.Op.UNION)
+        for ((_, r) in sideButtons) {
+            val c = Path()
+            c.addRoundRect(r, r.height() / 2, r.height() / 2, Path.Direction.CW)
+            acc.op(c, Path.Op.UNION)
+        }
+        if (navInsetPx > 0) {
+            // we draw behind the navigation bar: give it the keyboard's colour, full width
+            val nb = Path()
+            nb.addRect(0f, (height - navInsetPx).toFloat() - dp(2f), width.toFloat(), height.toFloat(), Path.Direction.CW)
+            acc.op(nb, Path.Op.UNION)
+        }
+        shapePath.set(acc)
+    }
+
+    /** Where this view should receive touches (view coordinates). Elsewhere touches go to the app. */
+    fun touchRegion(): Region {
+        val clip = Region(0, 0, max(1, width), max(1, height))
+        if (!shaped || keysHidden) return clip
+        val r = Region()
+        r.setPath(shapePath, clip)
+        r.op(Rect(0, 0, width, stripH.toInt()), Region.Op.UNION)
+        return r
+    }
+
     // ------------------------------------------------------------------ drawing
 
     override fun onDraw(canvas: Canvas) {
         val t = theme
-        // panel
-        val r = dp(22f)
-        panelPath.reset()
-        rect.set(0f, 0f, width.toFloat(), height.toFloat() + r)
-        panelPath.addRoundRect(rect, r, r, Path.Direction.CW)
-        paint.style = Paint.Style.FILL
-        paint.color = t.panel
-        canvas.drawPath(panelPath, paint)
-
+        shapePaint.color = t.panel
+        canvas.drawPath(shapePath, shapePaint)
         drawStrip(canvas, t)
+        if (keysHidden) return
         for (k in keys) drawKey(canvas, k, t)
         drawSideButtons(canvas, t)
-        // pressed previews & popups on top
         for (p in pointers.values) {
             val k = p.key ?: continue
             if (p.popup != null) drawPopup(canvas, p, t)
@@ -303,7 +516,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return when (k.cap.kind) {
             KeyKind.CHAR, KeyKind.SPACE -> t.key
             KeyKind.ENTER -> t.enter
-            KeyKind.MIC -> if (micState == MicState.DISABLED) t.keyFn else t.accent
             KeyKind.SHIFT -> if (shift != ShiftState.OFF) t.text else t.keyFn
             else -> t.keyFn
         }
@@ -314,25 +526,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return false
     }
 
+    private fun centredBaseline(): Float = -(text.ascent() + text.descent()) / 2
+
     private fun drawKey(c: Canvas, k: RKey, t: KbTheme) {
         val pressed = isPressed(k)
         c.save()
         c.translate(k.cx, k.cy)
         c.rotate(k.rotDeg)
-        val gx = min(dp(3.2f), k.w * 0.07f)
-        val gy = min(dp(3.6f), k.h * 0.08f)
-        rect.set(-k.w / 2 + gx, -k.h / 2 + gy, k.w / 2 - gx, k.h / 2 - gy)
-        val rr = min(dp(9f), rect.height() * 0.24f)
-        paint.style = Paint.Style.FILL
-        paint.color = keyColor(k, t, pressed)
-        c.drawRoundRect(rect, rr, rr, paint)
+        keyPaint.color = keyColor(k, t, pressed)
+        keyPaint.pathEffect = CornerPathEffect(min(dp(9f), k.h * 0.22f))
+        c.drawPath(k.outline, keyPaint)
 
-        val fg = when {
-            k.cap.kind == KeyKind.MIC && micState != MicState.DISABLED -> t.accentText
-            k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF -> t.panel
-            else -> t.text
-        }
-        val s = min(rect.width(), rect.height())
+        val fg = if (k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF) t.panel else t.text
+        val ih = k.h * 0.84f
+        val s = min(k.w * 0.86f, ih)
         icon.color = fg
         icon.strokeWidth = max(dp(1.6f), s * 0.055f)
         when (k.cap.kind) {
@@ -340,13 +547,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val label = if (shift != ShiftState.OFF && k.cap.label.length == 1) k.cap.label.uppercase() else k.cap.label
                 text.color = fg
                 text.typeface = Typeface.DEFAULT
-                text.textSize = rect.height() * (if (label.length > 1) 0.34f else 0.44f)
-                c.drawText(label, 0f, -(text.ascent() + text.descent()) / 2, text)
+                text.textSize = ih * (if (label.length > 1) 0.34f else 0.44f)
+                c.drawText(label, 0f, centredBaseline(), text)
                 val hint = k.cap.hint
                 if (showHints && hint != null) {
                     text.color = t.textDim
-                    text.textSize = rect.height() * 0.2f
-                    c.drawText(hint, rect.right - rect.width() * 0.2f, rect.top + rect.height() * 0.27f, text)
+                    text.textSize = ih * 0.2f
+                    k.localPoint(k.w * 0.3f, -k.h * 0.26f, pt)
+                    c.drawText(hint, pt[0], pt[1] + text.textSize * 0.35f, text)
                 }
             }
             KeyKind.SHIFT -> Icons.shift(c, 0f, 0f, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
@@ -356,28 +564,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 else {
                     text.color = fg
                     text.typeface = Typeface.DEFAULT_BOLD
-                    text.textSize = rect.height() * 0.28f
-                    c.drawText(enterLabel, 0f, -(text.ascent() + text.descent()) / 2, text)
+                    text.textSize = ih * 0.28f
+                    c.drawText(enterLabel, 0f, centredBaseline(), text)
                 }
             }
-            KeyKind.MIC -> {
-                if (micState == MicState.LISTENING) {
-                    paint.color = 0x33FFFFFF
-                    c.drawCircle(0f, 0f, s * (0.32f + 0.25f * level), paint)
-                }
-                Icons.mic(c, 0f, 0f, s * 0.6f, icon, micState == MicState.LISTENING)
-            }
+            KeyKind.EMOJI -> Icons.smiley(c, 0f, 0f, s * 0.56f, icon)
             KeyKind.SPACE -> {
                 text.color = t.textDim
                 text.typeface = Typeface.DEFAULT
-                text.textSize = rect.height() * 0.24f
-                if (k.w > dp(120f)) c.drawText("Crescent", 0f, -(text.ascent() + text.descent()) / 2, text)
+                text.textSize = ih * 0.24f
+                if (k.w > dp(120f)) c.drawText("Crescent", 0f, centredBaseline(), text)
             }
             KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> {
                 text.color = fg
                 text.typeface = Typeface.DEFAULT
-                text.textSize = rect.height() * 0.3f
-                c.drawText(k.cap.label, 0f, -(text.ascent() + text.descent()) / 2, text)
+                text.textSize = ih * 0.3f
+                c.drawText(k.cap.label, 0f, centredBaseline(), text)
             }
         }
         c.restore()
@@ -386,66 +588,84 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun drawStrip(c: Canvas, t: KbTheme) {
         icon.color = t.text
         icon.strokeWidth = dp(1.8f)
-        val iconS = stripH * 0.55f
+        val iconS = stripH * 0.52f
         stripRects[StripAction.MODE]?.let { Icons.layout(c, it.centerX(), it.centerY() + dp(2f), iconS, icon, mode) }
+        stripRects[StripAction.CLIPBOARD]?.let { Icons.clipboard(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
         stripRects[StripAction.SETTINGS]?.let { Icons.gear(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
         stripRects[StripAction.HIDE]?.let { Icons.chevronDown(c, it.centerX(), it.centerY(), iconS, icon) }
+        stripRects[StripAction.MIC]?.let {
+            paint.style = Paint.Style.FILL
+            paint.color = if (micState == MicState.DISABLED) t.keyFn else t.accent
+            c.drawCircle(it.centerX(), it.centerY(), stripH * 0.36f, paint)
+            icon.color = t.accentText
+            Icons.mic(c, it.centerX(), it.centerY(), iconS * 0.85f, icon, false)
+            icon.color = t.text
+        }
         stripRects[StripAction.DICT_CANCEL]?.let { Icons.close(c, it.centerX(), it.centerY(), iconS * 0.8f, icon) }
         stripRects[StripAction.DICT_DONE]?.let {
             paint.style = Paint.Style.FILL
             paint.color = t.accent
-            c.drawCircle(it.centerX(), it.centerY(), stripH * 0.34f, paint)
+            val pulse = if (micState == MicState.LISTENING) 1f + 0.18f * level else 1f
+            c.drawCircle(it.centerX(), it.centerY(), stripH * 0.36f * pulse, paint)
             icon.color = t.accentText
             Icons.check(c, it.centerX(), it.centerY(), iconS * 0.7f, icon)
             icon.color = t.text
         }
 
-        val dt = dictText
-        val nt = notice
+        val content = centerContent()
+        if (content == 0 || centerPill.isEmpty) return
+        paint.style = Paint.Style.FILL
+        paint.color = t.panel
+        val pr = centerPill.height() / 2
+        c.drawRoundRect(centerPill, pr, pr, paint)
         text.typeface = Typeface.DEFAULT
-        if (micState == MicState.LISTENING || micState == MicState.WORKING || dt != null) {
-            // level meter + status / live transcript
-            val left = noticeRect.left + dp(8f)
-            paint.style = Paint.Style.FILL
-            paint.color = t.accent
-            val bw = dp(3f)
-            for (i in 0 until 6) {
-                val v = levels[(levelHead - 1 - i + levels.size * 2) % levels.size]
-                val h = if (micState == MicState.LISTENING) dp(4f) + v * stripH * 0.55f else dp(4f)
-                val x = left + i * (bw + dp(3f))
-                rect.set(x, stripH / 2 - h / 2, x + bw, stripH / 2 + h / 2)
-                c.drawRoundRect(rect, bw / 2, bw / 2, paint)
-            }
-            text.color = t.text
-            text.textSize = dp(14.5f)
-            text.textAlign = Paint.Align.LEFT
-            val tx = left + 6 * (bw + dp(3f)) + dp(8f)
-            val avail = noticeRect.right - tx - dp(4f)
-            c.drawText(ellipsizeStart(dt ?: "", avail), tx, stripH / 2 - (text.ascent() + text.descent()) / 2, text)
-            text.textAlign = Paint.Align.CENTER
-        } else if (nt != null) {
-            text.color = t.accent
-            text.textSize = dp(14f)
-            c.drawText(ellipsize(nt, noticeRect.width() - dp(12f)), noticeRect.centerX(), stripH / 2 - (text.ascent() + text.descent()) / 2, text)
-        } else if (suggestions.isNotEmpty()) {
-            text.textSize = dp(16f)
-            for (i in suggestions.indices) {
-                if (i >= suggestionRects.size) break
-                val r = suggestionRects[i]
-                text.color = t.text
-                text.typeface = if (i == suggestionBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                c.drawText(ellipsize(suggestions[i], r.width() - dp(10f)), r.centerX(), stripH / 2 - (text.ascent() + text.descent()) / 2, text)
-                if (i > 0) {
-                    paint.color = t.divider
-                    paint.style = Paint.Style.FILL
-                    c.drawRect(r.left - dp(0.5f), stripH * 0.3f, r.left + dp(0.5f), stripH * 0.7f, paint)
+        val cy = centerPill.centerY()
+        when (content) {
+            1 -> {
+                val left = centerPill.left + dp(14f)
+                paint.color = t.accent
+                val bw = dp(3f)
+                for (i in 0 until 6) {
+                    val v = levels[(levelHead - 1 - i + levels.size * 2) % levels.size]
+                    val h = if (micState == MicState.LISTENING) dp(4f) + v * centerPill.height() * 0.6f else dp(4f)
+                    val x = left + i * (bw + dp(3f))
+                    rect.set(x, cy - h / 2, x + bw, cy + h / 2)
+                    c.drawRoundRect(rect, bw / 2, bw / 2, paint)
                 }
+                text.color = t.text
+                text.textSize = dp(14.5f)
+                text.textAlign = Paint.Align.LEFT
+                val tx = left + 6 * (bw + dp(3f)) + dp(8f)
+                val avail = centerPill.right - tx - dp(12f)
+                c.drawText(ellipsizeStart(dictText ?: "", avail), tx, cy + centredBaseline(), text)
+                text.textAlign = Paint.Align.CENTER
             }
-            text.typeface = Typeface.DEFAULT
-        } else if (!calibrated) {
-            text.color = t.textDim
-            text.textSize = dp(13.5f)
-            c.drawText("Tap to fit Crescent to your thumbs", noticeRect.centerX(), stripH / 2 - (text.ascent() + text.descent()) / 2, text)
+            2 -> {
+                text.color = t.accent
+                text.textSize = dp(14f)
+                c.drawText(ellipsize(notice ?: "", centerPill.width() - dp(24f)), centerPill.centerX(), cy + centredBaseline(), text)
+            }
+            3 -> {
+                text.textSize = dp(16f)
+                for (i in suggestions.indices) {
+                    if (i >= suggestionRects.size) break
+                    val r = suggestionRects[i]
+                    text.color = t.text
+                    text.typeface = if (i == suggestionBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    c.drawText(ellipsize(suggestions[i], r.width() - dp(12f)), r.centerX(), cy + centredBaseline(), text)
+                    if (i > 0) {
+                        paint.color = t.divider
+                        c.drawRect(r.left - dp(0.5f), cy - dp(9f), r.left + dp(0.5f), cy + dp(9f), paint)
+                    }
+                }
+                text.typeface = Typeface.DEFAULT
+            }
+            4 -> {
+                text.color = t.textDim
+                text.textSize = dp(13.5f)
+                c.drawText(ellipsize("Tap to fit Crescent to your thumbs", centerPill.width() - dp(20f)),
+                    centerPill.centerX(), cy + centredBaseline(), text)
+            }
         }
     }
 
@@ -458,7 +678,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             text.textSize = r.height() * 0.42f
             text.typeface = Typeface.DEFAULT
             val label = if (action == StripAction.SWAP_SIDE) "⇄" else "⇔"
-            c.drawText(label, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            c.drawText(label, r.centerX(), r.centerY() + centredBaseline(), text)
         }
     }
 
@@ -479,7 +699,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         text.color = t.text
         text.typeface = Typeface.DEFAULT
         text.textSize = h * 0.48f
-        c.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2, text)
+        c.drawText(label, cx, cy + centredBaseline(), text)
     }
 
     private fun drawPopup(c: Canvas, p: Ptr, t: KbTheme) {
@@ -497,7 +717,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             text.color = if (i == pop.selected) t.accentText else t.text
             text.textSize = cell.height() * 0.42f
             val label = if (shift != ShiftState.OFF) pop.items[i].uppercase() else pop.items[i]
-            c.drawText(label, cell.centerX(), cell.centerY() - (text.ascent() + text.descent()) / 2, text)
+            c.drawText(label, cell.centerX(), cell.centerY() + centredBaseline(), text)
         }
     }
 
@@ -525,13 +745,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
     }
 
-    private inner class Ptr(
-        val id: Int,
-        val key: RKey?,
-        val strip: StripAction?,
-        val stripIndex: Int,
-        val down: Touch,
-    ) {
+    private inner class Ptr(val id: Int, val key: RKey?, val strip: StripAction?, val stripIndex: Int, val down: Touch) {
         var committed = false
         var longPressed = false
         var cursorMode = false
@@ -544,22 +758,28 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private val pointers = LinkedHashMap<Int, Ptr>()
 
-    private fun findKey(x: Float, y: Float): RKey? {
-        var best: RKey? = null
-        var bestD = Float.MAX_VALUE
+    private fun isLetterKey(k: RKey): Boolean =
+        k.cap.kind == KeyKind.CHAR && k.cap.label.length == 1 && k.cap.label[0].isLetter()
+
+    /** Geometric nearest key, measured along the curve. */
+    private fun nearestKey(x: Float, y: Float): RKey? {
         var inside: RKey? = null
         var insideD = Float.MAX_VALUE
+        var best: RKey? = null
+        var bestD = Float.MAX_VALUE
         for (k in keys) {
-            val l = k.local(x, y)
-            val nx = l[0] / (k.w / 2)
-            val ny = l[1] / (k.h / 2)
-            val d = nx * nx + ny * ny
-            if (abs(nx) <= 1f && abs(ny) <= 1f && d < insideD) {
-                inside = k
-                insideD = d
+            val p = k.curved(x, y)
+            val nx = p[0] / (k.w / 2)
+            val ny = p[1] / (k.h / 2)
+            if (abs(nx) <= 1f && abs(ny) <= 1f) {
+                val d = nx * nx + ny * ny
+                if (d < insideD) {
+                    insideD = d
+                    inside = k
+                }
             }
-            // distance measured in key-heights so wide keys do not swallow their neighbours
-            val ex = max(0f, abs(l[0]) - k.w / 2 + k.h / 2) / (k.h / 2)
+            // distance in key-heights so wide keys don't swallow their neighbours
+            val ex = max(0f, abs(p[0]) - k.w / 2 + k.h / 2) / (k.h / 2)
             val dd = ex * ex + ny * ny
             if (dd < bestD) {
                 bestD = dd
@@ -570,15 +790,37 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return if (bestD < 4.0f) best else null
     }
 
+    /**
+     * The key a tap means. Clear hits are taken as they are; taps near a border
+     * between letters are settled by how likely each letter is after what was
+     * just typed, weighed against how close the tap is to each key.
+     */
+    private fun decideKey(x: Float, y: Float): RKey? {
+        val nearest = nearestKey(x, y) ?: return null
+        val lm = letterModel
+        if (!smartTouch || lm == null || !lettersPage || !isLetterKey(nearest) || shift == ShiftState.LOCK) return nearest
+        if (nearest.norm2(x, y) < 0.36f) return nearest
+        val cands = keys.filter { isLetterKey(it) && it.norm2(x, y) < 4.0f }
+        if (cands.size < 2) return nearest
+        val before = listener.textBeforeCursor()
+        val c2 = if (before.isNotEmpty()) before[before.length - 1] else ' '
+        val c1 = if (before.length >= 2) before[before.length - 2] else ' '
+        val sigma2 = 0.55f * 0.55f
+        val letters = CharArray(cands.size) { cands[it].cap.label[0] }
+        val ll = DoubleArray(cands.size) { (-0.5 * cands[it].norm2(x, y) / sigma2).toDouble() }
+        return cands[lm.choose(letters, ll, c1, c2, 0.5)]
+    }
+
     private fun stripAt(x: Float, y: Float): Pair<StripAction, Int>? {
         for ((a, r) in sideButtons) if (r.contains(x, y)) return Pair(a, 0)
         if (y > stripH) return null
         for ((a, r) in stripRects) if (r.contains(x, y)) return Pair(a, 0)
-        if (micState == MicState.IDLE || micState == MicState.DISABLED) {
-            if (notice != null && noticeRect.contains(x, y)) return Pair(StripAction.NOTICE, 0)
-            if (suggestions.isNotEmpty()) {
-                for (i in suggestionRects.indices) if (i < suggestions.size && suggestionRects[i].contains(x, y)) return Pair(StripAction.SUGGESTION, i)
-            } else if (!calibrated && noticeRect.contains(x, y)) return Pair(StripAction.CALIBRATE, 0)
+        when (centerContent()) {
+            2 -> if (centerPill.contains(x, y)) return Pair(StripAction.NOTICE, 0)
+            3 -> for (i in suggestionRects.indices) {
+                if (i < suggestions.size && suggestionRects[i].contains(x, y)) return Pair(StripAction.SUGGESTION, i)
+            }
+            4 -> if (centerPill.contains(x, y)) return Pair(StripAction.CALIBRATE, 0)
         }
         return null
     }
@@ -596,16 +838,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 // roll-over: a new thumb landing commits the previous letter right away
                 for (p in pointers.values) {
                     val k = p.key ?: continue
-                    if (k.cap.kind == KeyKind.CHAR && !p.committed && p.popup == null && !p.longPressed) {
-                        commitChar(p)
-                    }
+                    if (k.cap.kind == KeyKind.CHAR && !p.committed && p.popup == null && !p.longPressed) commitChar(p)
                 }
                 val s = stripAt(t.x, t.y)
                 if (s != null) {
                     pointers[id] = Ptr(id, null, s.first, s.second, t)
+                    if (s.first == StripAction.MIC) listener.onMicDown()
                     return true
                 }
-                val k = findKey(t.x, t.y) ?: return true
+                if (keysHidden) return true
+                val k = decideKey(t.x, t.y) ?: return true
                 val p = Ptr(id, k, null, 0, t)
                 pointers[id] = p
                 listener.onKeyDown(k)
@@ -623,7 +865,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                         p.repeat = r
                         mainHandler.postDelayed(r, 420L)
                     }
-                    KeyKind.MIC -> listener.onMicDown()
                     KeyKind.CHAR -> if (k.cap.alts.isNotEmpty()) {
                         val r = Runnable { openPopup(p) }
                         p.longPress = r
@@ -672,8 +913,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                             }
                         }
                         KeyKind.CHAR -> {
-                            val l0 = k.local(p.down.x, p.down.y)
-                            val l1 = k.local(x, y)
+                            val l0 = k.curved(p.down.x, p.down.y)
+                            val l1 = k.curved(x, y)
                             val dy = l1[1] - l0[1]
                             val dx = l1[0] - l0[0]
                             val wasFlick = p.flick
@@ -702,6 +943,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.repeat?.let { mainHandler.removeCallbacks(it) }
         val s = p.strip
         if (s != null) {
+            if (s == StripAction.MIC) {
+                listener.onMicUp(SystemClock.uptimeMillis() - p.down.eventTime)
+                return
+            }
             val again = stripAt(x, y)
             if (again != null && again.first == s && again.second == p.stripIndex) listener.onStrip(s, p.stripIndex)
             return
@@ -711,17 +956,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             KeyKind.CHAR -> {
                 if (p.committed) return
                 val pop = p.popup
-                if (pop != null) {
-                    listener.onAltCommit(k, pop.items[pop.selected], p.down)
-                } else if (p.flick && k.cap.hint != null) {
-                    listener.onAltCommit(k, k.cap.hint, p.down)
-                } else {
-                    commitChar(p)
-                }
+                if (pop != null) listener.onAltCommit(k, pop.items[pop.selected], p.down)
+                else if (p.flick && k.cap.hint != null) listener.onAltCommit(k, k.cap.hint, p.down)
+                else commitChar(p)
             }
             KeyKind.SPACE -> if (!p.cursorMode && !p.longPressed) listener.onKeyCommit(k, p.down)
             KeyKind.DELETE -> {}
-            KeyKind.MIC -> listener.onMicUp(SystemClock.uptimeMillis() - p.down.eventTime)
             else -> listener.onKeyCommit(k, p.down)
         }
     }
@@ -747,7 +987,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val pop = Popup(items, RectF(left, top, left + totalW, top + cellH), cellW)
         pop.select(p.down.x)
         p.popup = pop
-        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
     }
 

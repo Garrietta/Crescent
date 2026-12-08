@@ -1,49 +1,80 @@
 package com.garrietta.crescent
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Region
+import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.util.Size
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.view.textservice.SentenceSuggestionsInfo
-import android.view.textservice.SpellCheckerSession
-import android.view.textservice.SuggestionsInfo
-import android.view.textservice.TextInfo
-import android.view.textservice.TextServicesManager
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.inline.InlinePresentationSpec
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.common.ImageViewStyle
+import androidx.autofill.inline.common.TextViewStyle
+import androidx.autofill.inline.common.ViewStyle
+import androidx.autofill.inline.v1.InlineSuggestionUi
+import com.garrietta.crescent.core.Corrector
+import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.dictation.Dictation
 import com.garrietta.crescent.dictation.DictationContext
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
  * The keyboard service. Connects the fitted layout (ErgoEngine), the view,
- * text editing, spelling suggestions, motion sensing and AI dictation.
+ * text editing, autocorrect & suggestions, clipboard, emoji, autofill,
+ * motion sensing, AI dictation and the typing test.
  */
-class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
-    SpellCheckerSession.SpellCheckerSessionListener {
+class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host {
 
     private lateinit var prefs: Prefs
     private lateinit var engine: ErgoEngine
     private lateinit var sensors: MotionSensor
     private lateinit var dictation: Dictation
+    private lateinit var clips: ClipStore
     private var kv: KeyboardView? = null
+    private var panelHost: FrameLayout? = null
+    private var inlineScroll: HorizontalScrollView? = null
+    private var inlineRow: LinearLayout? = null
+    private var panelOpen = false
     private val main = Handler(Looper.getMainLooper())
+    private val bg = Executors.newSingleThreadExecutor()
+
+    // language data (loaded in the background)
+    @Volatile private var dict: WordDict? = null
+    @Volatile private var corrector: Corrector? = null
+    @Volatile private var letterModel: LetterModel? = null
 
     private var page = Page.LETTERS
     private var shift = KeyboardView.ShiftState.OFF
     private var lastShiftTap = 0L
     private var reserveMm = 2.0
     private var bottomGapMm = 0f
-    private var micPressStart = 0L
     private var micStartedByPress = false
+    private var training = false
 
     // text features
     private var allowSuggestions = true
@@ -51,15 +82,24 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     private var isPassword = false
     private var lastSpaceTime = 0L
     private var autoSpace = false
-    private var spell: SpellCheckerSession? = null
-    private var spellSeq = 0
-    private var spellWord = ""
-    private var spellResult: List<String> = emptyList()
-    private var spellRecommended = false
-    private var spellTypo = false
     private val rejected = HashSet<String>()
+    private val unknownCounts = HashMap<String, Int>()
     private data class Revert(val original: String, val corrected: String, val separator: String)
     private var revert: Revert? = null
+    private var suggestSeq = 0
+    private var shown: List<String> = emptyList()
+    private var shownIsClip = false
+    private var cachedWord = ""
+    private var cachedAuto: Corrector.Candidate? = null
+
+    // clipboard
+    private var clipText: String? = null
+    private var clipTime = 0L
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { onClipChanged() }
+
+    private var pendingNotice: String? = null
+    private var noticeIsUndo = false
+    private var dictLine = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -67,36 +107,83 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         engine = ErgoEngine(this, prefs)
         sensors = MotionSensor(this)
         dictation = Dictation(this, prefs, this)
+        clips = ClipStore(this)
+        getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
+        bg.execute {
+            try {
+                val lm = LetterModel(assets.open("lm3.bin").use { it.readBytes() })
+                val d = WordDict.parse(assets.open("words.txt").use { it.readBytes().toString(Charsets.UTF_8) })
+                letterModel = lm
+                dict = d
+                corrector = Corrector(d)
+                main.post { kv?.letterModel = lm }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onDestroy() {
+        getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         dictation.release()
         sensors.stop()
-        spell?.close()
         engine.save()
+        bg.shutdownNow()
         super.onDestroy()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
+        val root = FrameLayout(this)
         val v = KeyboardView(this, this)
+        v.letterModel = letterModel
         kv = v
+        root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val host = FrameLayout(this)
+        host.visibility = View.GONE
+        root.addView(host, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            topMargin = v.stripH.toInt()
+        })
+        panelHost = host
+
+        val scroll = HorizontalScrollView(this)
+        scroll.isHorizontalScrollBarEnabled = false
+        scroll.visibility = View.GONE
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        scroll.addView(row)
+        val side = (v.stripH * 2.2f).toInt()
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, v.stripH.toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            leftMargin = side
+            rightMargin = (v.stripH * 3.3f).toInt()
+        })
+        inlineScroll = scroll
+        inlineRow = row
+
+        panelOpen = false
         refreshLayout(force = true)
-        return v
+        return root
     }
 
     // ------------------------------------------------------------------ lifecycle
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        reserveMm = prefs.reserveMm(Posture.current(this).id).toDouble()
-        bottomGapMm = prefs.bottomGapMm(Posture.current(this).id)
+        val pid = Posture.current(this).id
+        reserveMm = prefs.reserveMm(pid).toDouble()
+        bottomGapMm = prefs.bottomGapMm(pid)
         configureForField(info)
+        hidePanel()
         refreshLayout(force = true)
+        applyNavBarColor()
         kv?.let { v ->
             v.showPopup = prefs.keyPopup
             v.showHints = prefs.showHints
+            v.smartTouch = prefs.smartTouch
+            v.shaped = prefs.shapedBackground
+            v.lettersPage = page == Page.LETTERS
             v.micState = if (isPassword) KeyboardView.MicState.DISABLED else KeyboardView.MicState.IDLE
             v.enterLabel = enterLabelFor(info)
             v.setDictation(null, 0f)
@@ -105,17 +192,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             noticeIsUndo = n != null
             v.setNotice(n)
             if (n != null) main.postDelayed({ if (noticeIsUndo) { noticeIsUndo = false; kv?.setNotice(null) } }, 6000)
-            else v.setNotice(null)
         }
         sensors.start()
-        if (allowSuggestions && prefs.suggestions && spell == null) {
-            try {
-                val tsm = getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager
-                spell = tsm?.newSpellCheckerSession(null, null, this, true)
-            } catch (_: Exception) {
-                spell = null
-            }
-        }
         updateShiftAuto()
         requestSuggestions()
     }
@@ -125,16 +203,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         dictation.cancel()
         sensors.stop()
         kv?.cancelAllPointers()
+        clearInline()
         // Between typing sessions is the only time the visible layout may move.
         val moved = try { engine.tuneIfDue() } catch (_: Exception) { 0 }
         if (moved > 0) pendingNotice = "Fit tuned: $moved keys nudged · tap to undo"
         engine.save()
         revert = null
     }
-
-    private var pendingNotice: String? = null
-    private var noticeIsUndo = false
-    private var dictLine = ""
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
@@ -154,7 +229,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         val noSuggest = (flags and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 ||
             variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_FILTER
-        allowSuggestions = cls == InputType.TYPE_CLASS_TEXT && !isPassword && !noSuggest
+        training = info.packageName == packageName && info.privateImeOptions == TrainingBus.MARKER
+        allowSuggestions = cls == InputType.TYPE_CLASS_TEXT && !isPassword && !noSuggest && !training
         allowAutoCap = cls == InputType.TYPE_CLASS_TEXT && !isPassword && !noSuggest
         page = when (cls) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.SYMBOLS
@@ -162,9 +238,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         }
         shift = KeyboardView.ShiftState.OFF
         rejected.clear()
-        spellResult = emptyList()
         autoSpace = false
         revert = null
+        cachedWord = ""
+        cachedAuto = null
     }
 
     private fun enterLabelFor(info: EditorInfo): String {
@@ -178,6 +255,45 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             EditorInfo.IME_ACTION_PREVIOUS -> "Back"
             else -> "↵"
         }
+    }
+
+    /** Make the strip under the keyboard (navigation bar) the keyboard's colour. */
+    private fun applyNavBarColor() {
+        val w = window?.window ?: return
+        val t = KbTheme.from(this, prefs)
+        try {
+            @Suppress("DEPRECATION")
+            w.navigationBarColor = t.panel
+            w.isNavigationBarContrastEnforced = false
+        } catch (_: Exception) {
+        }
+        try {
+            w.insetsController?.setSystemBarsAppearance(
+                if (t.dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Outside the keyboard's shape, touches go straight to the app underneath. */
+    override fun onComputeInsets(outInsets: InputMethodService.Insets) {
+        super.onComputeInsets(outInsets)
+        val v = kv ?: return
+        if (!v.isLaidOut || panelOpen || !prefs.shapedBackground) return
+        val loc = IntArray(2)
+        v.getLocationInWindow(loc)
+        val region = v.touchRegion()
+        region.translate(loc[0], loc[1])
+        inlineScroll?.let { s ->
+            if (s.visibility == View.VISIBLE) {
+                val l = IntArray(2)
+                s.getLocationInWindow(l)
+                region.op(l[0], l[1], l[0] + s.width, l[1] + s.height, Region.Op.UNION)
+            }
+        }
+        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(region)
     }
 
     // ------------------------------------------------------------------ layout
@@ -199,6 +315,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         v.setLayout(engine.layout, Pages.forPage(page), hits, engine.display, engine.topEdgeMm(), bottomGapMm,
             engine.mode, KbTheme.from(this, prefs), engine.calibrated)
         v.shift = shift
+        v.lettersPage = page == Page.LETTERS
     }
 
     override fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float) {
@@ -210,7 +327,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             prefs.setBottomGapMm(pid, bottomGapMm)
             dirty = true
         }
-        if (abs(newReserve - reserveMm) > 0.8) {
+        if (abs(newReserve - reserveMm) > 0.8 || !prefs.hasReserve(pid)) {
             reserveMm = newReserve
             prefs.setReserveMm(pid, newReserve.toFloat())
             engine.refresh(reserveMm)
@@ -218,6 +335,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         }
         if (dirty) pushLayout()
     }
+
+    override fun textBeforeCursor(): String =
+        currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
 
     // ------------------------------------------------------------------ keys
 
@@ -239,17 +359,24 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         feedback(key.cap.kind)
     }
 
-    private fun learn(key: KeyboardView.RKey, touch: KeyboardView.Touch, isLetter: Boolean) {
+    /** Records the tap for learning (or reports it to the typing test). */
+    private fun learn(key: KeyboardView.RKey, touch: KeyboardView.Touch, isLetter: Boolean, typed: Char) {
         val v = kv ?: return
         val mm = v.toMm(touch.x, touch.y)
         val orientation = touch.orientation.toDouble()
         val time = touch.eventTime
         val tapNs = SystemClock.elapsedRealtimeNanos() - (SystemClock.uptimeMillis() - time) * 1_000_000L
         val slot = key.slot
+        val inTest = training && TrainingBus.listener != null
         // wait a moment so the phone's reaction to the reach is captured too
         main.postDelayed({
             val strain = sensors.strainAt(tapNs)
-            engine.recordTap(slot, mm[0], mm[1], orientation, time, strain, isLetter)
+            if (inTest) {
+                val pR = engine.classify(slot, mm[0], mm[1], orientation, time)
+                TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, slot, typed, mm[0], mm[1], strain, pR, time))
+            } else {
+                engine.recordTap(slot, mm[0], mm[1], orientation, time, strain, isLetter)
+            }
         }, 130)
     }
 
@@ -257,15 +384,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         val cap = key.cap
         when (cap.kind) {
             KeyKind.CHAR -> {
-                learn(key, touch, page == Page.LETTERS && cap.label.length == 1 && cap.label[0].isLetter())
+                learn(key, touch, page == Page.LETTERS && cap.label.length == 1 && cap.label[0].isLetter(), cap.label[0])
                 typeText(cap.label, fromShiftable = true)
             }
             KeyKind.SPACE -> {
-                learn(key, touch, false)
+                learn(key, touch, false, ' ')
                 typeSpace()
             }
             KeyKind.ENTER -> {
-                learn(key, touch, false)
+                learn(key, touch, false, '\n')
                 pressEnter()
             }
             KeyKind.SHIFT -> {
@@ -282,30 +409,41 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             KeyKind.SYMBOLS -> {
                 page = if (page == Page.LETTERS) Page.SYMBOLS else Page.LETTERS
                 kv?.setCaps(Pages.forPage(page))
+                kv?.lettersPage = page == Page.LETTERS
                 updateShiftAuto()
             }
             KeyKind.SYMBOLS_MORE -> {
                 page = if (page == Page.SYMBOLS_MORE) Page.SYMBOLS else Page.SYMBOLS_MORE
                 kv?.setCaps(Pages.forPage(page))
+                kv?.lettersPage = false
             }
-            KeyKind.DELETE, KeyKind.MIC -> {}
+            KeyKind.EMOJI -> showEmojiPanel()
+            KeyKind.DELETE -> {}
         }
     }
 
     override fun onAltCommit(key: KeyboardView.RKey, text: String, touch: KeyboardView.Touch) {
-        learn(key, touch, false)
+        learn(key, touch, false, text.firstOrNull() ?: ' ')
         typeText(text, fromShiftable = true)
     }
 
     override fun onDelete(touch: KeyboardView.Touch?, repeat: Boolean) {
         val ic = currentInputConnection ?: return
-        if (!repeat) engine.noteDelete(touch?.eventTime ?: SystemClock.uptimeMillis())
+        if (!repeat) {
+            val now = touch?.eventTime ?: SystemClock.uptimeMillis()
+            if (training && TrainingBus.listener != null) {
+                // same delay as taps, so the test sees events in the order they happened
+                main.postDelayed({ TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "", ' ', 0.0, 0.0, 0.0, 0.5, now)) }, 130)
+            } else {
+                engine.noteDelete(now)
+            }
+        }
         if (repeat) feedback(KeyKind.DELETE)
         autoSpace = false
         val r = revert
         revert = null
         if (!repeat && r != null) {
-            // undo autocorrect: put back exactly what was typed
+            // undo autocorrect: put back exactly what was typed, and stop correcting that word
             val expected = r.corrected + r.separator
             val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
             if (before == expected) {
@@ -314,16 +452,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
                 ic.commitText(r.original, 1)
                 ic.endBatchEdit()
                 rejected.add(r.original.lowercase())
+                prefs.addPersonalWord(r.original)
                 afterEdit()
                 return
             }
         }
         val sel = ic.getSelectedText(0)
-        if (!sel.isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        }
+        if (!sel.isNullOrEmpty()) ic.commitText("", 1) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         afterEdit()
     }
 
@@ -339,8 +474,6 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     }
 
     // ------------------------------------------------------------------ text editing
-
-    private val sentenceEnd = setOf('.', '!', '?')
 
     private fun typeText(raw: String, fromShiftable: Boolean) {
         val ic = currentInputConnection ?: return
@@ -379,15 +512,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         val now = SystemClock.uptimeMillis()
         ic.beginBatchEdit()
         val before2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-        if (prefs.doubleSpacePeriod && allowAutoCap && now - lastSpaceTime < 1200 && before2.length == 2 &&
+        if (prefs.doubleSpacePeriod && allowAutoCap && !training && now - lastSpaceTime < 1200 && before2.length == 2 &&
             before2[1] == ' ' && before2[0].isLetterOrDigit()) {
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             lastSpaceTime = 0
             autoSpace = true
+            revert = null
         } else if (autoSpace && before2.endsWith(" ")) {
-            // the space was already added after a suggestion
-            autoSpace = false
+            autoSpace = false // the space was already added after a suggestion
             lastSpaceTime = now
         } else {
             maybeAutocorrect(ic, " ")
@@ -403,6 +536,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
         autoSpace = false
+        maybeAutocorrect(ic, "")
         revert = null
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val noAction = info == null || (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ||
@@ -419,7 +553,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     private fun afterEdit() {
         updateShiftAuto()
         main.removeCallbacks(suggestRunnable)
-        main.postDelayed(suggestRunnable, 40)
+        main.postDelayed(suggestRunnable, 30)
     }
 
     private fun updateShiftAuto() {
@@ -443,83 +577,131 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     }
 
     private fun matchCase(s: String, like: String): String = when {
+        s.startsWith("I'") || s == "I" -> s
         like.length > 1 && like.all { !it.isLetter() || it.isUpperCase() } -> s.uppercase()
         like.firstOrNull()?.isUpperCase() == true -> s.replaceFirstChar { it.uppercase() }
         else -> s
+    }
+
+    private fun autocorrectFor(word: String): Corrector.Candidate? {
+        val c = corrector ?: return null
+        if (word == cachedWord) return cachedAuto
+        return try { c.autocorrect(word) } catch (_: Exception) { null }
     }
 
     private fun maybeAutocorrect(ic: InputConnection, separator: String) {
         revert = null
         if (!prefs.autocorrect || !allowSuggestions || page != Page.LETTERS) return
         val word = currentWord(ic)
-        if (word.length < 2 || word != spellWord || !spellRecommended || !spellTypo) return
-        val best = spellResult.firstOrNull() ?: return
-        if (best.equals(word, ignoreCase = true) || rejected.contains(word.lowercase())) return
-        val fixed = matchCase(best, word)
+        if (word.isEmpty()) return
+        val lower = word.lowercase()
+        if (rejected.contains(lower) || prefs.personalWords().contains(lower)) return
+        val best = autocorrectFor(word)
+        if (best == null) {
+            noteUnknown(lower)
+            return
+        }
+        // Capitalised mid-sentence words are probably names: leave them alone.
+        if (word[0].isUpperCase() && best.cost > 0.15) {
+            val beforeWord = (ic.getTextBeforeCursor(word.length + 3, 0)?.toString() ?: "").dropLast(word.length).trimEnd()
+            if (beforeWord.isNotEmpty() && beforeWord.last() !in ".!?\n") return
+        }
+        val fixed = matchCase(best.word, word)
+        if (fixed == word) return
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fixed, 1)
-        revert = Revert(word, fixed, separator + if (autoSpace && separator != " ") " " else "")
+        revert = Revert(word, fixed, separator + if (autoSpace && separator != " " && separator.isNotEmpty()) " " else "")
     }
 
-    // ------------------------------------------------------------------ suggestions (system spell checker)
+    /** A word the dictionary doesn't know, typed on purpose twice, becomes a personal word. */
+    private fun noteUnknown(lower: String) {
+        val d = dict ?: return
+        if (lower.length < 2 || d.contains(lower)) return
+        val n = (unknownCounts[lower] ?: 0) + 1
+        unknownCounts[lower] = n
+        if (n >= 2) prefs.addPersonalWord(lower)
+    }
+
+    // ------------------------------------------------------------------ suggestions
 
     private val suggestRunnable = Runnable { requestSuggestions() }
 
     private fun requestSuggestions() {
         val v = kv ?: return
+        if (inlineScroll?.visibility == View.VISIBLE) return
         if (!allowSuggestions || !prefs.suggestions || page != Page.LETTERS) {
-            v.setSuggestions(emptyList(), -1)
+            showClipOrNothing()
             return
         }
         val ic = currentInputConnection ?: return
         val word = currentWord(ic)
         if (word.isEmpty()) {
-            spellWord = ""
-            spellResult = emptyList()
+            showClipOrNothing()
+            return
+        }
+        val d = dict
+        val c = corrector
+        if (d == null || c == null) {
             v.setSuggestions(emptyList(), -1)
             return
         }
-        val s = spell ?: return
-        spellSeq++
-        spellWord = word
-        try {
-            s.getSentenceSuggestions(arrayOf(TextInfo(word, 0, spellSeq)), 3)
-        } catch (_: Exception) {
+        val seq = ++suggestSeq
+        val personal = prefs.personalWords()
+        bg.execute {
+            val lower = word.lowercase()
+            val known = d.contains(lower) || personal.contains(lower)
+            val auto = if (personal.contains(lower)) null else try { c.autocorrect(word) } catch (_: Exception) { null }
+            val comps = d.complete(lower, 3)
+            main.post {
+                if (seq != suggestSeq) return@post
+                cachedWord = word
+                cachedAuto = auto
+                val list = ArrayList<String>()
+                list.add(if (known || auto == null) word else "\"$word\"")
+                var bold = -1
+                if (auto != null && prefs.autocorrect && !rejected.contains(lower)) {
+                    list.add(matchCase(auto.word, word))
+                    bold = 1
+                }
+                for (s in comps) {
+                    val m = matchCase(s, word)
+                    if (list.size < 3 && list.none { it.equals(m, ignoreCase = true) }) list.add(m)
+                }
+                shown = list
+                shownIsClip = false
+                kv?.setSuggestions(if (list.size > 1 || auto != null) list else emptyList(), bold)
+            }
         }
     }
 
-    override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {}
-
-    override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
-        val r = results?.firstOrNull() ?: return
-        if (r.suggestionsCount == 0) return
-        val info = r.getSuggestionsInfoAt(0) ?: return
-        if (info.sequence != spellSeq) return
-        val attrs = info.suggestionsAttributes
-        val inDict = (attrs and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY) != 0
-        spellTypo = (attrs and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO) != 0 && !inDict
-        spellRecommended = (attrs and SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS) != 0
-        val list = ArrayList<String>()
-        for (i in 0 until maxOf(0, info.suggestionsCount)) {
-            val s = info.getSuggestionAt(i) ?: continue
-            if (!list.any { it.equals(s, ignoreCase = true) }) list.add(matchCase(s, spellWord))
+    private fun showClipOrNothing() {
+        val v = kv ?: return
+        val clip = clipText
+        if (clip != null && System.currentTimeMillis() - clipTime < 60_000 && !isPassword) {
+            shown = listOf(clip)
+            shownIsClip = true
+            val preview = clip.replace('\n', ' ').take(28)
+            v.setSuggestions(listOf("📋 $preview"), -1)
+        } else {
+            shownIsClip = false
+            v.setSuggestions(emptyList(), -1)
         }
-        spellResult = list
-        val shown = ArrayList<String>()
-        if (spellTypo) shown.add("\"$spellWord\"") else shown.add(spellWord)
-        for (s in list) if (shown.size < 3 && !s.equals(spellWord, ignoreCase = true)) shown.add(s)
-        val bold = if (spellTypo && spellRecommended && list.isNotEmpty() && prefs.autocorrect) 1 else 0
-        kv?.setSuggestions(if (shown.size > 1 || spellTypo) shown else emptyList(), bold)
     }
 
     private fun pickSuggestion(index: Int) {
         val ic = currentInputConnection ?: return
+        if (shownIsClip) {
+            shown.firstOrNull()?.let { ic.commitText(it, 1) }
+            clipTime = 0
+            afterEdit()
+            return
+        }
+        val choice = shown.getOrNull(index)?.removeSurrounding("\"") ?: return
         val word = currentWord(ic)
-        val shown = ArrayList<String>()
-        if (spellTypo) shown.add(spellWord) else shown.add(spellWord)
-        for (s in spellResult) if (shown.size < 3 && !s.equals(spellWord, ignoreCase = true)) shown.add(s)
-        val choice = shown.getOrNull(index) ?: return
-        if (index == 0) rejected.add(spellWord.lowercase())
+        if (index == 0) {
+            rejected.add(choice.lowercase())
+            prefs.addPersonalWord(choice)
+        }
         ic.beginBatchEdit()
         if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$choice ", 1)
@@ -529,12 +711,145 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
         afterEdit()
     }
 
+    // ------------------------------------------------------------------ clipboard
+
+    private fun onClipChanged() {
+        if (!prefs.clipboardHistory) return
+        try {
+            val cm = getSystemService(ClipboardManager::class.java) ?: return
+            val clip = cm.primaryClip ?: return
+            val desc = clip.description
+            val sensitive = desc?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+            if (clip.itemCount == 0) return
+            val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+            if (text.isBlank()) return
+            clipText = text
+            clipTime = System.currentTimeMillis()
+            if (!sensitive) clips.add(text)
+            main.post { requestSuggestions() }
+        } catch (_: Exception) {
+        }
+    }
+
+    // ------------------------------------------------------------------ panels
+
+    private fun showPanel(view: View) {
+        val host = panelHost ?: return
+        host.removeAllViews()
+        host.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        host.visibility = View.VISIBLE
+        panelOpen = true
+        kv?.keysHidden = true
+        kv?.requestLayout()
+    }
+
+    private fun hidePanel() {
+        val host = panelHost ?: return
+        if (!panelOpen && host.visibility != View.VISIBLE) return
+        host.removeAllViews()
+        host.visibility = View.GONE
+        panelOpen = false
+        kv?.keysHidden = false
+        kv?.requestLayout()
+    }
+
+    private fun emojiRecents(): List<String> =
+        prefs.sp.getString("emojiRecent", "")!!.split(' ').filter { it.isNotEmpty() }
+
+    private fun showEmojiPanel() {
+        val t = KbTheme.from(this, prefs)
+        showPanel(EmojiPanel(this, t, { emojiRecents() }, { e ->
+            currentInputConnection?.commitText(e, 1)
+            val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
+            prefs.sp.edit().putString("emojiRecent", list.joinToString(" ")).apply()
+            feedback(KeyKind.CHAR)
+        }, { hidePanel() }, { onDelete(null, true) }, {
+            currentInputConnection?.commitText(" ", 1)
+        }))
+    }
+
+    private fun toggleClipboardPanel() {
+        if (panelOpen) {
+            hidePanel()
+            return
+        }
+        val t = KbTheme.from(this, prefs)
+        showPanel(ClipboardPanel(this, t, clips, { text ->
+            currentInputConnection?.commitText(text, 1)
+            hidePanel()
+        }, { hidePanel() }))
+    }
+
+    // ------------------------------------------------------------------ autofill (passwords, addresses…)
+
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        val t = KbTheme.from(this, prefs)
+        val dens = resources.displayMetrics.density
+        fun px(v: Float) = (v * dens).toInt()
+        return try {
+            val chipBg = Icon.createWithResource(this, R.drawable.chip_bg)
+            val style = InlineSuggestionUi.newStyleBuilder()
+                .setSingleIconChipStyle(ViewStyle.Builder().setBackground(chipBg).setPadding(px(8f), 0, px(8f), 0).build())
+                .setChipStyle(ViewStyle.Builder().setBackground(chipBg).setPadding(px(12f), 0, px(12f), 0).build())
+                .setStartIconStyle(ImageViewStyle.Builder().setLayoutMargin(0, 0, px(6f), 0).build())
+                .setTitleStyle(TextViewStyle.Builder().setLayoutMargin(0, 0, px(4f), 0).setTextColor(t.text).setTextSize(15f).build())
+                .setSubtitleStyle(TextViewStyle.Builder().setLayoutMargin(0, 0, px(4f), 0).setTextColor(t.textDim).setTextSize(12f).build())
+                .setEndIconStyle(ImageViewStyle.Builder().setLayoutMargin(0, 0, 0, 0).build())
+                .build()
+            val styles = UiVersions.newStylesBuilder().addStyle(style).build()
+            val h = px(38f)
+            val spec = InlinePresentationSpec.Builder(Size(px(60f), h), Size(px(400f), h)).setStyle(styles).build()
+            InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val row = inlineRow ?: return false
+        val scroll = inlineScroll ?: return false
+        val list = response.inlineSuggestions
+        row.removeAllViews()
+        if (list.isEmpty()) {
+            clearInline()
+            return true
+        }
+        val h = (38 * resources.displayMetrics.density).toInt()
+        for (s in list) {
+            s.inflate(this, Size(ViewGroup.LayoutParams.WRAP_CONTENT, h), mainExecutor) { view ->
+                if (view != null) {
+                    row.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
+                        val m = (3 * resources.displayMetrics.density).toInt()
+                        setMargins(m, 0, m, 0)
+                    })
+                }
+            }
+        }
+        scroll.visibility = View.VISIBLE
+        kv?.setSuggestions(emptyList(), -1)
+        kv?.requestLayout()
+        return true
+    }
+
+    private fun clearInline() {
+        inlineRow?.removeAllViews()
+        if (inlineScroll?.visibility == View.VISIBLE) {
+            inlineScroll?.visibility = View.GONE
+            kv?.requestLayout()
+        }
+    }
+
     // ------------------------------------------------------------------ strip
 
     override fun onStrip(action: KeyboardView.StripAction, index: Int) {
         feedback(KeyKind.CHAR)
         when (action) {
-            KeyboardView.StripAction.MODE -> cycleMode()
+            KeyboardView.StripAction.MODE -> {
+                hidePanel()
+                cycleMode()
+            }
+            KeyboardView.StripAction.CLIPBOARD -> toggleClipboardPanel()
+            KeyboardView.StripAction.MIC -> {}
             KeyboardView.StripAction.SUGGESTION -> pickSuggestion(index)
             KeyboardView.StripAction.SETTINGS -> openActivity(SettingsActivity::class.java, null)
             KeyboardView.StripAction.HIDE -> requestHideSelf(0)
@@ -574,6 +889,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             Mode.ONE_LEFT -> "Left thumb"
         }
         kv?.setNotice("$name layout")
+        noticeIsUndo = false
         main.postDelayed({ kv?.setNotice(null) }, 1500)
     }
 
@@ -599,7 +915,6 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
             micStartedByPress = false
             dictation.finish()
         } else {
-            micPressStart = SystemClock.uptimeMillis()
             micStartedByPress = true
             dictation.start()
         }
@@ -630,7 +945,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
                 v.setNotice(null)
             }
         }
-        v.requestLayout() // strip buttons change
+        v.requestLayout()
     }
 
     override fun dictationLevel(level: Float) {
@@ -693,4 +1008,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host,
     override fun requestMicPermission() {
         openActivity(SettingsActivity::class.java, SettingsActivity.EXTRA_REQUEST_MIC)
     }
+
+    @Suppress("unused")
+    private val transparent = Color.TRANSPARENT
 }

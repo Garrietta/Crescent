@@ -230,6 +230,18 @@ class SetupActivity : Activity() {
         show(next)
     }
 
+    /**
+     * The keyboard sits above the navigation bar, so the preview must use the same
+     * bottom margin or it shows a different layout from the real keyboard.
+     */
+    private fun reserveForPreview(): Double {
+        if (prefs.hasReserve(posture.id)) return prefs.reserveMm(posture.id).toDouble()
+        val nav = window.decorView.rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        val est = nav / display.pxPerMmY + 1.5
+        prefs.setReserveMm(posture.id, est.toFloat())
+        return est
+    }
+
     private fun resample(p: List<DoubleArray>, spacing: Double): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
         out.add(p[0])
@@ -266,8 +278,8 @@ class SetupActivity : Activity() {
         fitted = Pair(l, r)
 
         val mode = ErgoEngine.modeFor(prefs, posture, display)
-        val params = ErgoEngine.paramsFor(prefs, display, mode, prefs.reserveMm(posture.id).toDouble())
-        val keys = LayoutSolver.solve(Templates.forMode(mode), mode, l, r, null, null, params, null, null)
+        val params = ErgoEngine.paramsFor(prefs, display, mode, reserveForPreview())
+        val keys = LayoutSolver.solve(Templates.forMode(mode, prefs.splitYLeft, prefs.splitBRight), mode, l, r, null, null, params, null, null)
         view.preview = CalibrationView.Preview(l, r, keys)
         view.mode = CalibrationView.NONE
         view.guideRight = null
@@ -428,7 +440,7 @@ class SetupActivity : Activity() {
                 val h = (k.h * d.pxPerMmY).toFloat()
                 rect.set(-w / 2 + 2 * dens, -h / 2 + 2 * dens, w / 2 - 2 * dens, h / 2 - 2 * dens)
                 paint.style = Paint.Style.FILL
-                paint.color = if (k.slot == "r3c1") 0xFFF26B3A.toInt() else 0xFF3A3A40.toInt()
+                paint.color = 0xFF3A3A40.toInt()
                 c.drawRoundRect(rect, 6 * dens, 6 * dens, paint)
                 val label = Pages.letters[k.slot]?.label ?: ""
                 if (label.length == 1 && label[0].isLetter()) {

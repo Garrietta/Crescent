@@ -181,15 +181,16 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         classifier.setOrientations(left.touchOrientation, right.touchOrientation)
         classifier.reset()
         params = paramsFor(prefs, d, m, reserveMm)
-        specs = Templates.forMode(m)
+        specs = Templates.forMode(m, prefs.splitYLeft, prefs.splitBRight)
         loadModeData()
         loadedKey = key
         return true
     }
 
     private fun signature(): String = String.format(
-        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b",
+        Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%b|%b",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
+        prefs.splitYLeft, prefs.splitBRight,
     )
 
     private fun loadModeData() {
@@ -265,8 +266,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             Mode.ONE_RIGHT -> 1
             Mode.FULL -> -1
         }
-        val w = display.widthMm
-        val pR = classifier.classify(x, y, timeMs.toDouble(), orientation, w / 2, w, owner)
+        val pR = classify(slot, x, y, orientation, timeMs)
         model.recordTap(slot, x, y, k.x, k.y, params.pitchX, params.pitchY, strainRaw, pR, left, right)
         if (isLetter) {
             val d = deletedTap
@@ -282,6 +282,53 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         } else {
             lastTap = null
         }
+    }
+
+    /** Probability that the right thumb made this tap. */
+    fun classify(slot: String, x: Double, y: Double, orientation: Double, timeMs: Long): Double {
+        val k = bySlot[slot]
+        val owner = when (mode) {
+            Mode.SPLIT -> k?.cluster ?: -1
+            Mode.ONE_LEFT -> 0
+            Mode.ONE_RIGHT -> 1
+            Mode.FULL -> -1
+        }
+        val w = display.widthMm
+        return classifier.classify(x, y, timeMs.toDouble(), orientation, w / 2, w, owner)
+    }
+
+    /** The slot that types [ch] (for space in split mode, the half nearer [x]). */
+    fun slotForChar(ch: Char, x: Double): String? {
+        val c = ch.lowercaseChar()
+        if (c == ' ') {
+            if (bySlot.containsKey(Templates.SPACE)) return Templates.SPACE
+            val l = bySlot[Templates.SPACE_L]
+            val r = bySlot[Templates.SPACE_R]
+            if (l == null || r == null) return l?.slot ?: r?.slot
+            return if (kotlin.math.abs(x - l.x) <= kotlin.math.abs(x - r.x)) l.slot else r.slot
+        }
+        for ((slot, cap) in Pages.letters) if (cap.kind == KeyKind.CHAR && cap.label.length == 1 && cap.label[0] == c && bySlot.containsKey(slot)) return slot
+        return null
+    }
+
+    /** Adds typing-test taps, each already labelled with the key that was meant. */
+    fun ingestLabeled(samples: List<TrainActivity.Labeled>) {
+        for (s in samples) {
+            val k = bySlot[s.slot] ?: continue
+            model.recordTap(s.slot, s.x, s.y, k.x, k.y, params.pitchX, params.pitchY, s.strain, s.pRight, left, right)
+        }
+    }
+
+    /** Runs up to [steps] tuning passes right away (after a typing test). Returns keys moved. */
+    fun tuneNow(steps: Int): Int {
+        var moved = 0
+        for (i in 0 until steps) {
+            val m = tuneIfDue(force = true)
+            if (m == 0) break
+            moved = maxOf(moved, m)
+        }
+        save()
+        return moved
     }
 
     /** Backspace pressed: the previous letter was probably a miss. */

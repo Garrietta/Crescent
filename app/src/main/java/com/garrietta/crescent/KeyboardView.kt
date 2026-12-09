@@ -282,6 +282,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         get() = !shaped || keysHidden || baseplate || (mode != Mode.SPLIT && mode != Mode.FULL)
     /** Bottom of the toolbar row on a flat keyboard: icons centred in the space above the keys. */
     private val flatStripBottom: Float get() = (stripH + padTop - dp(4f) + (stripH - dp(6f))) / 2
+    /**
+     * The toolbar row: every button, the suggestions and the dictation words sit in one straight
+     * row just under the top of the keyboard (Garrett, Dec 9: "top of keyboard background
+     * justified, with a very small vertical offset"), not along the curve of the keys.
+     */
+    private val topRowCy: Float get() = dp(4f) + (stripH - dp(6f)) / 2
     private val outlineParams by lazy {
         Outline.Params(cell = dp(2f), sigma = dp(11f), level = dp(6.5f), minGap = dp(4f), blend = dp(3f))
     }
@@ -815,9 +821,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val bw = bandH * 1.05f
         val isFlat = flat
         fun place(action: StripAction, x0: Float) {
-            // flat: one straight row; otherwise each button sits in the band, at the height of the keys under it
-            val cx = x0 + bw / 2
-            val cy = if (isFlat) flatStripBottom - bandH / 2 else bandAt(cx)?.centerY(cx) ?: (bandH / 2 + dp(3f))
+            // one straight row, just under the top of the keyboard
+            val cy = if (isFlat) flatStripBottom - bandH / 2 else topRowCy
             stripRects[action] = RectF(x0, cy - bandH / 2, x0 + bw, cy + bandH / 2)
         }
         val left = dp(2f)
@@ -861,8 +866,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         else -> 0
     }
 
-    /** The folded (full-width) keyboard's band, when the middle of the toolbar follows its curve. */
-    private fun curvedBand(): TopBand? = if (!flat && mode != Mode.SPLIT) bands[0] else null
 
     /**
      * The toolbar space at x: from just under the top of the keyboard to just above the top row
@@ -891,12 +894,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             return
         }
         val bandH = stripH - dp(6f)
-        val curved = curvedBand()
-        val cy = when {
-            flat || bands.isEmpty() -> flatStripBottom - bandH / 2
-            curved != null -> curved.centerY((l + r) / 2)
-            else -> highestRowCenter(l, r)
-        }
+        val cy = if (flat || bands.isEmpty()) flatStripBottom - bandH / 2 else topRowCy
         when (centerContent()) {
             0 -> centerPill.setEmpty()
             3 -> {
@@ -907,9 +905,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 var x = max(l, (l + r) / 2 - min(total, r - l) / 2)
                 centerPill.set(x, cy - bandH / 2, min(r, x + total), cy + bandH / 2)
                 for (wd in widths) {
-                    // folded: each suggestion sits in the band where it is, following the curve
-                    val y = curved?.centerY(x + wd / 2) ?: cy
-                    val cell = RectF(x, y - bandH / 2, x + wd, y + bandH / 2)
+                    val cell = RectF(x, cy - bandH / 2, x + wd, cy + bandH / 2)
                     suggestionRects.add(cell)
                     centerPill.union(cell)
                     x += wd
@@ -926,19 +922,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                         x += dp(4f)
                     }
                     centerPill.set(l, spaceTop(), r, bottom)
-                } else if (curved == null) {
-                    centerPill.set(l, cy - bandH / 2, r, cy + bandH / 2)
                 } else {
-                    // the stretch of the band between the button groups
-                    var top = Float.MAX_VALUE
-                    var bottom = -Float.MAX_VALUE
-                    var x = l
-                    while (x <= r) {
-                        top = min(top, curved.rowTop(x))
-                        bottom = max(bottom, curved.rowTop(x) + bandH)
-                        x += dp(4f)
-                    }
-                    centerPill.set(l, top, r, bottom)
+                    centerPill.set(l, cy - bandH / 2, r, cy + bandH / 2)
                 }
             }
         }
@@ -948,17 +933,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * Middle of the toolbar row for something bridging the valley of the split keyboard: the
      * highest point of the bands between l and r, so it never dips onto the keys.
      */
-    private fun highestRowCenter(l: Float, r: Float): Float {
-        var best = Float.MAX_VALUE
-        var x = l
-        while (x <= r) {
-            for (b in bands.values) if (x >= b.xa && x <= b.xb) best = min(best, b.centerY(x))
-            x += dp(4f)
-        }
-        if (best == Float.MAX_VALUE) best = bands.values.minOf { it.centerY((l + r) / 2) }
-        return best
-    }
-
     private fun layoutSideButtons() {
         sideButtons.clear()
         if (keys.isEmpty() || (mode != Mode.ONE_LEFT && mode != Mode.ONE_RIGHT) || keysHidden) return
@@ -1060,7 +1034,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         ax.add(ax.last()); ay.add(height.toDouble())
         val wedge = PadArc.wedge(
             right, width.toDouble(), height.toDouble(), outlinePad.toDouble(),
-            ax.toDoubleArray(), ay.toDoubleArray(), dp(2.5f).toDouble(),
+            // the margin between the keys and the half's edge (Garrett, Dec 9: "more of a buffer")
+            ax.toDoubleArray(), ay.toDoubleArray(), dp(8f).toDouble(),
         ) ?: return null
         return FloatArray(wedge.size) { wedge[it].toFloat() }
     }
@@ -1097,7 +1072,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shapeSig = 0
             // the full keyboard's background is flat-topped at the normal keyboard height (Garrett,
             // Dec 9): an app that paints the space it leaves for the keyboard (Messages) can't show
-            // through above the curved top row; the toolbar buttons still ride the curve
+            // through above the curved top row; the toolbar sits in a straight row under the top
             val r = dp(12f)
             shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             return
@@ -1583,12 +1558,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         val content = centerContent()
         if (content == 0 || centerPill.isEmpty) return
-        val curved = curvedBand()
         if (content == 1) {
             drawDictation(c, t)
             return
         }
-        if (!flat && curved == null) {
+        if (!flat && mode == Mode.SPLIT) {
             // split: the pill bridges the valley between the pads, only while it has something to say
             paint.style = Paint.Style.FILL
             paint.color = t.panel
@@ -1597,7 +1571,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         text.typeface = Typeface.DEFAULT
         val cx = centerPill.centerX()
-        val cy = curved?.centerY(cx) ?: centerPill.centerY()
+        val cy = centerPill.centerY()
         when (content) {
             2 -> {
                 text.color = t.accent
@@ -1644,12 +1618,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val r = centerPill
         if (r.isEmpty) return
         val banded = bands.isNotEmpty()
-        val top = if (banded) spaceTop() else r.top
-        fun bottomAt(x: Float): Float = if (banded) spaceBottom(x) else r.bottom
         val x0 = r.left + dp(4f)
         val micX = x0 + dp(10f)
+        // the mic and the words sit on the toolbar row, level with ✕ / ✓ beside them
+        val rowY = if (banded) topRowCy else r.centerY()
         icon.color = t.accent
-        Icons.mic(c, micX, (top + bottomAt(micX)) / 2, dp(17f), icon, false)
+        Icons.mic(c, micX, rowY, dp(17f), icon, false)
         icon.color = t.text
         val tx = x0 + dp(26f)
         // the words may run to the end of the left half (split) or about 40% of the way (full)
@@ -1660,7 +1634,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         text.textAlign = Paint.Align.LEFT
         val words = ellipsizeStart(dictText ?: "", max(0f, limit - tx))
         val tw = if (words.isEmpty()) 0f else text.measureText(words)
-        if (tw > 0f) c.drawText(words, tx, (top + bottomAt(tx + tw / 2)) / 2 + centredBaseline(), text)
+        if (tw > 0f) c.drawText(words, tx, rowY + centredBaseline(), text)
         text.textAlign = Paint.Align.CENTER
         drawWave(c, t, tx + tw + dp(14f), r.right)
     }

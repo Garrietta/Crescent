@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import com.garrietta.crescent.core.DictBridge
 import com.garrietta.crescent.core.LetterModel
 import com.garrietta.crescent.core.PadArc
 import com.garrietta.crescent.core.TopBand
@@ -242,6 +243,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val rightPill = RectF()
     /** The toolbar band of each group (0 = left half or the whole keyboard, 1 = right half). */
     private val bands = HashMap<Int, TopBand>()
+    /** Split: x where each half's top row ends on the valley side (left half: right edge, right: left). */
+    private val rowEnd = FloatArray(2)
+    /** Split: the dictation bar's middle line across both halves; null otherwise. */
+    private var dictLine: DictBridge? = null
+    /** Whether the last rebuildShape wanted the dictation bridge, and whether it built it. */
+    private var shapeBridgeWanted = false
+    private var shapeBridge = false
+    /**
+     * Where the corner buttons sit when not dictating (clipboard left, mic right). The pad curve
+     * clears these, so the halves keep their shape while the toolbar changes for dictation.
+     */
+    private val cornerAnchor = arrayOfNulls<RectF>(2)
     private var shapeSig = 0
     /** How far background shapes run past the screen edges before the outline is smoothed. */
     private val outlinePad get() = dp(11f) * 3 + dp(6f)
@@ -380,6 +393,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         levels[levelHead] = lvl
         levelHead = (levelHead + 1) % levels.size
         layoutCenterPill()
+        // the bar can come or go with its words too (not only with the mic state)
+        if (bridgeWanted() != shapeBridgeWanted) rebuildShape()
         invalidate()
     }
 
@@ -696,6 +711,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      */
     private fun buildBands() {
         bands.clear()
+        dictLine = null
         if (flat || keys.isEmpty() || width == 0) return
         val d = display ?: return
         val split = mode == Mode.SPLIT
@@ -734,6 +750,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 band = band.landOn(padPoly, y, 0.55f * (y - band.edgeY(innerX)))
             }
             bands[g] = band
+            if (split) rowEnd[g] = if (leftHalf) hi else lo
+        }
+        // Split: the dictation bar's middle line, one smooth curve from the left half's toolbar row
+        // across the valley into the right half's (see DictBridge)
+        val lb = bands[0]
+        val rb = bands[1]
+        if (split && lb != null && rb != null) {
+            dictLine = DictBridge.line(lb, rowEnd[0], rb, rowEnd[1], -pad, width + pad, dp(3f))
         }
     }
 
@@ -769,6 +793,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             stripRects[action] = RectF(x0, cy - bandH / 2, x0 + bw, cy + bandH / 2)
         }
         val left = dp(2f)
+        // the corner buttons' places whether or not they show (the pad curves clear these)
+        place(StripAction.CLIPBOARD, left + bw)
+        cornerAnchor[0] = stripRects.remove(StripAction.CLIPBOARD)
+        place(StripAction.MIC, w - dp(2f) - 3 * bw)
+        cornerAnchor[1] = stripRects.remove(StripAction.MIC)
         val dictating = micState == MicState.LISTENING || micState == MicState.WORKING
         if (dictating) {
             // while dictating the bar takes the whole top up to ✕ / ✓ (the layout and clipboard
@@ -807,6 +836,27 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** The folded (full-width) keyboard's band, when the middle of the toolbar follows its curve. */
     private fun curvedBand(): TopBand? = if (!flat && mode != Mode.SPLIT) bands[0] else null
 
+    /** Split: the dictation bar's curved middle line (null when the bar is straight or folded). */
+    private fun splitDictLine(): DictBridge? = if (!flat && mode == Mode.SPLIT) dictLine else null
+
+    /** Whether the split keyboard should join its halves under the dictation bar right now. */
+    private fun bridgeWanted(): Boolean =
+        mode == Mode.SPLIT && !flat && backdrop == "pads" && dictLine != null && centerContent() == 1
+
+    /** Half the dictation bar's height. */
+    private fun dictRadius(): Float = (stripH - dp(6f)) / 2 - dp(2f)
+
+    /** Middle of the dictation bar at x when it follows a curve (folded band or split line), else null. */
+    private fun dictMid(x: Float): Float? = curvedBand()?.centerY(x) ?: splitDictLine()?.midAt(x)
+
+    /** On the dictation bar: within its height of its (possibly curved) middle line, between its ends. */
+    private fun onDictBar(x: Float, y: Float): Boolean {
+        val r = centerPill
+        if (r.isEmpty || x < r.left || x > r.right) return false
+        val m = dictMid(x) ?: return r.contains(x, y)
+        return abs(y - m) <= (stripH - dp(6f)) / 2
+    }
+
     private fun layoutCenterPill() {
         suggestionRects.clear()
         val l = leftGroupRight + dp(8f)
@@ -841,7 +891,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
             }
             else -> {
-                if (curved == null) {
+                val line = if (centerContent() == 1) splitDictLine() else null
+                if (line != null) {
+                    // split dictation: the bar follows the curve across the valley; this is its
+                    // bounding box (taps are matched against the curve itself, see onDictBar)
+                    var top = Float.MAX_VALUE
+                    var bottom = -Float.MAX_VALUE
+                    var x = l
+                    while (x <= r) {
+                        val m = line.midAt(x)
+                        top = min(top, m - bandH / 2)
+                        bottom = max(bottom, m + bandH / 2)
+                        x += dp(4f)
+                    }
+                    centerPill.set(l, top, r, bottom)
+                } else if (curved == null) {
                     centerPill.set(l, cy - bandH / 2, r, cy + bandH / 2)
                 } else {
                     // the stretch of the band between the button groups
@@ -914,7 +978,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val ax = ArrayList<Double>()
         val ay = ArrayList<Double>()
         ax.add(outerX.toDouble()); ay.add(band.edgeY(outerX).toDouble())
-        val button = if (right) {
+        // where the corner button sits when not dictating, so the half keeps its shape when the
+        // toolbar changes for dictation (the clipboard button is hidden meanwhile)
+        val button = cornerAnchor[g] ?: if (right) {
             stripRects[StripAction.MIC] ?: stripRects[StripAction.DICT_CANCEL] ?: stripRects[StripAction.SETTINGS]
         } else {
             stripRects[StripAction.CLIPBOARD] ?: stripRects[StripAction.MODE]
@@ -977,6 +1043,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * solid plate flush to every edge. Everything else stays transparent.
      */
     private fun rebuildShape() {
+        shapeBridgeWanted = bridgeWanted()
+        shapeBridge = false
         if (width == 0 || height == 0) {
             shapePath.reset()
             return
@@ -1013,11 +1081,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (geo != null && backdrop == "pads") {
             val m = geoMatrix()
             val acc = Path()
+            val wedges = arrayOfNulls<FloatArray>(2)
             for ((g, src) in listOf(geo.leftPadPathPx, geo.rightPadPathPx).withIndex()) {
                 val pad = Path(src)
                 pad.transform(m)
                 val b = bands[g]
                 val wedge = if (b != null) buildPadArcWedge(g) else null
+                wedges[g] = wedge
                 if (wedge != null) {
                     // Build 19: the half IS the wedge. Its edge is one smooth line: from
                     // the top of the band at the screen edge, along the top of the
@@ -1039,6 +1109,23 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 } else {
                     acc.op(pad, Path.Op.UNION)
                 }
+            }
+            val line = dictLine
+            val wl = wedges[0]
+            val wr = wedges[1]
+            if (shapeBridgeWanted && line != null && wl != null && wr != null) {
+                // While the dictation bar shows, a strap of keyboard runs under it from one half to
+                // the other, so the bar is part of the keyboard like on the folded one: its top is
+                // level with the halves' top edge (just under it at the screen edges), it reaches
+                // a little further below the bar, and where it meets a half the corner is rounded
+                // off, so the valley under it opens as a soft arch.
+                val rad = dictRadius()
+                val strap = line.strap(rad + dp(3f), rad + dp(9f))
+                acc.op(polyPath(strap), Path.Op.UNION)
+                for (w in listOf(wl, wr)) {
+                    for (p in DictBridge.fillets(w, strap, dp(24f), 1f, width - 1f)) acc.op(polyPath(p), Path.Op.UNION)
+                }
+                shapeBridge = true
             }
             shapeSig = 0
             shapePath.set(acc)
@@ -1322,7 +1409,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         for (rf in stripRects.values) add(rf)
         for (rf in sideButtons.values) add(rf)
-        if (centerContent() != 0) add(centerPill)
+        // the joined dictation bar is inside the shape already; its bounding box would also catch
+        // taps on the app above and below the curve
+        if (centerContent() != 0 && !(centerContent() == 1 && shapeBridge)) add(centerPill)
         return r
     }
 
@@ -1490,7 +1579,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (content == 0 || centerPill.isEmpty) return
         val curved = curvedBand()
         if (content == 1) {
-            drawDictation(c, t, curved)
+            drawDictation(c, t)
             return
         }
         if (!flat && curved == null) {
@@ -1539,14 +1628,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * follows the curve of the keys). Mic, live waveform, and the words so far — the latest kept.
      * Tapping it finishes, like the ✓ next to it.
      */
-    private fun drawDictation(c: Canvas, t: KbTheme, curved: TopBand?) {
+    private fun drawDictation(c: Canvas, t: KbTheme) {
         val r = centerPill
         val bandH = stripH - dp(6f)
-        val inset = dp(2f)
-        val rad = bandH / 2 - inset
+        val rad = dictRadius()
         val x0 = r.left + rad
         val x1 = max(x0, r.right - rad)
-        fun midY(x: Float): Float = curved?.centerY(x) ?: r.centerY()
+        // folded: the band's curve; split: one curve across the valley; else a straight bar
+        val curved = dictMid(r.centerX()) != null
+        fun midY(x: Float): Float = dictMid(x) ?: r.centerY()
         val bar = Path()
         val step = dp(4f)
         bar.moveTo(x0, midY(x0) - rad)
@@ -1598,7 +1688,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         text.typeface = Typeface.DEFAULT
         text.textAlign = Paint.Align.LEFT
         val words = ellipsizeStart(dictText ?: "", avail)
-        if (curved != null) {
+        if (curved) {
             // the words follow the curve too
             val line = Path()
             line.moveTo(tx, midY(tx))
@@ -1772,7 +1862,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for ((a, r) in stripRects) if (r.contains(x, y)) return Pair(a, 0)
         when (centerContent()) {
             // tapping the dictation bar finishes, like the ✓ next to it
-            1 -> if (centerPill.contains(x, y)) return Pair(StripAction.DICT_DONE, 0)
+            1 -> if (onDictBar(x, y)) return Pair(StripAction.DICT_DONE, 0)
             2 -> if (centerPill.contains(x, y)) return Pair(StripAction.NOTICE, 0)
             3 -> for (i in suggestionRects.indices) {
                 if (i < suggestions.size && suggestionRects[i].contains(x, y)) return Pair(StripAction.SUGGESTION, i)

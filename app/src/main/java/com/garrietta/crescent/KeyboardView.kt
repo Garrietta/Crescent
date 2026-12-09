@@ -17,7 +17,6 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
-import com.garrietta.crescent.core.DictBridge
 import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.LetterModel
 import com.garrietta.crescent.core.PadArc
@@ -266,11 +265,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val bands = HashMap<Int, TopBand>()
     /** Split: x where each half's top row ends on the valley side (left half: right edge, right: left). */
     private val rowEnd = FloatArray(2)
-    /** Split: the dictation bar's middle line across both halves; null otherwise. */
-    private var dictLine: DictBridge? = null
-    /** Whether the last rebuildShape wanted the dictation bridge, and whether it built it. */
-    private var shapeBridgeWanted = false
-    private var shapeBridge = false
     /**
      * Where the corner buttons sit when not dictating (clipboard left, mic right). The pad curve
      * clears these, so the halves keep their shape while the toolbar changes for dictation.
@@ -422,8 +416,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         waveLevels[waveHead] = lvl
         waveHead = (waveHead + 1) % waveLevels.size
         layoutCenterPill()
-        // the bar can come or go with its words too (not only with the mic state)
-        if (bridgeWanted() != shapeBridgeWanted) rebuildShape()
         invalidate()
     }
 
@@ -755,7 +747,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      */
     private fun buildBands() {
         bands.clear()
-        dictLine = null
         if (flat || keys.isEmpty() || width == 0) return
         val d = display ?: return
         val split = mode == Mode.SPLIT
@@ -796,13 +787,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             bands[g] = band
             if (split) rowEnd[g] = if (leftHalf) hi else lo
         }
-        // Split: the dictation bar's middle line, one smooth curve from the left half's toolbar row
-        // across the valley into the right half's (see DictBridge)
-        val lb = bands[0]
-        val rb = bands[1]
-        if (split && lb != null && rb != null) {
-            dictLine = DictBridge.line(lb, rowEnd[0], rb, rowEnd[1], -pad, width + pad, dp(3f))
-        }
+    }
     }
 
     /** A split half's pad outline in view px, as it is drawn (same points and smoothing as KeyGeometry). */
@@ -880,25 +865,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** The folded (full-width) keyboard's band, when the middle of the toolbar follows its curve. */
     private fun curvedBand(): TopBand? = if (!flat && mode != Mode.SPLIT) bands[0] else null
 
-    /** Split: the dictation bar's curved middle line (null when the bar is straight or folded). */
-    private fun splitDictLine(): DictBridge? = if (!flat && mode == Mode.SPLIT) dictLine else null
+    /**
+     * The toolbar space at x: from just under the top of the keyboard to just above the top row
+     * of keys (which curves). The dictation wave fills it.
+     */
+    private fun spaceTop(): Float = dp(5f)
 
-    /** Whether the split keyboard should join its halves under the dictation bar right now. */
-    private fun bridgeWanted(): Boolean =
-        mode == Mode.SPLIT && !flat && backdrop == "pads" && dictLine != null && centerContent() == 1
+    private fun spaceBottom(x: Float): Float {
+        val b = bandAt(x) ?: return centerPill.bottom
+        return max(spaceTop() + dp(12f), b.keyTopAt(x) - dp(5f))
+    }
 
-    /** Half the dictation bar's height. */
-    private fun dictRadius(): Float = (stripH - dp(6f)) / 2 - dp(2f)
-
-    /** Middle of the dictation bar at x when it follows a curve (folded band or split line), else null. */
-    private fun dictMid(x: Float): Float? = curvedBand()?.centerY(x) ?: splitDictLine()?.midAt(x)
-
-    /** On the dictation bar: within its height of its (possibly curved) middle line, between its ends. */
+    /** On the dictation space: between its ends, above the keys. */
     private fun onDictBar(x: Float, y: Float): Boolean {
         val r = centerPill
         if (r.isEmpty || x < r.left || x > r.right) return false
-        val m = dictMid(x) ?: return r.contains(x, y)
-        return abs(y - m) <= (stripH - dp(6f)) / 2
+        return y >= 0f && y <= spaceBottom(x) + dp(2f)
     }
 
     private fun layoutCenterPill() {
@@ -935,20 +917,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
             }
             else -> {
-                val line = if (centerContent() == 1) splitDictLine() else null
-                if (line != null) {
-                    // split dictation: the bar follows the curve across the valley; this is its
-                    // bounding box (taps are matched against the curve itself, see onDictBar)
-                    var top = Float.MAX_VALUE
-                    var bottom = -Float.MAX_VALUE
+                if (centerContent() == 1 && !flat && bands.isNotEmpty()) {
+                    // dictation: the whole toolbar space between the button groups, from the top of
+                    // the keyboard down to the (curved) top of the keys; the wave fills it
+                    var bottom = spaceTop() + dp(12f)
                     var x = l
                     while (x <= r) {
-                        val m = line.midAt(x)
-                        top = min(top, m - bandH / 2)
-                        bottom = max(bottom, m + bandH / 2)
+                        bottom = max(bottom, spaceBottom(x))
                         x += dp(4f)
                     }
-                    centerPill.set(l, top, r, bottom)
+                    centerPill.set(l, spaceTop(), r, bottom)
                 } else if (curved == null) {
                     centerPill.set(l, cy - bandH / 2, r, cy + bandH / 2)
                 } else {
@@ -1021,7 +999,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val outerX = if (right) width.toFloat() else 0f
         val ax = ArrayList<Double>()
         val ay = ArrayList<Double>()
-        ax.add(outerX.toDouble()); ay.add(band.edgeY(outerX).toDouble())
+        // the half starts at the top of the keyboard (normal keyboard height, Garrett, Dec 9), so
+        // an app that paints the space it leaves for the keyboard can't show above the half
+        ax.add(outerX.toDouble()); ay.add(0.0)
         // where the corner button sits when not dictating, so the half keeps its shape when the
         // toolbar changes for dictation (the clipboard button is hidden meanwhile)
         val button = cornerAnchor[g] ?: if (right) {
@@ -1093,8 +1073,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * solid plate flush to every edge. Everything else stays transparent.
      */
     private fun rebuildShape() {
-        shapeBridgeWanted = bridgeWanted()
-        shapeBridge = false
         if (width == 0 || height == 0) {
             shapePath.reset()
             return
@@ -1118,26 +1096,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (mode != Mode.SPLIT) {
             shapePath.reset()
             shapeSig = 0
-            val b = bands[0]
-            if (b != null) {
-                shapePath.set(polyPath(b.below(-over, width + over, height + over)))
-            } else {
-                val r = dp(12f)
-                shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
-            }
+            // the full keyboard's background is flat-topped at the normal keyboard height (Garrett,
+            // Dec 9): an app that paints the space it leaves for the keyboard (Messages) can't show
+            // through above the curved top row; the toolbar buttons still ride the curve
+            val r = dp(12f)
+            shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             return
         }
         val geo = geometry
         if (geo != null && backdrop == "pads") {
             val m = geoMatrix()
             val acc = Path()
-            val wedges = arrayOfNulls<FloatArray>(2)
             for ((g, src) in listOf(geo.leftPadPathPx, geo.rightPadPathPx).withIndex()) {
                 val pad = Path(src)
                 pad.transform(m)
                 val b = bands[g]
                 val wedge = if (b != null) buildPadArcWedge(g) else null
-                wedges[g] = wedge
                 if (wedge != null) {
                     // Build 19: the half IS the wedge. Its edge is one smooth line: from
                     // the top of the band at the screen edge, along the top of the
@@ -1159,23 +1133,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 } else {
                     acc.op(pad, Path.Op.UNION)
                 }
-            }
-            val line = dictLine
-            val wl = wedges[0]
-            val wr = wedges[1]
-            if (shapeBridgeWanted && line != null && wl != null && wr != null) {
-                // While the dictation bar shows, a strap of keyboard runs under it from one half to
-                // the other, so the bar is part of the keyboard like on the folded one: its top is
-                // level with the halves' top edge (just under it at the screen edges), it reaches
-                // a little further below the bar, and where it meets a half the corner is rounded
-                // off, so the valley under it opens as a soft arch.
-                val rad = dictRadius()
-                val strap = line.strap(rad + dp(3f), rad + dp(9f))
-                acc.op(polyPath(strap), Path.Op.UNION)
-                for (w in listOf(wl, wr)) {
-                    for (p in DictBridge.fillets(w, strap, dp(24f), 1f, width - 1f)) acc.op(polyPath(p), Path.Op.UNION)
-                }
-                shapeBridge = true
             }
             shapeSig = 0
             shapePath.set(acc)
@@ -1459,9 +1416,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         for (rf in stripRects.values) add(rf)
         for (rf in sideButtons.values) add(rf)
-        // the joined dictation bar is inside the shape already; its bounding box would also catch
-        // taps on the app above and below the curve
-        if (centerContent() != 0 && !(centerContent() == 1 && shapeBridge)) add(centerPill)
+        // the dictation space lies inside the keyboard's shape already (on the split keyboard its
+        // box would also catch taps on the app in the valley)
+        if (centerContent() != 0 && !(centerContent() == 1 && !flat && bands.isNotEmpty())) add(centerPill)
         return r
     }
 
@@ -1678,141 +1635,117 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * follows the curve of the keys). Mic, live waveform, and the words so far — the latest kept.
      * Tapping it finishes, like the ✓ next to it.
      */
+    /**
+     * Dictation (Garrett, Dec 9): no bar. The mic and the words sit at the start of the toolbar
+     * space, and the wave fills the rest of it, from the top of the keyboard down to the curved
+     * top of the keys (see drawWave). On the split keyboard nothing crosses the split: the words
+     * stay on the left half and the wave fades out at each half's inner edge.
+     */
     private fun drawDictation(c: Canvas, t: KbTheme) {
         val r = centerPill
-        val bandH = stripH - dp(6f)
-        val rad = dictRadius()
-        val x0 = r.left + rad
-        val x1 = max(x0, r.right - rad)
-        // folded: the band's curve; split: one curve across the valley; else a straight bar
-        val curved = dictMid(r.centerX()) != null
-        fun midY(x: Float): Float = dictMid(x) ?: r.centerY()
-        val bar = Path()
-        val step = dp(4f)
-        bar.moveTo(x0, midY(x0) - rad)
-        var x = x0
-        while (x < x1) {
-            x = min(x + step, x1)
-            bar.lineTo(x, midY(x) - rad)
-        }
-        rect.set(x1 - rad, midY(x1) - rad, x1 + rad, midY(x1) + rad)
-        bar.arcTo(rect, -90f, 180f)
-        x = x1
-        while (x > x0) {
-            x = max(x - step, x0)
-            bar.lineTo(x, midY(x) + rad)
-        }
-        rect.set(x0 - rad, midY(x0) - rad, x0 + rad, midY(x0) + rad)
-        bar.arcTo(rect, 90f, 180f)
-        bar.close()
-        paint.style = Paint.Style.FILL
-        paint.color = t.popup
-        c.drawPath(bar, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(1.5f)
-        paint.color = if (micState == MicState.LISTENING) t.accent else t.divider
-        c.drawPath(bar, paint)
-        paint.style = Paint.Style.FILL
-
+        if (r.isEmpty) return
+        val banded = bands.isNotEmpty()
+        val top = if (banded) spaceTop() else r.top
+        fun bottomAt(x: Float): Float = if (banded) spaceBottom(x) else r.bottom
+        val x0 = r.left + dp(4f)
+        val micX = x0 + dp(10f)
         icon.color = t.accent
-        Icons.mic(c, x0 + dp(4f), midY(x0 + dp(4f)), bandH * 0.44f, icon, false)
+        Icons.mic(c, micX, (top + bottomAt(micX)) / 2, dp(17f), icon, false)
         icon.color = t.text
-        // the level now shows as the wave over the top of the keyboard (drawWave), so the words
-        // start right after the mic
-        val tx = x0 + dp(22f)
-        val avail = x1 + rad - dp(14f) - tx
-        drawWave(c, t, rad)
-        if (avail <= dp(12f)) return
+        val tx = x0 + dp(26f)
+        // the words may run to the end of the left half (split) or about 40% of the way (full)
+        val limit = if (mode == Mode.SPLIT && bands.size > 1) rowEnd[0] - dp(10f) else r.left + 0.42f * r.width()
         text.color = t.text
         text.textSize = dp(14.5f)
         text.typeface = Typeface.DEFAULT
         text.textAlign = Paint.Align.LEFT
-        val words = ellipsizeStart(dictText ?: "", avail)
-        if (curved) {
-            // the words follow the curve too
-            val line = Path()
-            line.moveTo(tx, midY(tx))
-            var lx = tx
-            while (lx < tx + avail) {
-                lx = min(lx + step, tx + avail)
-                line.lineTo(lx, midY(lx))
-            }
-            c.drawTextOnPath(words, line, 0f, centredBaseline(), text)
-        } else {
-            c.drawText(words, tx, r.centerY() + centredBaseline(), text)
-        }
+        val words = ellipsizeStart(dictText ?: "", max(0f, limit - tx))
+        val tw = if (words.isEmpty()) 0f else text.measureText(words)
+        if (tw > 0f) c.drawText(words, tx, (top + bottomAt(tx + tw / 2)) / 2 + centredBaseline(), text)
         text.textAlign = Paint.Align.CENTER
+        drawWave(c, t, tx + tw + dp(14f), r.right)
     }
 
     /**
-     * The dictation wave (Garrett, Dec 9: "some kind of animation that has this wave bar, maybe
-     * draw in like this over top, and then the bar moves as like a waveform as text moves"):
-     * an accent line along the top edge of the keyboard, edge to edge (on the split keyboard it
-     * follows the bar's curve across the valley). When listening starts it draws itself in from
-     * the left; then it moves as a waveform: the newest sound enters at the mic end and flows
-     * along it, louder speech makes taller waves, and it keeps a gentle ripple in silence. While
-     * the words are being worked out it calms to a slow shimmer. Redraws itself every frame while
-     * dictation is on.
+     * The dictation wave (Garrett, Dec 9: "the waveform from the whisper, when active, fills the
+     * full space between the top of the keys (curved) and the top of the keyboard background"):
+     * an accent line across the toolbar space, centred between the top of the keyboard and the
+     * top of the keys at each point, swinging up to the whole height of that space when the voice
+     * is loud. When listening starts it draws itself in from the left; then it moves as a
+     * waveform: the newest sound enters at the start and flows along, with a gentle ripple in
+     * silence and a calm shimmer while the words are worked out. On the split keyboard it never
+     * crosses the split: it fades out at each half's inner edge. Redraws every frame while on.
      */
-    private fun drawWave(c: Canvas, t: KbTheme, rad: Float) {
+    private fun drawWave(c: Canvas, t: KbTheme, from: Float, to: Float) {
         val listening = micState == MicState.LISTENING
         val working = micState == MicState.WORKING
-        if (!listening && !working) return
-        val w = width.toFloat()
-        if (w <= 0f) return
+        if ((!listening && !working) || to - from < dp(24f)) return
         val now = SystemClock.uptimeMillis()
-        // draw-in: eased from the left over half a second
+        val span = to - from
+        // draw-in: eased from the start over half a second
         val p = ((now - waveStart) / 520f).coerceIn(0f, 1f)
-        val drawn = w * (1f - (1f - p) * (1f - p) * (1f - p))
-        // the top edge of the keyboard under the bar
-        val line = splitDictLine()
-        val band = curvedBand()
-        fun baseY(x: Float): Float = when {
-            line != null -> line.midAt(x) - rad - dp(3f)
-            band != null -> band.edgeY(x)
-            else -> centerPill.top - dp(3f)
-        }
+        val drawn = from + span * (1f - (1f - p) * (1f - p) * (1f - p))
+        val banded = bands.isNotEmpty()
+        val top = if (banded) spaceTop() else centerPill.top
         val secs = now / 1000f
-        val wavelength = dp(64f)
-        val k = (2 * Math.PI / wavelength).toFloat()
+        val k = (2 * Math.PI / dp(64f)).toFloat()
         val n = waveLevels.size
         val step = dp(3f)
+        val split = mode == Mode.SPLIT && bands.size > 1
+        val gapL = if (split) rowEnd[0] + dp(4f) else Float.MAX_VALUE
+        val gapR = if (split) rowEnd[1] - dp(4f) else Float.MAX_VALUE
+        val edge = dp(22f)
         wavePath.reset()
-        var x = 0f
-        var first = true
+        var pen = false
+        var x = from
         while (x <= drawn) {
-            // the level that reached this point: newest at the left, flowing right (~2.4 s across)
-            val age = (x / w) * (n - 1)
+            if (split && x > gapL && x < gapR) {
+                pen = false
+                x += step
+                continue
+            }
+            // calm ends: it fades in from the ends of the space and from each side of the split
+            var taper = min((x - from) / edge, (to - x) / edge)
+            if (split) taper = min(taper, if (x <= gapL) (gapL - x) / edge else (x - gapR) / edge)
+            taper = taper.coerceIn(0f, 1f)
+            val bottom = if (banded) spaceBottom(x) else centerPill.bottom
+            val mid = (top + bottom) / 2
+            val half = (bottom - top) / 2
+            // the level that reached this point: newest at the start, flowing along (~2.4 s across)
+            val age = ((x - from) / span) * (n - 1)
             val i0 = age.toInt().coerceIn(0, n - 1)
             val i1 = (i0 + 1).coerceAtMost(n - 1)
             val f = age - i0
             val l0 = waveLevels[(waveHead - 1 - i0 + n * 4) % n]
             val l1 = waveLevels[(waveHead - 1 - i1 + n * 4) % n]
-            val lvl = if (listening) l0 + (l1 - l0) * f else 0f
-            // calm ends: the wave fades in from the screen edges
-            val edge = dp(28f)
-            val taper = min(1f, min(x / edge, (w - x) / edge)).coerceAtLeast(0f)
-            val amp = (dp(1.3f) + lvl * dp(7.5f)) * taper * (if (working) 0.8f else 1f)
+            val lvl = if (listening) (l0 + (l1 - l0) * f).coerceIn(0f, 1f) else 0f
+            val fill = if (working) 0.12f else 0.1f + 0.9f * lvl
+            val amp = half * fill * taper
             val speed = if (working) 1.2f else 3.2f + lvl * 4f
             val phase = k * x - secs * speed
-            val y = baseY(x) - amp * (0.75f * kotlin.math.sin(phase) + 0.25f * kotlin.math.sin(1.9f * phase + 1.1f + secs * 1.3f))
-            if (first) {
+            val y = mid - amp * (0.75f * kotlin.math.sin(phase) + 0.25f * kotlin.math.sin(1.9f * phase + 1.1f + secs * 1.3f))
+            if (!pen) {
                 wavePath.moveTo(x, y)
-                first = false
+                pen = true
             } else {
                 wavePath.lineTo(x, y)
             }
             x += step
         }
         val alpha = if (working) 0.55f else 1f
+        if (split) {
+            c.save()
+            c.clipPath(shapePath)
+        }
         // a soft glow under a crisp line
         wavePaint.color = t.accent
         wavePaint.alpha = (0.18f * alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(6f)
+        wavePaint.strokeWidth = dp(7f)
         c.drawPath(wavePath, wavePaint)
         wavePaint.alpha = (alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(2.2f)
+        wavePaint.strokeWidth = dp(2.4f)
         c.drawPath(wavePath, wavePaint)
+        if (split) c.restore()
         postInvalidateOnAnimation()
     }
 

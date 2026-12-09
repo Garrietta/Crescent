@@ -893,8 +893,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * Build 18: the smooth-curve wedge for one split half (view px, y-down), or
-     * null when there is nothing to wedge (no band, no inner keys). The anchors
+     * The smooth-curve wedge for one split half (view px, y-down), or null when
+     * there is nothing to wedge (no band, no inner keys). Since Build 19 the half's
+     * background is exactly this wedge (see rebuildShape). The anchors
      * are the touch point (where the keyboard's top edge meets the screen edge),
      * the corner button's valley-side top corner (clipboard left, mic right),
      * one valley-side top corner per row from the inner keys, and a bottom point
@@ -929,6 +930,23 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (inner.isEmpty()) return null
         for (k in inner) {
             val geoEntry = k.geo
+            val tile = k.tile
+            if (useTiles && tile != null && tile.size >= 6) {
+                // tiles are drawn (bigger than the caps): the tile's valley-most vertex in its
+                // upper half, so the curve clears what is actually on screen
+                var cy = 0f
+                for (i in 1 until tile.size step 2) cy += tile[i]
+                cy /= tile.size / 2
+                var bx = Float.NaN
+                var by = Float.NaN
+                for (i in 0 until tile.size step 2) {
+                    if (tile[i + 1] > cy) continue
+                    if (bx.isNaN() || (if (right) tile[i] < bx else tile[i] > bx)) {
+                        bx = tile[i]; by = tile[i + 1]
+                    }
+                }
+                if (!bx.isNaN()) { ax.add(bx.toDouble()); ay.add(by.toDouble()); continue }
+            }
             if (geoEntry != null && geoEntry.capCornersPx.size >= 4) {
                 // capCornersPx is BL / BR / TR / TL in display px: index 2 is the
                 // top-right corner, index 3 the top-left; x needs the loc shift.
@@ -999,27 +1017,25 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val pad = Path(src)
                 pad.transform(m)
                 val b = bands[g]
-                if (b != null) {
-                    // Build 18: the half's edge is the wedge curve and nothing else —
-                    // clip, don't union. The pad and the band are both intersected with
-                    // the wedge (itself clipped below the band, so the shoulder's top
-                    // strip stays transparent). A union kept the old pad parts outside
-                    // the curve — its top corner above the inner key and its edge
-                    // hugging the inner keys — and the edge read as rigid and jagged.
-                    // Without a wedge (no inner keys) the Build 17 behaviour stands.
-                    val belowPath = polyPath(b.below(-over, width + over, height + over))
-                    val wedgePath = buildPadArcWedge(g)?.let { wedge ->
-                        val wp = Path(polyPath(wedge))
-                        wp.op(belowPath, Path.Op.INTERSECT)
-                        wp
-                    }
-                    val padClipped = Path(pad)
-                    padClipped.op(belowPath, Path.Op.INTERSECT)
-                    if (wedgePath != null) padClipped.op(wedgePath, Path.Op.INTERSECT)
-                    acc.op(padClipped, Path.Op.UNION)
-                    val bandPath = Path(polyPath(b.outline(dp(4f))))
-                    if (wedgePath != null) bandPath.op(wedgePath, Path.Op.INTERSECT)
-                    acc.op(bandPath, Path.Op.UNION)
+                val wedge = if (b != null) buildPadArcWedge(g) else null
+                if (wedge != null) {
+                    // Build 19: the half IS the wedge. Its edge is one smooth line: from
+                    // the top of the band at the screen edge, along the top of the
+                    // keyboard, over and down past the inner keys, back in a little under
+                    // the space key, and down to the bottom of the screen through the
+                    // nav-bar strip. Build 18 intersected the item-2 pad (which hugs the
+                    // inner keys) with the wedge, so the hug's jagged edge still showed
+                    // wherever it sat inside the curve, and clipping to b.below() cut the
+                    // band's shoulder (which dives onto the pad beside the inner key)
+                    // into the top of the curve as a notch. The curve starts at the band's
+                    // top edge at the screen edge and stays on or below it, so the strip
+                    // above the band stays transparent; the toolbar buttons sit inside.
+                    acc.op(polyPath(wedge), Path.Op.UNION)
+                } else if (b != null) {
+                    // no wedge (no inner keys): the item-2 pad under its band, as before
+                    pad.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
+                    acc.op(pad, Path.Op.UNION)
+                    acc.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
                 } else {
                     acc.op(pad, Path.Op.UNION)
                 }

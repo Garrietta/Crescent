@@ -788,7 +788,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             if (split) rowEnd[g] = if (leftHalf) hi else lo
         }
     }
-    }
 
     /** A split half's pad outline in view px, as it is drawn (same points and smoothing as KeyGeometry). */
     private fun padPolygon(g: Int): FloatArray? {

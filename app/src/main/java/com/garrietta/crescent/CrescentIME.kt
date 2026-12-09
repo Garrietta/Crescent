@@ -84,6 +84,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
     private var reserveMm = 2.0
     private var bottomGapMm = 0f
+    /** Build 17: what pushLayout last handed to the view, for the open-path
+     *  skip in refreshLayout. A tune replaces the layout array, so it still
+     *  pushes; reset in onCreateInputView (a fresh view needs a full push). */
+    private var lastPushedLayout: Array<Placed>? = null
+    private var lastPushedTaps = -1
     private var micStartedByPress = false
     private var training = false
 
@@ -180,6 +185,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         inlineRow = row
 
         panelOpen = false
+        // Build 17: a fresh view has had nothing pushed to it yet.
+        lastPushedLayout = null
+        lastPushedTaps = -1
         refreshLayout(force = true)
         return root
     }
@@ -194,7 +202,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         bottomGapMm = prefs.bottomGapMm(pid)
         configureForField(info)
         hidePanel()
-        refreshLayout(force = true)
+        // Build 17: not forced — refreshLayout skips the full push when the
+        // layout, theme and taps are unchanged since the last push, which is
+        // the common re-show; a tune, a theme change or new taps still push.
+        // The view props below are re-applied either way.
+        refreshLayout(force = false)
         applyNavBarColor()
         kv?.let { v ->
             v.showPopup = prefs.keyPopup
@@ -349,8 +361,23 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun refreshLayout(force: Boolean) {
         val v = kv ?: return
         val changed = engine.refresh(reserveMm)
-        if (!changed && !force) {
+        // Build 17: the open path calls refreshLayout on every show; when
+        // nothing actually changed, skip the full push (setLayout rebuilds
+        // the whole view) and only re-apply the cheap props. A tune replaces
+        // the layout array, so it still pushes; a theme change or new taps
+        // (which move the hit offsets) push too. setCaps with the same cached
+        // page map is itself a no-op in the view's rebuild early-out.
+        if (!changed && !force && engine.layout === lastPushedLayout &&
+            KbTheme.from(this, prefs) == v.theme &&
+            engine.model.totalTaps == lastPushedTaps) {
             v.setCaps(Pages.forPage(page))
+            v.tileKeys = prefs.tileKeys
+            v.backdrop = prefs.backdrop
+            v.baseplate = prefs.baseplate
+            v.trapezoidShape = prefs.trapezoidShape
+            v.shift = shift
+            v.lettersPage = page == Page.LETTERS
+            applyNavBarColor()
             return
         }
         pushLayout()
@@ -374,6 +401,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             // height as the toolbar height, assumedGapMm as the y-offset) and
             // falls back to the Build 13 legacy paths when they are null.
             try { engine.reachArcs() } catch (_: Exception) { null })
+        // Build 17: remember what was pushed, so refreshLayout can skip a
+        // repeat push when nothing changed (see refreshLayout).
+        lastPushedLayout = engine.layout
+        lastPushedTaps = engine.model.totalTaps
         // Build 15 view toggles: the view initialises these from Prefs at
         // construction, but Settings may have changed them while this IME was
         // alive, so re-apply them on every layout push.

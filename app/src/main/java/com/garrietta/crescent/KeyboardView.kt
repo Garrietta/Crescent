@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.PadArc
 import com.garrietta.crescent.core.TopBand
 import kotlin.math.abs
 import kotlin.math.cos
@@ -276,6 +277,31 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var geometryW = 0
     private var geometryH = 0
     private var geometryGap = Float.NaN
+    /** Build 17: inputs of the last rebuild, for the open-path early-out.
+     *  Identity for the object inputs (a new layout array / caps map / theme
+     *  always means a rebuild), value for the scalars. */
+    private var rebuildPlaced: Array<Placed>? = null
+    private var rebuildCaps: Map<String, KeyCap>? = null
+    private var rebuildHitOffsets: Map<String, DoubleArray>? = null
+    private var rebuildTiles: com.garrietta.crescent.core.KeyCells.Result? = null
+    private var rebuildArcs: ReachArcs? = null
+    private var rebuildDisplay: DisplayMm? = null
+    private var rebuildTheme: KbTheme? = null
+    private var rebuildTopEdge = Double.NaN
+    private var rebuildGap = Float.NaN
+    private var rebuildMode: Mode? = null
+    private var rebuildCalibrated = false
+    private var rebuildW = 0
+    private var rebuildH = 0
+    private var rebuildLoc = IntArray(2)
+    private var rebuildMic: MicState? = null
+    private var rebuildShaped = false
+    private var rebuildKeysHidden = false
+    private var rebuildBaseplate = false
+    private var rebuildTileKeys = false
+    private var rebuildTrapezoid = false
+    private var rebuildBackdrop: String? = null
+    private var rebuildNavInset = 0
     private val keysBySlot = HashMap<String, RKey>()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -408,10 +434,50 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun rebuild() {
-        keys.clear()
         val d = display ?: return
         if (height == 0) return
         getLocationOnScreen(loc)
+        // Build 17: the open path rebuilds 2–3 times (setLayout, onLayout,
+        // reportGeometry) with identical inputs. Skip the repeat work — the
+        // keys, geometry, tiles, bands, strip and shape are all pure
+        // functions of the inputs below, so an unchanged input set means an
+        // unchanged result. Any real change (a new layout array, a new caps
+        // map, a moved view, a different gap) fails the check and rebuilds.
+        // keys must be non-empty: the first build after a clear always runs.
+        if (keys.isNotEmpty() && placed === rebuildPlaced && caps === rebuildCaps &&
+            hitOffsets === rebuildHitOffsets && tilesMm === rebuildTiles &&
+            reachArcs === rebuildArcs && d === rebuildDisplay &&
+            theme == rebuildTheme && topEdgeMm == rebuildTopEdge &&
+            assumedGapMm == rebuildGap && mode == rebuildMode &&
+            calibrated == rebuildCalibrated && width == rebuildW && height == rebuildH &&
+            loc.contentEquals(rebuildLoc) && micState == rebuildMic &&
+            shaped == rebuildShaped && keysHidden == rebuildKeysHidden &&
+            baseplate == rebuildBaseplate && tileKeys == rebuildTileKeys &&
+            trapezoidShape == rebuildTrapezoid && backdrop == rebuildBackdrop &&
+            navInsetPx == rebuildNavInset) return
+        rebuildPlaced = placed
+        rebuildCaps = caps
+        rebuildHitOffsets = hitOffsets
+        rebuildTiles = tilesMm
+        rebuildArcs = reachArcs
+        rebuildDisplay = d
+        rebuildTheme = theme
+        rebuildTopEdge = topEdgeMm
+        rebuildGap = assumedGapMm
+        rebuildMode = mode
+        rebuildCalibrated = calibrated
+        rebuildW = width
+        rebuildH = height
+        rebuildLoc = loc.copyOf()
+        rebuildMic = micState
+        rebuildShaped = shaped
+        rebuildKeysHidden = keysHidden
+        rebuildBaseplate = baseplate
+        rebuildTileKeys = tileKeys
+        rebuildTrapezoid = trapezoidShape
+        rebuildBackdrop = backdrop
+        rebuildNavInset = navInsetPx
+        keys.clear()
         for (q in placed) {
             val cap = caps[q.slot] ?: continue
             val cx = (q.x * d.pxPerMmX - loc[0]).toFloat()
@@ -827,6 +893,64 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
+     * Build 17: the tangent-arc wedge for one split half (view px, y-down), or
+     * null when there is nothing to wedge (no band, no inner keys). The anchors
+     * are the touch point (where the keyboard's top edge meets the screen edge),
+     * the corner button's valley-side top corner (clipboard left, mic right),
+     * one valley-side top corner per row from the inner keys, and a bottom point
+     * below the space key at the view's bottom edge. PadArc splines through
+     * them, offset outward by 2.5dp — Garrett's "five to nine pixels" midpoint
+     * on the Fold 8. The wedge follows the layout: any layout change moves the
+     * anchors, so the arc moves with it. Skipped while dictating if the corner
+     * button is hidden; the spline works without the button anchor.
+     */
+    private fun buildPadArcWedge(g: Int): FloatArray? {
+        val band = bands[g] ?: return null
+        val right = g == 1
+        val outerX = if (right) width.toFloat() else 0f
+        val ax = ArrayList<Double>()
+        val ay = ArrayList<Double>()
+        ax.add(outerX.toDouble()); ay.add(band.edgeY(outerX).toDouble())
+        val button = if (right) {
+            stripRects[StripAction.MIC] ?: stripRects[StripAction.DICT_CANCEL] ?: stripRects[StripAction.SETTINGS]
+        } else {
+            stripRects[StripAction.CLIPBOARD] ?: stripRects[StripAction.MODE]
+        }
+        button?.let { r ->
+            ax.add(if (right) r.left.toDouble() else r.right.toDouble())
+            ay.add(r.top.toDouble())
+        }
+        // One inner-key valley-side top corner per row, top row first.
+        val inner = keys.filter { it.group == g }.groupBy { it.row }.values.mapNotNull { row ->
+            if (right) row.minByOrNull { it.cx } else row.maxByOrNull { it.cx }
+        }.sortedBy { it.row }
+        if (inner.isEmpty()) return null
+        for (k in inner) {
+            val geoEntry = k.geo
+            if (geoEntry != null && geoEntry.capCornersPx.size >= 4) {
+                // capCornersPx is BL / BR / TR / TL in display px: index 2 is the
+                // top-right corner, index 3 the top-left; x needs the loc shift.
+                val p = geoEntry.capCornersPx[if (right) 3 else 2]
+                ax.add((p.x - loc[0]).toDouble()); ay.add(p.y.toDouble())
+            } else {
+                val c = k.corners ?: continue
+                // k.corners is TL / TR / BR / BL: top-right is indices 2,3,
+                // top-left is indices 0,1.
+                if (right) { ax.add(c[0].toDouble()); ay.add(c[1].toDouble()) }
+                else { ax.add(c[2].toDouble()); ay.add(c[3].toDouble()) }
+            }
+        }
+        if (ax.size < 2) return null
+        // Bottom point: below the space key's valley-side edge, at the bottom edge.
+        ax.add(ax.last()); ay.add(height.toDouble())
+        val wedge = PadArc.wedge(
+            right, width.toDouble(), height.toDouble(), outlinePad.toDouble(),
+            ax.toDoubleArray(), ay.toDoubleArray(), dp(2.5f).toDouble(),
+        ) ?: return null
+        return FloatArray(wedge.size) { wedge[it].toFloat() }
+    }
+
+    /**
      * Background. Split: a pad per half hugging its keys (item 2), topped by that half's toolbar
      * band, with the valley between left open. Folded / full width: everything below the band,
      * whose top follows the top row. Flat: a plain rounded sheet, or with the baseplate on, one
@@ -878,6 +1002,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     pad.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
                     acc.op(pad, Path.Op.UNION)
                     acc.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
+                    // Build 17: the tangent arc into the corners. The wedge is clipped
+                    // to below the band like the pad, so the shoulder's top strip
+                    // stays transparent and only the corners gain background.
+                    buildPadArcWedge(g)?.let { wedge ->
+                        val wp = Path(polyPath(wedge))
+                        wp.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
+                        acc.op(wp, Path.Op.UNION)
+                    }
                 } else {
                     acc.op(pad, Path.Op.UNION)
                 }

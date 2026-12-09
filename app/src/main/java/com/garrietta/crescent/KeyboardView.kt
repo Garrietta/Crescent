@@ -1773,7 +1773,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             else -> centerPill.top - dp(3f)
         }
         val secs = now / 1000f
-        val wavelength = dp(38f)
+        val wavelength = dp(64f)
         val k = (2 * Math.PI / wavelength).toFloat()
         val n = waveLevels.size
         val step = dp(3f)
@@ -1795,7 +1795,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val amp = (dp(1.3f) + lvl * dp(7.5f)) * taper * (if (working) 0.8f else 1f)
             val speed = if (working) 1.2f else 3.2f + lvl * 4f
             val phase = k * x - secs * speed
-            val y = baseY(x) - amp * (0.65f * kotlin.math.sin(phase) + 0.35f * kotlin.math.sin(2.3f * phase + 1.1f + secs * 1.7f))
+            val y = baseY(x) - amp * (0.75f * kotlin.math.sin(phase) + 0.25f * kotlin.math.sin(1.9f * phase + 1.1f + secs * 1.3f))
             if (first) {
                 wavePath.moveTo(x, y)
                 first = false

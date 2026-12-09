@@ -39,6 +39,7 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.core.SwipeDecoder
 import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.dictation.Dictation
@@ -73,8 +74,14 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     @Volatile private var swipeDecoder: SwipeDecoder? = null
 
     private var page = Page.LETTERS
-    private var shift = KeyboardView.ShiftState.OFF
-    private var lastShiftTap = 0L
+    /** Shift / caps lock (see core.ShiftKey: double tap locks, auto-cap never undoes a tap). */
+    private val shiftKey = ShiftKey()
+    private val shift: KeyboardView.ShiftState
+        get() = when (shiftKey.state()) {
+            ShiftKey.State.LOCK -> KeyboardView.ShiftState.LOCK
+            ShiftKey.State.ON -> KeyboardView.ShiftState.ON
+            else -> KeyboardView.ShiftState.OFF
+        }
     private var reserveMm = 2.0
     private var bottomGapMm = 0f
     private var micStartedByPress = false
@@ -255,7 +262,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.SYMBOLS
             else -> Page.LETTERS
         }
-        shift = KeyboardView.ShiftState.OFF
+        shiftKey.reset()
         rejected.clear()
         autoSpace = false
         revert = null
@@ -480,14 +487,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 pressEnter()
             }
             KeyKind.SHIFT -> {
-                val now = SystemClock.uptimeMillis()
-                shift = when {
-                    shift == KeyboardView.ShiftState.LOCK -> KeyboardView.ShiftState.OFF
-                    shift == KeyboardView.ShiftState.ON && now - lastShiftTap < 350 -> KeyboardView.ShiftState.LOCK
-                    shift == KeyboardView.ShiftState.ON -> KeyboardView.ShiftState.OFF
-                    else -> KeyboardView.ShiftState.ON
-                }
-                lastShiftTap = now
+                // measured finger-down to finger-down, so how long each press is held doesn't matter
+                shiftKey.tap(touch.eventTime)
                 kv?.shift = shift
             }
             KeyKind.SYMBOLS -> {
@@ -596,10 +597,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         autoSpace = false
         revert = null
         swiped = Swiped(word, options)
-        if (shift == KeyboardView.ShiftState.ON) {
-            shift = KeyboardView.ShiftState.OFF
-            kv?.shift = shift
-        }
+        shiftKey.typed()
+        kv?.shift = shift
         feedback(KeyKind.CHAR)
         afterEdit()
     }
@@ -644,10 +643,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             revert = null
         }
         ic.endBatchEdit()
-        if (shift == KeyboardView.ShiftState.ON) {
-            shift = KeyboardView.ShiftState.OFF
-            kv?.shift = shift
-        }
+        shiftKey.typed()
+        kv?.shift = shift
         afterEdit()
     }
 
@@ -698,22 +695,28 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     }
 
     private fun afterEdit() {
+        // our own edit: a tap on shift has done its job, auto-capitalisation decides again
+        shiftKey.edited()
         updateShiftAuto()
         main.removeCallbacks(suggestRunnable)
         main.postDelayed(suggestRunnable, 30)
     }
 
+    /**
+     * Auto-capitalisation. Also runs from onUpdateSelection, which the app can send at any time —
+     * including between the two taps of a double tap — so it never overrides a tap on shift
+     * (ShiftKey ignores it until something is typed); before Build 16 it did, and caps lock
+     * could not be reached.
+     */
     private fun updateShiftAuto() {
-        if (shift == KeyboardView.ShiftState.LOCK) return
+        if (shiftKey.state() == ShiftKey.State.LOCK) return
         val ic = currentInputConnection
         val info = currentInputEditorInfo
         val want = prefs.autoCap && allowAutoCap && page == Page.LETTERS && ic != null && info != null &&
             ic.getCursorCapsMode(info.inputType) != 0
-        val s = if (want) KeyboardView.ShiftState.ON else KeyboardView.ShiftState.OFF
-        if (s != shift) {
-            shift = s
-            kv?.shift = s
-        }
+        val before = shift
+        shiftKey.auto(want)
+        if (shift != before) kv?.shift = shift
     }
 
     private fun currentWord(ic: InputConnection): String {

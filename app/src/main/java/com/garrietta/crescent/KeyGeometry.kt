@@ -54,10 +54,6 @@ class KeyGeometry private constructor(
     val leftPadPathPx: Path,
     val rightPadPathPx: Path,
     val baseplatePathPx: Path,
-    val toolbarBottomPathPx: Path,
-    /** Wave canopy (C1): upper edge is the wave, lower edge is the toolbar
-     *  curve extended below it so it overlaps the pads. */
-    val canopyPathPx: Path,
     val toolbarHeightPx: Float,
 ) {
     data class KeyEntry(
@@ -93,10 +89,6 @@ class KeyGeometry private constructor(
     fun pxToMmY(yPx: Float): Double = yOffsetMm + (viewHeightPx - yPx).toDouble() / pxPerMmY
 
     fun entryForSlot(slot: String): KeyEntry? = keyEntries.firstOrNull { it.slot == slot }
-
-    /** Toolbar curve in view px, for drawing the toolbar bottom line. */
-    fun toolbarCurvePx(): List<PointF> =
-        reachArcs.toolbarCurveMm.map { PointF(mmToPxX(it[0]), mmToPxY(it[1])) }
 
     /**
      * Authoritative hit test, in display-frame mm.
@@ -150,7 +142,7 @@ class KeyGeometry private constructor(
          * @param layout placed keys (ErgoEngine.layout).
          * @param tiles KeyCells result for [layout] (ErgoEngine.tiles); may be null,
          *   in which case tile polygons fall back to the cap quads.
-         * @param reachArcs reach pads + toolbar curve (ErgoEngine.reachArcs()).
+         * @param reachArcs reach pads (ErgoEngine.reachArcs()).
          * @param pxPerMmX pxPerMmY display scale (DisplayMm).
          * @param viewWidthPx viewHeightPx view size in px.
          * @param toolbarHeightMm toolbar (strip) height in mm, supplied by the
@@ -241,50 +233,6 @@ class KeyGeometry private constructor(
                 addRect(0f, 0f, viewWidthPx, viewHeightPx, Path.Direction.CW)
             }
 
-            val toolbarCurvePx = reachArcs.toolbarCurveMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
-            val toolbarLinePath = Path().apply {
-                if (toolbarCurvePx.isNotEmpty()) {
-                    moveTo(0f, toolbarCurvePx.first().y)
-                    for (pt in toolbarCurvePx) lineTo(pt.x, pt.y)
-                    lineTo(viewWidthPx, toolbarCurvePx.last().y)
-                }
-            }
-
-            // Canopy (C1 wave): upper edge is the wave, lower edge is the
-            // toolbar curve extended CANOPY_OVERLAP_MM below it so the canopy
-            // overlaps the pads and no slit of app shows at the junction.
-            // Above the wave stays transparent — the app shows through where
-            // the wave dips. Falls back to the old toolbar area (flush to the
-            // view top) only when the wave samples are missing.
-            val canopyWavePx = reachArcs.canopyWaveMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
-            val canopyPath = Path().apply {
-                if (canopyWavePx.isNotEmpty() && toolbarCurvePx.isNotEmpty()) {
-                    moveTo(canopyWavePx.first().x, canopyWavePx.first().y)
-                    for (pt in canopyWavePx) lineTo(pt.x, pt.y)
-                    lineTo(viewWidthPx, toolbarCurvePx.last().y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
-                    for (i in toolbarCurvePx.indices.reversed()) {
-                        lineTo(toolbarCurvePx[i].x, toolbarCurvePx[i].y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
-                    }
-                    lineTo(0f, toolbarCurvePx.first().y + (CANOPY_OVERLAP_MM * pxPerMmY).toFloat())
-                    close()
-                } else {
-                    moveTo(0f, 0f)
-                    lineTo(viewWidthPx, 0f)
-                    if (toolbarCurvePx.isNotEmpty()) {
-                        lineTo(viewWidthPx, toolbarCurvePx.last().y)
-                        for (i in toolbarCurvePx.indices.reversed()) {
-                            lineTo(toolbarCurvePx[i].x, toolbarCurvePx[i].y)
-                        }
-                        lineTo(0f, toolbarCurvePx.first().y)
-                    } else {
-                        val hPx = (toolbarHeightMm * pxPerMmY).toFloat()
-                        lineTo(viewWidthPx, hPx)
-                        lineTo(0f, hPx)
-                    }
-                    close()
-                }
-            }
-
             return KeyGeometry(
                 layout = layout,
                 tiles = tiles,
@@ -298,8 +246,6 @@ class KeyGeometry private constructor(
                 leftPadPathPx = leftPadPath,
                 rightPadPathPx = rightPadPath,
                 baseplatePathPx = baseplatePath,
-                toolbarBottomPathPx = toolbarLinePath,
-                canopyPathPx = canopyPath,
                 toolbarHeightPx = (toolbarHeightMm * pxPerMmY).toFloat(),
             )
         }

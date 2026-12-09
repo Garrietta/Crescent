@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.TopBand
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -36,14 +37,21 @@ import kotlin.math.sqrt
  * - Each key is bent along its row's curve (an annular sector), not just rotated.
  * - The background hugs the keys; everything else is transparent and lets
  *   touches through (see [touchRegion]).
+ * - Build 16: the top of the keyboard is a toolbar band riding on the top row
+ *   of keys ([TopBand]): on the split keyboard each pad's top follows its own
+ *   top row and curves down into the pad's inner edge (the valley stays open);
+ *   folded, the top follows the curve of the row. The toolbar buttons sit in
+ *   the band, so everything tappable is on the keyboard and inside the
+ *   touchable region. Dictation shows as a bar across the top only while it
+ *   runs (bridging the valley on the split keyboard).
  * - Taps that land between letters are settled with a letter model of English.
  *
  * Build 15: when the IME supplies reach arcs ([setLayout]'s [reachArcs]), one
  * shared [KeyGeometry] snapshot is built per layout (item 6) and is the single
  * source for drawing the keycaps/tiles, hit-testing, label anchors, the
- * reach-shaped pads (item 2) and the curved toolbar. The key SHAPE rotates;
- * the glyph on it stays upright (item 7). Without reach arcs the view behaves
- * exactly as Build 13 (legacy pads, contour toolbar, tile hit-testing).
+ * reach-shaped pads (item 2). The key SHAPE rotates; the glyph on it stays
+ * upright (item 7). Without reach arcs the view falls back to the Build 13
+ * pads and tile hit-testing (the toolbar band is the same either way).
  */
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
@@ -174,16 +182,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var showPopup = true
     var showHints = true
     var shaped = true
-        set(v) { field = v; rebuildShape(); invalidate() }
+        set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
     /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
     var tileKeys = true
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
     /** "pads": a rounded pad per half like a split desk keyboard; "flow": runs down to the navigation bar. */
     var backdrop = "pads"
-        set(v) { if (field != v) { field = v; shapeSig = 0; rebuildShape(); invalidate() } }
+        set(v) { if (field != v) { field = v; shapeSig = 0; rebuild(); invalidate() } }
     /** When a panel (emoji, clipboard) covers the keys. */
     var keysHidden = false
-        set(v) { field = v; cancelAllPointers(); layoutSideButtons(); layoutStrip(); rebuildShape(); invalidate() }
+        set(v) { field = v; cancelAllPointers(); buildBands(); layoutSideButtons(); layoutStrip(); rebuildShape(); invalidate() }
     var letterModel: LetterModel? = null
     /** Swipe across the letters to type a word. */
     var swipeTyping = true
@@ -192,7 +200,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Baseplate toggle (Prefs.baseplate, Build 15): when on, one solid plate
      *  flush to every edge; when off, the app shows between the pads. */
     var baseplate = Prefs(context).baseplate
-        set(v) { if (field != v) { field = v; rebuildShape(); invalidate() } }
+        set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
     /** Trapezoid-shape toggle (Prefs.trapezoidShape, Build 15): tile polygons
      *  when on, separate rounded keycaps when off. */
     var trapezoidShape = Prefs(context).trapezoidShape
@@ -231,19 +239,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val stripRects = HashMap<StripAction, RectF>()
     private val leftPill = RectF()
     private val rightPill = RectF()
-    /** Top edge of the keys at each x (every [contourStep] px); Float.NaN where there are no keys. */
-    private var contour = FloatArray(0)
-    private val contourStep get() = dp(4f)
-    private var leftBandPoly = FloatArray(0)
-    private var rightBandPoly = FloatArray(0)
+    /** The toolbar band of each group (0 = left half or the whole keyboard, 1 = right half). */
+    private val bands = HashMap<Int, TopBand>()
     private var shapeSig = 0
     /** How far background shapes run past the screen edges before the outline is smoothed. */
     private val outlinePad get() = dp(11f) * 3 + dp(6f)
     /**
-     * A plain keyboard: flat top edge across the screen and the toolbar as one straight row.
-     * Only the unfolded split keyboard gets a shaped background and a toolbar riding on the keys.
+     * A plain keyboard: flat top edge across the screen and the toolbar as one straight row —
+     * with the baseplate on, a shaped background off, a panel open, or a one-thumb layout.
+     * Otherwise (split and full-width) the top is the toolbar band riding on the keys.
      */
-    private val flat: Boolean get() = !shaped || keysHidden || mode != Mode.SPLIT
+    private val flat: Boolean
+        get() = !shaped || keysHidden || baseplate || (mode != Mode.SPLIT && mode != Mode.FULL)
     /** Bottom of the toolbar row on a flat keyboard: icons centred in the space above the keys. */
     private val flatStripBottom: Float get() = (stripH + padTop - dp(4f) + (stripH - dp(6f))) / 2
     private val outlineParams by lazy {
@@ -252,18 +259,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var leftGroupRight = 0f
     private var rightGroupLeft = 0f
     private val centerPill = RectF()
-    /** C1 dictation bar: the pill across the canopy (mic + waveform +
-     *  live transcript, or "Tap to dictate" when idle). Empty when
-     *  dictation is unavailable (password fields). */
-    private val dictBarRect = RectF()
     private val suggestionRects = ArrayList<RectF>()
     private val sideButtons = HashMap<StripAction, RectF>()
     private val shapePath = Path()
     private val pt = FloatArray(2)
 
     /** Reach arcs for this layout, supplied by the IME (ErgoEngine.reachArcs);
-     *  null when the caller did not pass them — the view then behaves exactly
-     *  as Build 13 (legacy pads, contour toolbar, tile hit-testing). */
+     *  null when the caller did not pass them — the view then falls back to
+     *  the Build 13 pads and tile hit-testing. */
     private var reachArcs: ReachArcs? = null
     /** Shared geometry snapshot (Build 15, item 6), built once per layout. */
     private var geometry: KeyGeometry? = null
@@ -373,17 +376,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val d = display
         val keysH = if (d != null) ((topEdgeMm - assumedGapMm) * d.pxPerMmY).toFloat() else dp(220f)
-        // C1 wave canopy: the view grows at the top so the wave crest
-        // (CANOPY_PEAK_MM above the top keys) fits. The keys do not move
-        // on screen — the view grows upward from its bottom-anchored
-        // position. Only when reach arcs are supplied (the canopy geometry
-        // exists); the legacy fallback keeps the old height.
-        val canopyExtraPx = if (d != null && reachArcs != null)
-            max(0f, (CANOPY_PEAK_MM * d.pxPerMmY).toFloat() - (stripH + padTop)) else 0f
         // Split edge-to-edge: run to the screen bottom so the pads draw
         // under the nav bar. Keys do not move: the measured height grows by
         // the inset while the bottom gap (assumedGapMm) shrinks by the same.
-        val h = (stripH + padTop + max(dp(120f), keysH) + canopyExtraPx +
+        val h = (stripH + padTop + max(dp(120f), keysH) +
             if (edgeToEdgeNav) navInsetPx.toFloat() else 0f).toInt()
         setMeasuredDimension(w, h)
     }
@@ -431,6 +427,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for (k in keys) keysBySlot[k.slot] = k
         refreshGeometry()
         buildTiles(d)
+        buildBands()
         layoutStrip()
         layoutSideButtons()
         rebuildShape()
@@ -542,7 +539,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 p.transform(m)
             }
         }
-        buildContour()
     }
 
     /** A separate keycap: a rounded rectangle at the key's own angle, a small gap all round. */
@@ -624,55 +620,74 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return roundedPolyPath(quad, radiusPx)
     }
 
-    /** Highest key edge at every x across the view: the line the toolbar rides on. */
-    private fun buildContour() {
-        val step = contourStep
-        val n = (width / step).toInt() + 2
-        val c = FloatArray(n) { Float.NaN }
-        for (k in keys) {
-            val t = k.shape ?: continue
-            val m = t.size / 2
-            for (i in 0 until m) {
-                val x0 = t[2 * i]
-                val y0 = t[2 * i + 1]
-                val x1 = t[2 * ((i + 1) % m)]
-                val y1 = t[2 * ((i + 1) % m) + 1]
-                val lo = min(x0, x1)
-                val hi = max(x0, x1)
-                // the ends themselves, then every sample that lies on the edge (never past its ends)
-                for ((ex, ey) in arrayOf(Pair(x0, y0), Pair(x1, y1))) {
-                    val j = (ex / step).roundToInt()
-                    if (j in 0 until n && (c[j].isNaN() || ey < c[j])) c[j] = ey
-                }
-                var j = max(0, ceil(lo / step).toInt())
-                while (j < n && j * step <= hi) {
-                    val x = j * step
-                    val y = if (hi - lo < 0.5f) min(y0, y1) else y0 + (y1 - y0) * ((x - x0) / (x1 - x0)).coerceIn(0f, 1f)
-                    if (c[j].isNaN() || y < c[j]) c[j] = y
-                    j++
-                }
-            }
-        }
-        contour = c
-    }
-
-    /** Highest key edge between x0 and x1, or NaN if there are no keys there. */
-    private fun topBetween(x0: Float, x1: Float): Float {
-        if (contour.isEmpty()) return Float.NaN
-        val step = contourStep
-        var best = Float.NaN
-        var j = max(0, (x0 / step).toInt())
-        val end = min(contour.size - 1, (x1 / step).toInt() + 1)
-        while (j <= end) {
-            val v = contour[j]
-            if (!v.isNaN() && (best.isNaN() || v < best)) best = v
-            j++
-        }
-        return best
-    }
-
     private fun rowsOf(): Map<Pair<Int, Int>, List<RKey>> =
         keys.groupBy { Pair(it.group, it.row) }.mapValues { e -> e.value.sortedBy { it.gx } }
+
+    /**
+     * The toolbar band over each group's top row of keys (see [TopBand]). On the split keyboard
+     * each half gets its own band, whose inner end curves down onto that half's pad edge; the
+     * full-width (folded) keyboard gets one band right across. None on a flat keyboard.
+     */
+    private fun buildBands() {
+        bands.clear()
+        if (flat || keys.isEmpty() || width == 0) return
+        val d = display ?: return
+        val split = mode == Mode.SPLIT
+        val bandH = stripH - dp(6f)
+        val pad = outlinePad
+        for (g in if (split) listOf(0, 1) else listOf(0)) {
+            val mine = keys.filter { !split || it.group == g }
+            if (mine.isEmpty()) continue
+            val topRow = mine.minOf { it.row }
+            val row = mine.filter { it.row == topRow }
+            val polys = row.mapNotNull { it.shape ?: it.corners }
+            if (polys.isEmpty()) continue
+            var lo = Float.MAX_VALUE
+            var hi = -Float.MAX_VALUE
+            for (p in polys) {
+                var i = 0
+                while (i + 1 < p.size) {
+                    lo = min(lo, p[i])
+                    hi = max(hi, p[i])
+                    i += 2
+                }
+            }
+            val kw = row.map { it.w }.sorted()[row.size / 2]
+            val kh = row.map { it.h }.sorted()[row.size / 2]
+            // the inner end lines up with the pad edge, which keeps this much room around the keys
+            val inner = (REACH_PAD_MARGIN_MM * d.pxPerMmX).toFloat()
+            val leftHalf = split && g == 0
+            val rightHalf = split && g == 1
+            var band = TopBand.of(polys, if (rightHalf) lo - inner else -pad, if (leftHalf) hi + inner else width + pad,
+                dp(3f), 0.35f * kw, 0.6f * kw, dp(3f), bandH, dp(2f), bandH * 0.75f, rightHalf, leftHalf)
+            val padPoly = if (split && backdrop == "pads") padPolygon(g) else null
+            if (padPoly != null) {
+                // one curve from the top edge down into the pad's inner edge, beside the inner key
+                val innerX = if (leftHalf) hi else lo
+                val y = band.keyTopAt(innerX) + 0.35f * kh
+                band = band.landOn(padPoly, y, 0.55f * (y - band.edgeY(innerX)))
+            }
+            bands[g] = band
+        }
+    }
+
+    /** A split half's pad outline in view px, as it is drawn (same points and smoothing as KeyGeometry). */
+    private fun padPolygon(g: Int): FloatArray? {
+        val arcs = reachArcs ?: return null
+        val d = display ?: return null
+        val pts = (if (g == 0) arcs.leftPad else arcs.rightPad).outlineMm
+        if (pts.size < 3) return null
+        val f = FloatArray(pts.size * 2)
+        for ((i, p) in pts.withIndex()) {
+            f[2 * i] = (p[0] * d.pxPerMmX - loc[0]).toFloat()
+            f[2 * i + 1] = (height - (p[1] - assumedGapMm) * d.pxPerMmY).toFloat()
+        }
+        return TopBand.smoothClosed(f, 8)
+    }
+
+    /** The band under x (the half it is on, on the split keyboard). */
+    private fun bandAt(x: Float): TopBand? =
+        if (bands.size <= 1) bands[0] ?: bands[1] else if (x < width / 2f) bands[0] else bands[1]
 
     private fun layoutStrip() {
         stripRects.clear()
@@ -682,130 +697,49 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val bw = bandH * 1.05f
         val isFlat = flat
         fun place(action: StripAction, x0: Float) {
-            // C1 split: the top space grew for the wave canopy, and the
-            // corner buttons stay at the top of it (clear of the canopy),
-            // as in the C1 mockups — same corners, same x; only their y
-            // follows the view top instead of riding the key contour.
-            // They do not move to a new home. Flat keeps its own anchor.
-            val bottom = if (isFlat) flatStripBottom else bandH + dp(3f)
-            stripRects[action] = RectF(x0, bottom - bandH, x0 + bw, bottom)
+            // flat: one straight row; otherwise each button sits in the band, at the height of the keys under it
+            val cx = x0 + bw / 2
+            val cy = if (isFlat) flatStripBottom - bandH / 2 else bandAt(cx)?.centerY(cx) ?: (bandH / 2 + dp(3f))
+            stripRects[action] = RectF(x0, cy - bandH / 2, x0 + bw, cy + bandH / 2)
         }
         val left = dp(2f)
-        place(StripAction.MODE, left)
-        place(StripAction.CLIPBOARD, left + bw)
-        leftGroupRight = left + 2 * bw
-        val right = w - dp(2f)
-        if (micState == MicState.LISTENING || micState == MicState.WORKING) {
-            place(StripAction.DICT_DONE, right - bw)
-            place(StripAction.DICT_CANCEL, right - 2 * bw)
-            rightGroupLeft = right - 2 * bw
+        val dictating = micState == MicState.LISTENING || micState == MicState.WORKING
+        if (dictating) {
+            // while dictating the bar takes the whole top up to ✕ / ✓ (the layout and clipboard
+            // buttons aren't needed meanwhile), so there is room for the words
+            leftGroupRight = left
         } else {
-            place(StripAction.HIDE, right - bw)
+            place(StripAction.MODE, left)
+            place(StripAction.CLIPBOARD, left + bw)
+            leftGroupRight = left + 2 * bw
+        }
+        val right = w - dp(2f)
+        place(StripAction.HIDE, right - bw)
+        if (dictating) {
+            // the same places as the mic and settings, so nothing moves when dictation starts
+            place(StripAction.DICT_DONE, right - 2 * bw)
+            place(StripAction.DICT_CANCEL, right - 3 * bw)
+        } else {
             place(StripAction.SETTINGS, right - 2 * bw)
             place(StripAction.MIC, right - 3 * bw)
-            rightGroupLeft = right - 3 * bw
         }
-        if (isFlat) {
-            leftBandPoly = FloatArray(0)
-            rightBandPoly = FloatArray(0)
-        } else {
-            val ramp = max(1f, min(bw * 1.6f, max(0f, rightGroupLeft - leftGroupRight) * 0.3f))
-            leftBandPoly = bandPoly(left, leftGroupRight + dp(4f), true, ramp)
-            rightBandPoly = bandPoly(rightGroupLeft - dp(4f), right, false, ramp)
-        }
+        rightGroupLeft = right - 3 * bw
         leftPill.set(0f, 0f, leftGroupRight, stripH)
         rightPill.set(rightGroupLeft, 0f, w, stripH)
-        // The dictation bar lays out before the centre pill: the pill's
-        // content skips dictation while the bar shows it.
-        layoutDictBar()
         layoutCenterPill()
     }
 
-    /**
-     * C1 dictation bar: a pill across the canopy, centred, its top 8mm
-     * below the view top (inside the wave where the canopy is tall, as in
-     * the C1 mockups). Up to 76mm wide, never more than 85% of the view.
-     * Taller while dictating (room for the waveform + two transcript
-     * lines) than idle ("Tap to dictate"). Empty when dictation is
-     * unavailable (password fields) — the canopy stays, the bar hides.
-     */
-    private fun layoutDictBar() {
-        dictBarRect.setEmpty()
-        val d = display ?: return
-        if (width <= 0 || micState == MicState.DISABLED) return
-        val dictating = micState == MicState.LISTENING || micState == MicState.WORKING
-        val barH = (if (dictating) 9.2f else 6.8f) * d.pxPerMmY
-        val barW = min(76f * d.pxPerMmX, width * 0.85f)
-        val top = 8f * d.pxPerMmY
-        dictBarRect.set((width - barW) / 2, top, (width + barW) / 2, top + barH)
-    }
-
-    /** True when the dictation bar is showing the live transcript, so the
-     *  centre pill must not duplicate it. */
-    private val dictBarVisible get() = micState != MicState.DISABLED && !dictBarRect.isEmpty
-
-    /**
-     * Background strip under a group of toolbar buttons spanning [b0, b1]. It follows the top
-     * of the keys, runs off the screen on the outer side, and eases down onto the keys over
-     * [ramp] on the inner side so the toolbar flows into the keyboard instead of stepping.
-     */
-    private fun bandPoly(b0: Float, b1: Float, rampRight: Boolean, ramp: Float): FloatArray {
-        val w = width.toFloat()
-        val pad = outlinePad
-        val step = contourStep / 2
-        val bandH = stripH - dp(6f)
-        val bw = bandH * 1.05f
-        val lift = dp(4f)
-        val fallbackTop = stripH + padTop
-        val a = if (rampRight) -pad else b0 - ramp
-        val e = if (rampRight) b1 + ramp else w + pad
-        val xs = ArrayList<Float>()
-        var x = a
-        while (x < e) { xs.add(x); x += step }
-        xs.add(e)
-        val m = xs.size
-        val out = FloatArray(m * 4)
-        val lo0 = max(b0, 0f)
-        val hi0 = max(lo0, min(b1, w))
-        for ((i, xi) in xs.withIndex()) {
-            val xq = xi.coerceIn(0f, w)
-            val cx = xi.coerceIn(lo0, hi0)
-            val near = topBetween(cx - bw * 1.3f, cx + bw * 1.3f).let { if (it.isNaN()) fallbackTop else it }
-            val here = topBetween(xq - contourStep, xq + contourStep).let { if (it.isNaN()) near else it }
-            val top = max(near - lift - bandH - dp(3f), dp(8f))
-            var t = when {
-                rampRight && xi > b1 -> (xi - b1) / ramp
-                !rampRight && xi < b0 -> (b0 - xi) / ramp
-                else -> 0f
-            }.coerceIn(0f, 1f)
-            t = t * t * (3 - 2 * t)
-            out[2 * i] = xi
-            out[2 * i + 1] = min(top + (here - top) * t, here)
-            val lo = 2 * (2 * m - 1 - i)
-            out[lo] = xi
-            out[lo + 1] = here + dp(10f)
-        }
-        return out
-    }
-
-    /**
-     * What the centre pill shows. When the C1 dictation bar is visible it
-     * carries the live transcript, so the pill falls through to notice /
-     * suggestions instead of duplicating it.
-     */
+    /** What the middle of the toolbar shows: 1 dictation, 2 a notice, 3 suggestions, 4 the setup hint, 0 nothing. */
     private fun centerContent(): Int = when {
-        dictBarVisible -> when {
-            notice != null -> 2
-            suggestions.isNotEmpty() -> 3
-            !calibrated -> 4
-            else -> 0
-        }
         micState == MicState.LISTENING || micState == MicState.WORKING || dictText != null -> 1
         notice != null -> 2
         suggestions.isNotEmpty() -> 3
         !calibrated -> 4
         else -> 0
     }
+
+    /** The folded (full-width) keyboard's band, when the middle of the toolbar follows its curve. */
+    private fun curvedBand(): TopBand? = if (!flat && mode != Mode.SPLIT) bands[0] else null
 
     private fun layoutCenterPill() {
         suggestionRects.clear()
@@ -816,9 +750,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             return
         }
         val bandH = stripH - dp(6f)
-        val bottom = if (flat) flatStripBottom else {
-            val top = topBetween(l, r).let { if (it.isNaN()) stripH + padTop else it }
-            max(top - dp(4f), bandH + dp(3f))
+        val curved = curvedBand()
+        val cy = when {
+            flat || bands.isEmpty() -> flatStripBottom - bandH / 2
+            curved != null -> curved.centerY((l + r) / 2)
+            else -> highestRowCenter(l, r)
         }
         when (centerContent()) {
             0 -> centerPill.setEmpty()
@@ -828,14 +764,48 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val widths = suggestions.map { min(text.measureText(it) + 2 * padX, (r - l) / 3f) }
                 val total = widths.sum()
                 var x = max(l, (l + r) / 2 - min(total, r - l) / 2)
-                centerPill.set(x, bottom - bandH, min(r, x + total), bottom)
+                centerPill.set(x, cy - bandH / 2, min(r, x + total), cy + bandH / 2)
                 for (wd in widths) {
-                    suggestionRects.add(RectF(x, bottom - bandH, x + wd, bottom))
+                    // folded: each suggestion sits in the band where it is, following the curve
+                    val y = curved?.centerY(x + wd / 2) ?: cy
+                    val cell = RectF(x, y - bandH / 2, x + wd, y + bandH / 2)
+                    suggestionRects.add(cell)
+                    centerPill.union(cell)
                     x += wd
                 }
             }
-            else -> centerPill.set(l, bottom - bandH, r, bottom)
+            else -> {
+                if (curved == null) {
+                    centerPill.set(l, cy - bandH / 2, r, cy + bandH / 2)
+                } else {
+                    // the stretch of the band between the button groups
+                    var top = Float.MAX_VALUE
+                    var bottom = -Float.MAX_VALUE
+                    var x = l
+                    while (x <= r) {
+                        top = min(top, curved.rowTop(x))
+                        bottom = max(bottom, curved.rowTop(x) + bandH)
+                        x += dp(4f)
+                    }
+                    centerPill.set(l, top, r, bottom)
+                }
+            }
         }
+    }
+
+    /**
+     * Middle of the toolbar row for something bridging the valley of the split keyboard: the
+     * highest point of the bands between l and r, so it never dips onto the keys.
+     */
+    private fun highestRowCenter(l: Float, r: Float): Float {
+        var best = Float.MAX_VALUE
+        var x = l
+        while (x <= r) {
+            for (b in bands.values) if (x >= b.xa && x <= b.xb) best = min(best, b.centerY(x))
+            x += dp(4f)
+        }
+        if (best == Float.MAX_VALUE) best = bands.values.minOf { it.centerY((l + r) / 2) }
+        return best
     }
 
     private fun layoutSideButtons() {
@@ -857,10 +827,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * Background: one solid shape per thumb cluster. Its top follows the top row,
-     * its inner side follows the innermost keys, and it runs down to the bottom
-     * (the navigation bar) and out to the screen edge on the outer side. The
-     * toolbar pills join it. Everything else stays transparent.
+     * Background. Split: a pad per half hugging its keys (item 2), topped by that half's toolbar
+     * band, with the valley between left open. Folded / full width: everything below the band,
+     * whose top follows the top row. Flat: a plain rounded sheet, or with the baseplate on, one
+     * solid plate flush to every edge. Everything else stays transparent.
      */
     private fun rebuildShape() {
         if (width == 0 || height == 0) {
@@ -870,73 +840,55 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (flat || keys.isEmpty()) {
             shapePath.reset()
             shapeSig = 0
-            val geo = geometry
-            if (geo != null && !keysHidden && !baseplate) {
-                // Folded C1: wave canopy over the body. The canopy's lower
-                // edge is the toolbar curve; the body runs from the curve to
-                // the bottom. Above the wave stays transparent, and the
-                // folded wave keeps its asymmetry. The baseplate toggle and
-                // hidden keys keep the old full round rect.
-                val m = geoMatrix()
-                val acc = Path()
-                val cp = Path(geo.canopyPathPx)
-                cp.transform(m)
-                acc.op(cp, Path.Op.UNION)
-                val curve = geo.toolbarCurvePx()
-                if (curve.isNotEmpty()) {
-                    val body = Path()
-                    body.moveTo(curve.first().x, curve.first().y)
-                    for (pt in curve) body.lineTo(pt.x, pt.y)
-                    body.lineTo(curve.last().x, height.toFloat() + dp(12f))
-                    body.lineTo(curve.first().x, height.toFloat() + dp(12f))
-                    body.close()
-                    body.transform(m)
-                    acc.op(body, Path.Op.UNION)
-                }
-                shapePath.set(acc)
-                return
+            if (baseplate && !keysHidden) {
+                shapePath.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+            } else {
+                val r = dp(12f)
+                shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
             }
-            val r = dp(12f)
-            shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
+            return
+        }
+        // Coordinator fix (Build 16 port): Claude's new name collided with the
+        // pre-existing `far` (a y-coordinate) in the "flow" path below — same
+        // function scope, so kotlinc rejected both declarations. Renamed to
+        // `over`: this one is the horizontal/vertical overshoot for the band.
+        val over = outlinePad
+        if (mode != Mode.SPLIT) {
+            shapePath.reset()
+            shapeSig = 0
+            val b = bands[0]
+            if (b != null) {
+                shapePath.set(polyPath(b.below(-over, width + over, height + over)))
+            } else {
+                val r = dp(12f)
+                shapePath.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat() + r), r, r, Path.Direction.CW)
+            }
             return
         }
         val geo = geometry
-        if (geo != null && baseplate) {
-            // Baseplate ON: one solid plate, flush to every edge — nothing
-            // bleeds through between the pads.
-            shapePath.reset()
-            val p = Path(geo.baseplatePathPx)
-            p.transform(geoMatrix())
-            shapePath.set(p)
-            shapeSig = 0
-            return
-        }
         if (geo != null && backdrop == "pads") {
-            // Reach-shaped pads (item 2) + wave canopy (C1) over the top,
-            // all from the shared geometry. The canopy's lower edge is the
-            // toolbar curve, extended below it so it overlaps the pads and
-            // no slit of app shows at the junction (the old bridge rects
-            // are gone — the overlap does their job without filling the
-            // dips above the wave). Above the wave stays transparent.
-            // The strip buttons sit inside the canopy area, above the
-            // toolbar curve, so they need no separate background.
             val m = geoMatrix()
             val acc = Path()
-            val lp = Path(geo.leftPadPathPx)
-            lp.transform(m)
-            val rp = Path(geo.rightPadPathPx)
-            rp.transform(m)
-            val cp = Path(geo.canopyPathPx)
-            cp.transform(m)
-            acc.op(lp, Path.Op.UNION)
-            acc.op(rp, Path.Op.UNION)
-            acc.op(cp, Path.Op.UNION)
+            for ((g, src) in listOf(geo.leftPadPathPx, geo.rightPadPathPx).withIndex()) {
+                val pad = Path(src)
+                pad.transform(m)
+                val b = bands[g]
+                if (b != null) {
+                    // nothing of the pad shows above its band; the band's inner end runs into the pad's edge
+                    pad.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
+                    acc.op(pad, Path.Op.UNION)
+                    acc.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
+                } else {
+                    acc.op(pad, Path.Op.UNION)
+                }
+            }
             shapeSig = 0
             shapePath.set(acc)
             return
         }
         if (backdrop == "pads") {
             rebuildPads()
+            for (b in bands.values) shapePath.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
             return
         }
         val h = height.toFloat()
@@ -1026,9 +978,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 polys.add(f)
             }
         }
-        // the toolbar bands, riding on the keys and running off the screen edges
-        if (leftBandPoly.size >= 6) polys.add(leftBandPoly)
-        if (rightBandPoly.size >= 6) polys.add(rightBandPoly)
+        // the toolbar bands, riding on the top rows and running off the screen edges
+        val depth = keys.map { it.h }.sorted().let { if (it.isEmpty()) 0f else 0.9f * it[it.size / 2] }
+        for (b in bands.values) polys.add(b.outline(depth))
 
         var sig = 17 * 31 + width
         sig = sig * 31 + height
@@ -1180,16 +1132,39 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return out
     }
 
-    /** Where this view should receive touches (view coordinates). Elsewhere touches go to the app. */
+    /** A closed polygon (x, y pairs) as a path. */
+    private fun polyPath(p: FloatArray): Path {
+        val path = Path()
+        if (p.size < 6) return path
+        path.moveTo(p[0], p[1])
+        var i = 2
+        while (i + 1 < p.size) {
+            path.lineTo(p[i], p[i + 1])
+            i += 2
+        }
+        path.close()
+        return path
+    }
+
+    /**
+     * Where this view should receive touches (view coordinates). Elsewhere touches go to the app.
+     * Everything that can be tapped is included explicitly, whatever is drawn under it: Build 15's
+     * corner buttons and most of its dictation bar lay outside the drawn shape, so taps on them
+     * went straight through to the app.
+     */
     fun touchRegion(): Region {
         val clip = Region(0, 0, max(1, width), max(1, height))
         if (flat) return clip
         val r = Region()
         r.setPath(shapePath, clip)
-        val l = (leftGroupRight + dp(8f)).toInt()
-        val rr = (rightGroupLeft - dp(8f)).toInt()
-        val top = topBetween(l.toFloat(), rr.toFloat()).let { if (it.isNaN()) stripH + padTop else it }
-        if (rr > l) r.op(Rect(l, (top - stripH).toInt().coerceAtLeast(0), rr, top.toInt()), Region.Op.UNION)
+        fun add(rf: RectF) {
+            if (!rf.isEmpty) {
+                r.op(Rect(rf.left.toInt() - 1, rf.top.toInt() - 1, rf.right.toInt() + 1, rf.bottom.toInt() + 1), Region.Op.UNION)
+            }
+        }
+        for (rf in stripRects.values) add(rf)
+        for (rf in sideButtons.values) add(rf)
+        if (centerContent() != 0) add(centerPill)
         return r
     }
 
@@ -1200,7 +1175,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         shapePaint.color = t.panel
         canvas.drawPath(shapePath, shapePaint)
         drawStrip(canvas, t)
-        drawDictBar(canvas, t)
         if (keysHidden) return
         for (k in keys) drawKey(canvas, k, t)
         drawSideButtons(canvas, t)
@@ -1331,18 +1305,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         icon.color = t.text
         icon.strokeWidth = dp(1.8f)
         val iconS = stripH * 0.52f
-        if (!flat) {
-            // C1 split: the corner buttons float over the app above the
-            // canopy (no toolbar background behind them), so each gets a
-            // filled circle behind its icon, as in the C1 mockups. MIC and
-            // DICT_DONE already draw their own accent circles below.
-            paint.style = Paint.Style.FILL
-            paint.color = t.keyFn
-            for ((action, r) in stripRects) {
-                if (action == StripAction.MIC || action == StripAction.DICT_DONE) continue
-                c.drawCircle(r.centerX(), r.centerY(), stripH * 0.36f, paint)
-            }
-        }
         stripRects[StripAction.MODE]?.let { Icons.layout(c, it.centerX(), it.centerY() + dp(2f), iconS, icon, mode) }
         stripRects[StripAction.CLIPBOARD]?.let { Icons.clipboard(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
         stripRects[StripAction.SETTINGS]?.let { Icons.gear(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
@@ -1368,38 +1330,26 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         val content = centerContent()
         if (content == 0 || centerPill.isEmpty) return
-        if (!flat) {
+        val curved = curvedBand()
+        if (content == 1) {
+            drawDictation(c, t, curved)
+            return
+        }
+        if (!flat && curved == null) {
+            // split: the pill bridges the valley between the pads, only while it has something to say
             paint.style = Paint.Style.FILL
             paint.color = t.panel
             val pr = centerPill.height() / 2
             c.drawRoundRect(centerPill, pr, pr, paint)
         }
         text.typeface = Typeface.DEFAULT
-        val cy = centerPill.centerY()
+        val cx = centerPill.centerX()
+        val cy = curved?.centerY(cx) ?: centerPill.centerY()
         when (content) {
-            1 -> {
-                val left = centerPill.left + dp(14f)
-                paint.color = t.accent
-                val bw = dp(3f)
-                for (i in 0 until 6) {
-                    val v = levels[(levelHead - 1 - i + levels.size * 2) % levels.size]
-                    val h = if (micState == MicState.LISTENING) dp(4f) + v * centerPill.height() * 0.6f else dp(4f)
-                    val x = left + i * (bw + dp(3f))
-                    rect.set(x, cy - h / 2, x + bw, cy + h / 2)
-                    c.drawRoundRect(rect, bw / 2, bw / 2, paint)
-                }
-                text.color = t.text
-                text.textSize = dp(14.5f)
-                text.textAlign = Paint.Align.LEFT
-                val tx = left + 6 * (bw + dp(3f)) + dp(8f)
-                val avail = centerPill.right - tx - dp(12f)
-                c.drawText(ellipsizeStart(dictText ?: "", avail), tx, cy + centredBaseline(), text)
-                text.textAlign = Paint.Align.CENTER
-            }
             2 -> {
                 text.color = t.accent
                 text.textSize = dp(14f)
-                c.drawText(ellipsize(notice ?: "", centerPill.width() - dp(24f)), centerPill.centerX(), cy + centredBaseline(), text)
+                c.drawText(ellipsize(notice ?: "", centerPill.width() - dp(24f)), cx, cy + centredBaseline(), text)
             }
             3 -> {
                 text.textSize = dp(16f)
@@ -1408,10 +1358,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     val r = suggestionRects[i]
                     text.color = t.text
                     text.typeface = if (i == suggestionBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    c.drawText(ellipsize(suggestions[i], r.width() - dp(12f)), r.centerX(), cy + centredBaseline(), text)
+                    c.drawText(ellipsize(suggestions[i], r.width() - dp(12f)), r.centerX(), r.centerY() + centredBaseline(), text)
                     if (i > 0) {
+                        paint.style = Paint.Style.FILL
                         paint.color = t.divider
-                        c.drawRect(r.left - dp(0.5f), cy - dp(9f), r.left + dp(0.5f), cy + dp(9f), paint)
+                        c.drawRect(r.left - dp(0.5f), r.centerY() - dp(9f), r.left + dp(0.5f), r.centerY() + dp(9f), paint)
                     }
                 }
                 text.typeface = Typeface.DEFAULT
@@ -1419,98 +1370,90 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             4 -> {
                 text.color = t.textDim
                 text.textSize = dp(13.5f)
-                c.drawText(ellipsize("Tap to fit Crescent to your thumbs", centerPill.width() - dp(20f)),
-                    centerPill.centerX(), cy + centredBaseline(), text)
+                c.drawText(ellipsize("Tap to fit Crescent to your thumbs", centerPill.width() - dp(20f)), cx, cy + centredBaseline(), text)
             }
         }
     }
 
     /**
-     * C1 dictation bar: a pill across the canopy (mockup C1). Mic icon at
-     * the left; while dictating, waveform bars from the level history plus
-     * the live transcript on up to two lines (latest words kept); idle, a
-     * "Tap to dictate" prompt. Tapping the bar starts/stops dictation
-     * (see stripAt). Drawn after the strip so it sits on top of the canopy.
+     * The dictation bar, shown only while dictation runs: across the top between the button
+     * groups (on the split keyboard it bridges the valley; folded it is a stretch of the band and
+     * follows the curve of the keys). Mic, live waveform, and the words so far — the latest kept.
+     * Tapping it finishes, like the ✓ next to it.
      */
-    private fun drawDictBar(c: Canvas, t: KbTheme) {
-        if (dictBarRect.isEmpty) return
-        val r = dictBarRect
-        val dictating = micState == MicState.LISTENING || micState == MicState.WORKING
+    private fun drawDictation(c: Canvas, t: KbTheme, curved: TopBand?) {
+        val r = centerPill
+        val bandH = stripH - dp(6f)
+        val inset = dp(2f)
+        val rad = bandH / 2 - inset
+        val x0 = r.left + rad
+        val x1 = max(x0, r.right - rad)
+        fun midY(x: Float): Float = curved?.centerY(x) ?: r.centerY()
+        val bar = Path()
+        val step = dp(4f)
+        bar.moveTo(x0, midY(x0) - rad)
+        var x = x0
+        while (x < x1) {
+            x = min(x + step, x1)
+            bar.lineTo(x, midY(x) - rad)
+        }
+        rect.set(x1 - rad, midY(x1) - rad, x1 + rad, midY(x1) + rad)
+        bar.arcTo(rect, -90f, 180f)
+        x = x1
+        while (x > x0) {
+            x = max(x - step, x0)
+            bar.lineTo(x, midY(x) + rad)
+        }
+        rect.set(x0 - rad, midY(x0) - rad, x0 + rad, midY(x0) + rad)
+        bar.arcTo(rect, 90f, 180f)
+        bar.close()
         paint.style = Paint.Style.FILL
         paint.color = t.popup
-        val rad = r.height() / 2
-        c.drawRoundRect(r, rad, rad, paint)
+        c.drawPath(bar, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = dp(1.5f)
-        paint.color = t.accent
-        c.drawRoundRect(r, rad, rad, paint)
+        paint.color = if (micState == MicState.LISTENING) t.accent else t.divider
+        c.drawPath(bar, paint)
         paint.style = Paint.Style.FILL
+
         icon.color = t.accent
-        Icons.mic(c, r.left + dp(20f), r.centerY(), r.height() * 0.44f, icon, false)
+        Icons.mic(c, x0 + dp(4f), midY(x0 + dp(4f)), bandH * 0.44f, icon, false)
         icon.color = t.text
-        if (!dictating) {
-            text.color = t.textDim
-            text.textSize = dp(14f)
-            text.textAlign = Paint.Align.LEFT
-            text.typeface = Typeface.DEFAULT
-            c.drawText("Tap to dictate", r.left + dp(38f), r.centerY() + centredBaseline(), text)
-            text.textAlign = Paint.Align.CENTER
-            return
-        }
-        // Waveform bars from the level history (most recent first).
+        // waveform, most recent level nearest the words
         val bw = dp(3f)
         val gap = dp(3f)
-        var x = r.left + dp(38f)
+        var wx = x0 + dp(20f)
         paint.color = t.accent
-        for (i in 0 until 10) {
+        for (i in 6 downTo 0) {
             val v = levels[(levelHead - 1 - i + levels.size * 2) % levels.size]
-            val h = if (micState == MicState.LISTENING) dp(4f) + v * r.height() * 0.55f else dp(4f)
-            rect.set(x, r.centerY() - h / 2, x + bw, r.centerY() + h / 2)
+            val h = if (micState == MicState.LISTENING) dp(4f) + v * bandH * 0.55f else dp(4f)
+            val my = midY(wx + bw / 2)
+            rect.set(wx, my - h / 2, wx + bw, my + h / 2)
             c.drawRoundRect(rect, bw / 2, bw / 2, paint)
-            x += bw + gap
+            wx += bw + gap
         }
-        // Transcript, up to two lines, latest words kept.
-        val tx = x + dp(8f)
-        val avail = r.right - tx - dp(12f)
-        if (avail <= 0) return
-        val (line1, line2) = wrapTwoLines(dictText ?: "", avail)
+        val tx = wx + dp(8f)
+        val avail = x1 + rad - dp(14f) - tx
+        if (avail <= dp(12f)) return
         text.color = t.text
-        text.textSize = dp(14f)
-        text.textAlign = Paint.Align.LEFT
+        text.textSize = dp(14.5f)
         text.typeface = Typeface.DEFAULT
-        if (line2.isEmpty()) {
-            c.drawText(line1, tx, r.centerY() + centredBaseline(), text)
+        text.textAlign = Paint.Align.LEFT
+        val words = ellipsizeStart(dictText ?: "", avail)
+        if (curved != null) {
+            // the words follow the curve too
+            val line = Path()
+            line.moveTo(tx, midY(tx))
+            var lx = tx
+            while (lx < tx + avail) {
+                lx = min(lx + step, tx + avail)
+                line.lineTo(lx, midY(lx))
+            }
+            c.drawTextOnPath(words, line, 0f, centredBaseline(), text)
         } else {
-            c.drawText(line1, tx, r.top + r.height() * 0.43f, text)
-            text.color = t.textDim
-            c.drawText(line2, tx, r.top + r.height() * 0.80f, text)
+            c.drawText(words, tx, r.centerY() + centredBaseline(), text)
         }
         text.textAlign = Paint.Align.CENTER
-    }
-
-    /** Wraps [s] into at most two lines fitting [maxWidth], keeping the
-     *  latest words (the live transcript grows at the end). Returns
-     *  (line1, line2); line2 is empty when it fits on one line. */
-    private fun wrapTwoLines(s: String, maxWidth: Float): Pair<String, String> {
-        val words = s.split(' ').filter { it.isNotEmpty() }
-        if (words.isEmpty()) return Pair("", "")
-        text.textSize = dp(14f)
-        var start = 0
-        while (start < words.size) {
-            val lines = ArrayList<String>()
-            var cur = ""
-            for (w in words.subList(start, words.size)) {
-                val cand = if (cur.isEmpty()) w else "$cur $w"
-                if (text.measureText(cand) <= maxWidth || cur.isEmpty()) cur = cand
-                else { lines.add(cur); cur = w }
-            }
-            if (cur.isNotEmpty()) lines.add(cur)
-            if (lines.size <= 2) {
-                return Pair(lines.getOrElse(0) { "" }, lines.getOrElse(1) { "" })
-            }
-            start++
-        }
-        return Pair(words.last(), "")
     }
 
     private fun drawSideButtons(c: Canvas, t: KbTheme) {
@@ -1667,12 +1610,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun stripAt(x: Float, y: Float): Pair<StripAction, Int>? {
-        // C1 dictation bar: tapping it starts/stops dictation, like the mic
-        // button (the view delivers MIC via onMicDown on press-and-hold).
-        if (dictBarRect.contains(x, y)) return Pair(StripAction.MIC, 0)
         for ((a, r) in sideButtons) if (r.contains(x, y)) return Pair(a, 0)
         for ((a, r) in stripRects) if (r.contains(x, y)) return Pair(a, 0)
         when (centerContent()) {
+            // tapping the dictation bar finishes, like the ✓ next to it
+            1 -> if (centerPill.contains(x, y)) return Pair(StripAction.DICT_DONE, 0)
             2 -> if (centerPill.contains(x, y)) return Pair(StripAction.NOTICE, 0)
             3 -> for (i in suggestionRects.indices) {
                 if (i < suggestions.size && suggestionRects[i].contains(x, y)) return Pair(StripAction.SUGGESTION, i)

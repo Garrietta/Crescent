@@ -893,16 +893,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * Build 17: the tangent-arc wedge for one split half (view px, y-down), or
+     * Build 18: the smooth-curve wedge for one split half (view px, y-down), or
      * null when there is nothing to wedge (no band, no inner keys). The anchors
      * are the touch point (where the keyboard's top edge meets the screen edge),
      * the corner button's valley-side top corner (clipboard left, mic right),
      * one valley-side top corner per row from the inner keys, and a bottom point
-     * below the space key at the view's bottom edge. PadArc splines through
-     * them, offset outward by 2.5dp — Garrett's "five to nine pixels" midpoint
-     * on the Fold 8. The wedge follows the layout: any layout change moves the
-     * anchors, so the arc moves with it. Skipped while dictating if the corner
-     * button is hidden; the spline works without the button anchor.
+     * below the space key at the view's bottom edge. PadArc fits one superellipse
+     * (exponent 3) that clears them by 2.5dp — Garrett's "five to nine pixels"
+     * midpoint on the Fold 8 — without passing through them, so the half's edge
+     * is one smooth line, not a shape following the keys. The wedge follows the
+     * layout: any layout change moves the anchors, so the curve moves with it.
+     * Skipped while dictating if the corner button is hidden; the fit works
+     * without the button anchor.
      */
     private fun buildPadArcWedge(g: Int): FloatArray? {
         val band = bands[g] ?: return null
@@ -998,18 +1000,26 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 pad.transform(m)
                 val b = bands[g]
                 if (b != null) {
-                    // nothing of the pad shows above its band; the band's inner end runs into the pad's edge
-                    pad.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
-                    acc.op(pad, Path.Op.UNION)
-                    acc.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
-                    // Build 17: the tangent arc into the corners. The wedge is clipped
-                    // to below the band like the pad, so the shoulder's top strip
-                    // stays transparent and only the corners gain background.
-                    buildPadArcWedge(g)?.let { wedge ->
+                    // Build 18: the half's edge is the wedge curve and nothing else —
+                    // clip, don't union. The pad and the band are both intersected with
+                    // the wedge (itself clipped below the band, so the shoulder's top
+                    // strip stays transparent). A union kept the old pad parts outside
+                    // the curve — its top corner above the inner key and its edge
+                    // hugging the inner keys — and the edge read as rigid and jagged.
+                    // Without a wedge (no inner keys) the Build 17 behaviour stands.
+                    val belowPath = polyPath(b.below(-over, width + over, height + over))
+                    val wedgePath = buildPadArcWedge(g)?.let { wedge ->
                         val wp = Path(polyPath(wedge))
-                        wp.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
-                        acc.op(wp, Path.Op.UNION)
+                        wp.op(belowPath, Path.Op.INTERSECT)
+                        wp
                     }
+                    val padClipped = Path(pad)
+                    padClipped.op(belowPath, Path.Op.INTERSECT)
+                    if (wedgePath != null) padClipped.op(wedgePath, Path.Op.INTERSECT)
+                    acc.op(padClipped, Path.Op.UNION)
+                    val bandPath = Path(polyPath(b.outline(dp(4f))))
+                    if (wedgePath != null) bandPath.op(wedgePath, Path.Op.INTERSECT)
+                    acc.op(bandPath, Path.Op.UNION)
                 } else {
                     acc.op(pad, Path.Op.UNION)
                 }

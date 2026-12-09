@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import com.garrietta.crescent.core.DictBridge
+import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.LetterModel
 import com.garrietta.crescent.core.PadArc
 import com.garrietta.crescent.core.TopBand
@@ -180,7 +181,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var enterLabel = "↵"
         set(v) { field = v; invalidate() }
     var micState = MicState.IDLE
-        set(v) { field = v; layoutStrip(); rebuildShape(); invalidate() }
+        set(v) {
+            // the wave over the top draws itself in each time listening starts
+            if (v == MicState.LISTENING && field != MicState.LISTENING) {
+                waveStart = SystemClock.uptimeMillis()
+                waveLevels.fill(0f)
+            }
+            field = v
+            layoutStrip()
+            rebuildShape()
+            invalidate()
+        }
     var showPopup = true
     var showHints = true
     var shaped = true
@@ -221,6 +232,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var level = 0f
     private val levels = FloatArray(16)
     private var levelHead = 0
+    /** Dictation wave: when it started drawing in, and the last ~2.4 s of levels (newest at waveHead - 1). */
+    private var waveStart = 0L
+    private val waveLevels = FloatArray(48)
+    private var waveHead = 0
+    private val wavePath = Path()
+    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private var calibrated = true
 
     // ------------------------------------------------------------------ geometry
@@ -290,6 +311,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var geometryW = 0
     private var geometryH = 0
     private var geometryGap = Float.NaN
+    private var geometryFitted: KeyFit.Result? = null
+    /** Key shapes fitted to the typing test's taps (keycap mode only); null when there are none. */
+    private var fitted: KeyFit.Result? = null
+    private var rebuildFitted: KeyFit.Result? = null
     /** Build 17: inputs of the last rebuild, for the open-path early-out.
      *  Identity for the object inputs (a new layout array / caps map / theme
      *  always means a rebuild), value for the scalars. */
@@ -350,8 +375,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     fun setLayout(placed: Array<Placed>, caps: Map<String, KeyCap>, hitOffsets: Map<String, DoubleArray>,
                   display: DisplayMm, topEdgeMm: Double, gapMm: Float, mode: Mode, theme: KbTheme, calibrated: Boolean,
                   tiles: com.garrietta.crescent.core.KeyCells.Result? = null,
-                  reachArcs: ReachArcs? = null) {
+                  reachArcs: ReachArcs? = null,
+                  fitted: KeyFit.Result? = null) {
         this.placed = placed
+        this.fitted = fitted
         this.tilesMm = tiles
         this.caps = caps
         this.hitOffsets = hitOffsets
@@ -392,6 +419,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         level = lvl
         levels[levelHead] = lvl
         levelHead = (levelHead + 1) % levels.size
+        waveLevels[waveHead] = lvl
+        waveHead = (waveHead + 1) % waveLevels.size
         layoutCenterPill()
         // the bar can come or go with its words too (not only with the mic state)
         if (bridgeWanted() != shapeBridgeWanted) rebuildShape()
@@ -469,7 +498,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             shaped == rebuildShaped && keysHidden == rebuildKeysHidden &&
             baseplate == rebuildBaseplate && tileKeys == rebuildTileKeys &&
             trapezoidShape == rebuildTrapezoid && backdrop == rebuildBackdrop &&
-            navInsetPx == rebuildNavInset) return
+            navInsetPx == rebuildNavInset && fitted === rebuildFitted) return
         rebuildPlaced = placed
         rebuildCaps = caps
         rebuildHitOffsets = hitOffsets
@@ -492,6 +521,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         rebuildTrapezoid = trapezoidShape
         rebuildBackdrop = backdrop
         rebuildNavInset = navInsetPx
+        rebuildFitted = fitted
         keys.clear()
         for (q in placed) {
             val cap = caps[q.slot] ?: continue
@@ -530,14 +560,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             geometryArcs = null
             return
         }
+        // fitted shapes only replace keycaps; tiles keep their own look
+        val fit = if (useTiles) null else fitted
         if (geometry != null && placed === geometryPlaced && tilesMm === geometryTiles && arcs === geometryArcs &&
-            width == geometryW && height == geometryH && assumedGapMm == geometryGap) return
+            width == geometryW && height == geometryH && assumedGapMm == geometryGap && fit === geometryFitted) return
         val d = display ?: return
         geometry = KeyGeometry.build(
             placed, tilesMm, arcs, d.pxPerMmX, d.pxPerMmY,
             width.toFloat(), height.toFloat(),
             (stripH / d.pxPerMmY).toDouble(), assumedGapMm.toDouble(),
+            fit,
         )
+        geometryFitted = fit
         geometryPlaced = placed
         geometryTiles = tilesMm
         geometryArcs = arcs
@@ -648,6 +682,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         k.corners = c
         k.shape = c
+        // a key fitted to the typing test's taps: the toolbar band follows its real outline
+        val fitPts = geoEntry?.capCornersPx
+        if (fitPts != null && fitPts.size > 4) {
+            val f = FloatArray(fitPts.size * 2)
+            for ((i, p) in fitPts.withIndex()) {
+                f[2 * i] = p.x - loc[0]
+                f[2 * i + 1] = p.y
+            }
+            k.shape = f
+        }
     }
 
     /**
@@ -1013,11 +1057,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
                 if (!bx.isNaN()) { ax.add(bx.toDouble()); ay.add(by.toDouble()); continue }
             }
-            if (geoEntry != null && geoEntry.capCornersPx.size >= 4) {
+            if (geoEntry != null && geoEntry.capCornersPx.size == 4) {
                 // capCornersPx is BL / BR / TR / TL in display px: index 2 is the
                 // top-right corner, index 3 the top-left; x needs the loc shift.
                 val p = geoEntry.capCornersPx[if (right) 3 else 2]
                 ax.add((p.x - loc[0]).toDouble()); ay.add(p.y.toDouble())
+            } else if (geoEntry != null && geoEntry.capCornersPx.size > 4) {
+                // a key fitted to the typing test's taps: its valley-most point, wherever on its
+                // outline that is, so the curve clears all of it
+                var best = geoEntry.capCornersPx[0]
+                for (p in geoEntry.capCornersPx) if (if (right) p.x < best.x else p.x > best.x) best = p
+                ax.add((best.x - loc[0]).toDouble()); ay.add(best.y.toDouble())
             } else {
                 val c = k.corners ?: continue
                 // k.corners is TL / TR / BR / BL: top-right is indices 2,3,
@@ -1667,21 +1717,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         icon.color = t.accent
         Icons.mic(c, x0 + dp(4f), midY(x0 + dp(4f)), bandH * 0.44f, icon, false)
         icon.color = t.text
-        // waveform, most recent level nearest the words
-        val bw = dp(3f)
-        val gap = dp(3f)
-        var wx = x0 + dp(20f)
-        paint.color = t.accent
-        for (i in 6 downTo 0) {
-            val v = levels[(levelHead - 1 - i + levels.size * 2) % levels.size]
-            val h = if (micState == MicState.LISTENING) dp(4f) + v * bandH * 0.55f else dp(4f)
-            val my = midY(wx + bw / 2)
-            rect.set(wx, my - h / 2, wx + bw, my + h / 2)
-            c.drawRoundRect(rect, bw / 2, bw / 2, paint)
-            wx += bw + gap
-        }
-        val tx = wx + dp(8f)
+        // the level now shows as the wave over the top of the keyboard (drawWave), so the words
+        // start right after the mic
+        val tx = x0 + dp(22f)
         val avail = x1 + rad - dp(14f) - tx
+        drawWave(c, t, rad)
         if (avail <= dp(12f)) return
         text.color = t.text
         text.textSize = dp(14.5f)
@@ -1702,6 +1742,78 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             c.drawText(words, tx, r.centerY() + centredBaseline(), text)
         }
         text.textAlign = Paint.Align.CENTER
+    }
+
+    /**
+     * The dictation wave (Garrett, Dec 9: "some kind of animation that has this wave bar, maybe
+     * draw in like this over top, and then the bar moves as like a waveform as text moves"):
+     * an accent line along the top edge of the keyboard, edge to edge (on the split keyboard it
+     * follows the bar's curve across the valley). When listening starts it draws itself in from
+     * the left; then it moves as a waveform: the newest sound enters at the mic end and flows
+     * along it, louder speech makes taller waves, and it keeps a gentle ripple in silence. While
+     * the words are being worked out it calms to a slow shimmer. Redraws itself every frame while
+     * dictation is on.
+     */
+    private fun drawWave(c: Canvas, t: KbTheme, rad: Float) {
+        val listening = micState == MicState.LISTENING
+        val working = micState == MicState.WORKING
+        if (!listening && !working) return
+        val w = width.toFloat()
+        if (w <= 0f) return
+        val now = SystemClock.uptimeMillis()
+        // draw-in: eased from the left over half a second
+        val p = ((now - waveStart) / 520f).coerceIn(0f, 1f)
+        val drawn = w * (1f - (1f - p) * (1f - p) * (1f - p))
+        // the top edge of the keyboard under the bar
+        val line = splitDictLine()
+        val band = curvedBand()
+        fun baseY(x: Float): Float = when {
+            line != null -> line.midAt(x) - rad - dp(3f)
+            band != null -> band.edgeY(x)
+            else -> centerPill.top - dp(3f)
+        }
+        val secs = now / 1000f
+        val wavelength = dp(38f)
+        val k = (2 * Math.PI / wavelength).toFloat()
+        val n = waveLevels.size
+        val step = dp(3f)
+        wavePath.reset()
+        var x = 0f
+        var first = true
+        while (x <= drawn) {
+            // the level that reached this point: newest at the left, flowing right (~2.4 s across)
+            val age = (x / w) * (n - 1)
+            val i0 = age.toInt().coerceIn(0, n - 1)
+            val i1 = (i0 + 1).coerceAtMost(n - 1)
+            val f = age - i0
+            val l0 = waveLevels[(waveHead - 1 - i0 + n * 4) % n]
+            val l1 = waveLevels[(waveHead - 1 - i1 + n * 4) % n]
+            val lvl = if (listening) l0 + (l1 - l0) * f else 0f
+            // calm ends: the wave fades in from the screen edges
+            val edge = dp(28f)
+            val taper = min(1f, min(x / edge, (w - x) / edge)).coerceAtLeast(0f)
+            val amp = (dp(1.3f) + lvl * dp(7.5f)) * taper * (if (working) 0.8f else 1f)
+            val speed = if (working) 1.2f else 3.2f + lvl * 4f
+            val phase = k * x - secs * speed
+            val y = baseY(x) - amp * (0.65f * kotlin.math.sin(phase) + 0.35f * kotlin.math.sin(2.3f * phase + 1.1f + secs * 1.7f))
+            if (first) {
+                wavePath.moveTo(x, y)
+                first = false
+            } else {
+                wavePath.lineTo(x, y)
+            }
+            x += step
+        }
+        val alpha = if (working) 0.55f else 1f
+        // a soft glow under a crisp line
+        wavePaint.color = t.accent
+        wavePaint.alpha = (0.18f * alpha * 255).toInt()
+        wavePaint.strokeWidth = dp(6f)
+        c.drawPath(wavePath, wavePaint)
+        wavePaint.alpha = (alpha * 255).toInt()
+        wavePaint.strokeWidth = dp(2.2f)
+        c.drawPath(wavePath, wavePaint)
+        postInvalidateOnAnimation()
     }
 
     private fun drawSideButtons(c: Canvas, t: KbTheme) {

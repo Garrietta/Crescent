@@ -400,7 +400,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             // the shared KeyGeometry once per layout from them (measured strip
             // height as the toolbar height, assumedGapMm as the y-offset) and
             // falls back to the Build 13 legacy paths when they are null.
-            try { engine.reachArcs() } catch (_: Exception) { null })
+            try { engine.reachArcs() } catch (_: Exception) { null },
+            // key shapes fitted to the typing test's taps (keycap mode)
+            engine.fitted)
         // Build 17: remember what was pushed, so refreshLayout can skip a
         // repeat push when nothing changed (see refreshLayout).
         lastPushedLayout = engine.layout
@@ -548,8 +550,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         if (!repeat) {
             val now = touch?.eventTime ?: SystemClock.uptimeMillis()
             if (training && TrainingBus.listener != null) {
+                // where Backspace was pressed, so the test can tell an accident (a thumb going for
+                // the key beside it) from a deliberate correction
+                val mm = touch?.let { t -> kv?.toMm(t.x, t.y) }
+                val bx = mm?.get(0) ?: Double.NaN
+                val by = mm?.get(1) ?: Double.NaN
                 // same delay as taps, so the test sees events in the order they happened
-                main.postDelayed({ TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "", ' ', 0.0, 0.0, 0.0, 0.5, now)) }, 130)
+                main.postDelayed({ TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "r2c8", '\b', bx, by, 0.0, 0.5, now)) }, 130)
             } else {
                 engine.noteDelete(now)
             }

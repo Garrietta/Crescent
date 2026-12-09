@@ -23,8 +23,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.garrietta.crescent.core.KeyFit
+import com.garrietta.crescent.core.PadChoice
+import com.garrietta.crescent.core.TapLabeler
+import com.garrietta.crescent.core.Templates
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Taps reported by the keyboard while the typing test field has focus. */
 object TrainingBus {
@@ -75,7 +80,6 @@ class TrainActivity : Activity() {
         "every key should sit right under my thumb",
     )
 
-    class Labeled(val slot: String, val x: Double, val y: Double, val strain: Double, val pRight: Double, val correct: Boolean)
 
     private lateinit var prefs: Prefs
     private lateinit var engine: ErgoEngine
@@ -89,9 +93,11 @@ class TrainActivity : Activity() {
     private val order = ArrayList<String>()
     private var index = 0
     private val total = 8
-    private val stack = ArrayList<TrainingBus.Event>()
-    private val deleted = ArrayList<Pair<Int, TrainingBus.Event>>()
-    private val labeled = ArrayList<Labeled>()
+    /** This phrase's events, in the order they happened (letters and Backspaces). */
+    private val events = ArrayList<TapLabeler.Event>()
+    /** Every tap so far, labelled with the key that was meant and what kind of tap it was. */
+    private val labeled = ArrayList<TapLabeler.Sample>()
+    private val results = ArrayList<TapLabeler.Result>()
     private var keystrokes = 0
     private var charsTyped = 0
     private var typingMs = 0L
@@ -209,8 +215,7 @@ class TrainActivity : Activity() {
     private fun loadPhrase() {
         progress.text = "Phrase ${index + 1} of $total"
         target.text = order[index]
-        stack.clear()
-        deleted.clear()
+        events.clear()
         phraseStart = 0L
         finishing = false
         input.setText("")
@@ -218,20 +223,19 @@ class TrainActivity : Activity() {
     }
 
     private fun onEvent(e: TrainingBus.Event) {
-        if (e.type == TrainingBus.CHAR) {
-            stack.add(e)
-            keystrokes++
-        } else if (stack.isNotEmpty()) {
-            val last = stack.removeAt(stack.size - 1)
-            deleted.add(Pair(stack.size, last))
-        }
+        val type = if (e.type == TrainingBus.CHAR) TapLabeler.CHAR else TapLabeler.DELETE
+        if (type == TapLabeler.CHAR) keystrokes++
+        events.add(TapLabeler.Event(type, e.slot, e.ch, e.x, e.y, e.time, e.strain, e.pRight))
     }
 
     private fun updateLive() {
-        val errors = labeled.count { !it.correct }
-        val acc = if (labeled.isEmpty()) 100.0 else 100.0 * (labeled.size - errors) / labeled.size
+        val taps = labeled.count { it.kind != TapLabeler.BACKSPACE }
+        val errors = labeled.count { it.kind != TapLabeler.HIT && it.kind != TapLabeler.BACKSPACE }
+        val acc = if (taps == 0) 100.0 else 100.0 * (taps - errors) / taps
         val wpm = if (typingMs > 0) (charsTyped / 5.0) / (typingMs / 60000.0) else 0.0
-        live.text = String.format("Accuracy %.0f%% · %.0f wpm · %d taps learned", acc, wpm, labeled.size)
+        val learned = labeled.count { it.aim() }
+        val slips = labeled.count { it.kind == TapLabeler.SLIP }
+        live.text = String.format("Accuracy %.0f%% · %.0f wpm · %d taps learned · %d slips set aside", acc, wpm, learned, slips)
     }
 
     private fun finishPhrase(skip: Boolean) {
@@ -245,86 +249,109 @@ class TrainActivity : Activity() {
         if (index >= total) showResults() else loadPhrase()
     }
 
-    /** Aligns what was typed with the phrase, and labels every tap with the key that was meant. */
+    /**
+     * Labels this phrase's taps with the key that was meant, with checks (TapLabeler): a far-off
+     * wrong key is a slip and teaches nothing, a Backspace counts only when it was an accident
+     * beside the key that was due next, and a letter typed on the other half is a reach.
+     */
     private fun labelPhrase(tgt: String) {
-        val typed = stack.map { it.ch.lowercaseChar() }
-        val n = typed.size
-        val m = tgt.length
-        val d = Array(n + 1) { IntArray(m + 1) }
-        for (i in 0..n) d[i][0] = i
-        for (j in 0..m) d[0][j] = j
-        for (i in 1..n) for (j in 1..m) {
-            val sub = d[i - 1][j - 1] + if (typed[i - 1] == tgt[j - 1]) 0 else 1
-            d[i][j] = min(sub, min(d[i - 1][j] + 1, d[i][j - 1] + 1))
-        }
-        // backtrace: typed index -> target index
-        val map = IntArray(n) { -1 }
-        var i = n
-        var j = m
-        while (i > 0 && j > 0) {
-            val sub = d[i - 1][j - 1] + if (typed[i - 1] == tgt[j - 1]) 0 else 1
-            if (d[i][j] == sub) {
-                map[i - 1] = j - 1
-                i--
-                j--
-            } else if (d[i][j] == d[i - 1][j] + 1) {
-                i--
-            } else {
-                j--
-            }
-        }
-        for (k in 0 until n) {
-            val tj = map[k]
-            if (tj < 0) continue
-            add(stack[k], tgt[tj])
-        }
-        // deleted attempts: they were aiming at whatever ended up at that position
-        for ((pos, e) in deleted) {
-            if (pos < n && map[pos] >= 0) add(e, tgt[map[pos]])
-        }
+        val r = engine.labeler().label(tgt, ArrayList(events))
+        results.add(r)
+        labeled.addAll(r.samples)
         updateLive()
     }
 
-    private fun add(e: TrainingBus.Event, intended: Char) {
-        val slot = engine.slotForChar(intended, e.x) ?: return
-        labeled.add(Labeled(slot, e.x, e.y, e.strain, e.pRight, e.ch.lowercaseChar() == intended))
-    }
-
     // ------------------------------------------------------------------ results
+
+    /** A key's name for people: its letter, or what it does. */
+    private fun keyName(slot: String): String {
+        if (slot.startsWith(Templates.SPACE)) return "space"
+        val cap = Pages.letters[slot] ?: return slot
+        return when (cap.kind) {
+            KeyKind.DELETE -> "backspace"
+            KeyKind.ENTER -> "enter"
+            KeyKind.SPACE -> "space"
+            else -> if (cap.label.isEmpty()) slot else cap.label
+        }
+    }
 
     private fun showResults() {
         val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
         imm?.hideSoftInputFromWindow(root.windowToken, 0)
         root.removeAllViews()
         root.addView(text("Your results", 24f, 0xFFFFFFFF.toInt(), true))
-        val errors = labeled.count { !it.correct }
-        val acc = if (labeled.isEmpty()) 0.0 else 100.0 * (labeled.size - errors) / labeled.size
+        val taps = labeled.filter { it.kind != TapLabeler.BACKSPACE }
+        val hits = taps.count { it.kind == TapLabeler.HIT }
+        val slips = taps.count { it.kind == TapLabeler.SLIP }
+        val reaches = taps.count { it.kind == TapLabeler.REACH }
+        val accidents = labeled.count { it.kind == TapLabeler.BACKSPACE }
+        val ignoredBs = results.sumOf { it.ignoredBackspaces }
+        val acc = if (taps.isEmpty()) 0.0 else 100.0 * hits / taps.size
         val wpm = if (typingMs > 0) (charsTyped / 5.0) / (typingMs / 60000.0) else 0.0
-        val missesByKey = labeled.filter { !it.correct }.groupingBy { it.slot }.eachCount()
+        val worst = taps.filter { it.kind != TapLabeler.HIT }.groupingBy { it.slot }.eachCount()
             .entries.sortedByDescending { it.value }.take(5)
-        val letters = Pages.letters
-        val worst = missesByKey.joinToString(", ") { "${letters[it.key]?.label ?: "space"} (${it.value})" }
-        root.addView(text(String.format("Accuracy %.1f%% · %.0f wpm · %d taps\n", acc, wpm, labeled.size) +
+            .joinToString(", ") { "${keyName(it.key)} (${it.value})" }
+        root.addView(text(String.format("Accuracy %.1f%% · %.0f wpm · %d taps\n", acc, wpm, taps.size) +
             (if (worst.isNotEmpty()) "Most missed: $worst" else "No misses - nice."), 15f, 0xFFD0D0D8.toInt()).apply {
-            setPadding(0, dp(6), 0, dp(10))
+            setPadding(0, dp(6), 0, dp(4))
         })
+        // checks and balances: what was kept out of the fit, and why
+        root.addView(text(
+            "Set aside: $slips slip" + (if (slips == 1) "" else "s") + " (far from the key you meant)" +
+                (if (reaches > 0) ", $reaches reach" + (if (reaches == 1) "" else "es") + " to the other pad" else "") +
+                ", $ignoredBs deliberate backspace" + (if (ignoredBs == 1) "" else "s") + ". " +
+                "Counted: $accidents accidental backspace" + (if (accidents == 1) "" else "s") + " as a near-miss for the key beside it.",
+            13f, 0xFFA0A0AA.toInt()).apply { setPadding(0, 0, 0, dp(10)) })
+
+        // what this round would change, decided on purpose and explained
+        val preview = engine.previewFit(labeled)
+        val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
+        val lines = ArrayList<String>()
+        for (v in verdicts.sortedByDescending { it.moves() }) lines.add("• " + v.why)
+        preview?.change?.entries?.sortedByDescending { kotlin.math.abs(it.value) }?.forEach { (slot, ch) ->
+            val pct = kotlin.math.abs(ch * 100).roundToInt()
+            if (pct >= 1) {
+                lines.add("• " + keyName(slot) + (if (ch > 0) " grows $pct% over where your taps for it land" else " gives up $pct% to a neighbour your taps land on"))
+            }
+        }
+        if (lines.isEmpty()) lines.add("• Nothing to reshape yet: your taps land on their keys. Another round adds evidence.")
+        root.addView(text("What this round changes", 16f, 0xFFF2F2F5.toInt(), true).apply { setPadding(0, dp(4), 0, dp(4)) })
+        root.addView(text(lines.joinToString("\n"), 14f, 0xFFD0D0D8.toInt()).apply { setPadding(0, 0, 0, dp(10)) })
+
         val fit = FitView(this, engine)
         fit.taps = labeled
+        fit.fit = preview
         root.addView(fit, LinearLayout.LayoutParams(-1, dp(300)))
-        val note = text("Dots are your taps: green hit the key you meant, red missed it (the line points to the key you were aiming for).",
-            13f, 0xFFA0A0AA.toInt()).apply { setPadding(0, dp(8), 0, dp(8)) }
+        val note = text("Keys are drawn as they would be fitted. Dots are your taps: green hit the key you meant, " +
+            "orange landed close to it (the line points to the key you meant), grey were slips set aside, " +
+            "purple were reaches to the other pad.", 13f, 0xFFA0A0AA.toInt()).apply { setPadding(0, dp(8), 0, dp(8)) }
         root.addView(note)
         val row = LinearLayout(this)
         val apply = Button(this).apply { text = "Apply to my fit"; isAllCaps = false }
         apply.setOnClickListener {
             val before = engine.layout.map { it.copy() }.toTypedArray()
-            engine.ingestLabeled(labeled)
+            engine.ingestTest(labeled)
             val moved = engine.tuneNow(3)
+            val moves = verdicts.filter { it.moves() }
+            if (moves.isNotEmpty()) {
+                val sp = prefs.splitRows
+                for (v in moves) sp[v.row] = v.newSplit
+                prefs.splitRows = sp
+            }
             prefs.bumpErgo()
+            // reload what was just saved: the moved keys, a fresh solve if a letter changed pads,
+            // and the fitted shapes
+            engine.refresh(prefs.reserveMm(Posture.current(this).id).toDouble())
             fit.before = before
+            fit.fit = engine.fitted
             fit.invalidate()
-            note.text = if (moved > 0) "Moved $moved keys toward where you actually tap (outlines show where they were). Run the test again to keep refining."
-            else "Not enough taps per key yet to move anything - run another round."
+            val done = ArrayList<String>()
+            for (v in moves) done.add("moved ${v.letter} to the ${if (v.to == 0) "left" else "right"} pad")
+            val reshaped = engine.fitted?.shapes?.size ?: 0
+            if (reshaped > 0) done.add("fitted $reshaped key" + (if (reshaped == 1) "" else "s") + " to your taps")
+            if (moved > 0) done.add("nudged $moved key" + (if (moved == 1) "" else "s") + " toward where you tap")
+            note.text = if (done.isEmpty()) "Not enough evidence to change anything yet - run another round."
+            else "Done: " + done.joinToString(", ") + ". Outlines show where keys were. Run the test again to keep refining."
             apply.isEnabled = false
         }
         row.addView(apply)
@@ -333,6 +360,7 @@ class TrainActivity : Activity() {
             isAllCaps = false
             setOnClickListener {
                 labeled.clear()
+                results.clear()
                 keystrokes = 0
                 charsTyped = 0
                 typingMs = 0
@@ -347,13 +375,15 @@ class TrainActivity : Activity() {
         root.addView(row)
     }
 
-    /** Draws the current fit with the test's taps on top. */
+    /** Draws the fit (keys fitted to the taps where there are fitted shapes) with the test's taps on top. */
     @SuppressLint("ViewConstructor")
     class FitView(context: Context, private val engine: ErgoEngine) : View(context) {
-        var taps: List<Labeled> = emptyList()
+        var taps: List<TapLabeler.Sample> = emptyList()
         var before: Array<Placed>? = null
+        var fit: KeyFit.Result? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
+        private val path = android.graphics.Path()
 
         override fun onDraw(c: Canvas) {
             val keys = engine.layout
@@ -373,52 +403,86 @@ class TrainActivity : Activity() {
             fun py(y: Double) = (height - ((y - minY + pad) * sc)).toFloat()
 
             paint.textAlign = Paint.Align.CENTER
-            fun drawKeys(list: Array<Placed>, fill: Int, stroke: Int, labels: Boolean) {
-                for (k in list) {
-                    c.save()
-                    c.translate(px(k.x), py(k.y))
-                    c.rotate((-Math.toDegrees(k.rot)).toFloat())
-                    val w = (k.w * sc).toFloat() - 4
-                    val h = (k.h * sc).toFloat() - 4
-                    rect.set(-w / 2, -h / 2, w / 2, h / 2)
-                    if (fill != 0) {
-                        paint.style = Paint.Style.FILL
-                        paint.color = fill
-                        c.drawRoundRect(rect, 8f, 8f, paint)
-                    }
-                    if (stroke != 0) {
-                        paint.style = Paint.Style.STROKE
-                        paint.strokeWidth = 2f
-                        paint.color = stroke
-                        c.drawRoundRect(rect, 8f, 8f, paint)
-                    }
-                    if (labels) {
-                        val l = Pages.letters[k.slot]?.label
-                        if (l != null && l.length == 1) {
-                            paint.style = Paint.Style.FILL
-                            paint.color = 0xFFF2F2F5.toInt()
-                            paint.textSize = h * 0.42f
-                            c.drawText(l, 0f, paint.textSize * 0.35f, paint)
-                        }
-                    }
-                    c.restore()
+            fun label(k: Placed, h: Float) {
+                val l = Pages.letters[k.slot]?.label
+                if (l != null && l.length == 1) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xFFF2F2F5.toInt()
+                    paint.textSize = h * 0.42f
+                    val a = fit?.anchors?.get(k.slot)
+                    val lx = if (a != null) px(a[0]) else px(k.x)
+                    val ly = if (a != null) py(a[1]) else py(k.y)
+                    c.drawText(l, lx, ly + paint.textSize * 0.35f, paint)
                 }
             }
-            before?.let { drawKeys(it, 0, 0x88A0A0AA.toInt(), false) }
-            drawKeys(keys, 0xFF3A3A40.toInt(), 0, true)
+            fun drawKeys(list: Array<Placed>, fill: Int, stroke: Int, labels: Boolean, shapes: Map<String, DoubleArray>?) {
+                for (k in list) {
+                    val h = (k.h * sc).toFloat() - 4
+                    val shape = shapes?.get(k.slot)
+                    if (shape != null && shape.size >= 6) {
+                        // fitted to the taps: its own outline
+                        path.reset()
+                        path.moveTo(px(shape[0]), py(shape[1]))
+                        var i = 2
+                        while (i + 1 < shape.size) {
+                            path.lineTo(px(shape[i]), py(shape[i + 1]))
+                            i += 2
+                        }
+                        path.close()
+                        if (fill != 0) {
+                            paint.style = Paint.Style.FILL
+                            paint.color = fill
+                            c.drawPath(path, paint)
+                        }
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = 2f
+                        paint.color = if (stroke != 0) stroke else 0xFFF26B3A.toInt()
+                        c.drawPath(path, paint)
+                    } else {
+                        c.save()
+                        c.translate(px(k.x), py(k.y))
+                        c.rotate((-Math.toDegrees(k.rot)).toFloat())
+                        val w = (k.w * sc).toFloat() - 4
+                        rect.set(-w / 2, -h / 2, w / 2, h / 2)
+                        if (fill != 0) {
+                            paint.style = Paint.Style.FILL
+                            paint.color = fill
+                            c.drawRoundRect(rect, 8f, 8f, paint)
+                        }
+                        if (stroke != 0) {
+                            paint.style = Paint.Style.STROKE
+                            paint.strokeWidth = 2f
+                            paint.color = stroke
+                            c.drawRoundRect(rect, 8f, 8f, paint)
+                        }
+                        c.restore()
+                    }
+                    if (labels) label(k, h)
+                }
+            }
+            before?.let { drawKeys(it, 0, 0x88A0A0AA.toInt(), false, null) }
+            drawKeys(keys, 0xFF3A3A40.toInt(), 0, true, fit?.shapes)
             paint.style = Paint.Style.FILL
             val bySlot = keys.associateBy { it.slot }
             for (t in taps) {
+                if (!t.x.isFinite() || !t.y.isFinite()) continue
                 val x = px(t.x)
                 val y = py(t.y)
-                if (!t.correct) {
+                val color = when (t.kind) {
+                    TapLabeler.HIT -> 0xCC4CD964.toInt()
+                    TapLabeler.MISS -> 0xFFFF9F0A.toInt()
+                    TapLabeler.BACKSPACE -> 0xFFFF9F0A.toInt()
+                    TapLabeler.REACH -> 0xFFBF5AF2.toInt()
+                    else -> 0x99A0A0AA.toInt()
+                }
+                if (t.kind == TapLabeler.MISS || t.kind == TapLabeler.BACKSPACE || t.kind == TapLabeler.REACH) {
                     bySlot[t.slot]?.let { k ->
-                        paint.color = 0x88FF5A5A.toInt()
+                        paint.color = color and 0x88FFFFFF.toInt()
                         paint.strokeWidth = 2f
                         c.drawLine(x, y, px(k.x), py(k.y), paint)
                     }
                 }
-                paint.color = if (t.correct) 0xCC4CD964.toInt() else 0xFFFF5A5A.toInt()
+                paint.color = color
                 c.drawCircle(x, y, max(3f, sc * 0.45f), paint)
             }
         }

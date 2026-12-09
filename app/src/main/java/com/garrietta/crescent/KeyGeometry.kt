@@ -4,6 +4,7 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import com.garrietta.crescent.core.KeyCells
+import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.LayoutSolver
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -161,15 +162,24 @@ class KeyGeometry private constructor(
             viewHeightPx: Float,
             toolbarHeightMm: Double,
             yOffsetMm: Double = 0.0,
+            fitted: KeyFit.Result? = null,
         ): KeyGeometry {
             fun toPxX(xMm: Double): Float = (xMm * pxPerMmX).toFloat()
             fun toPxY(yMm: Double): Float =
                 (viewHeightPx - (yMm - yOffsetMm) * pxPerMmY).toFloat()
 
             val entries = layout.map { q ->
-                val capMm = capQuadMm(q)
+                // a key fitted to the typing test's taps is drawn (and hit first) by its fitted
+                // outline; every other key by its rectangle, as before
+                val fitShape = fitted?.shapes?.get(q.slot)
+                val capMm = if (fitShape != null && fitShape.size >= 6) {
+                    (0 until fitShape.size / 2).map { i -> doubleArrayOf(fitShape[2 * i], fitShape[2 * i + 1]) }
+                } else {
+                    capQuadMm(q)
+                }
                 val capPx = capMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
-                val tileFlat = tiles?.tiles?.get(q.slot)
+                val fitCell = fitted?.cells?.get(q.slot)
+                val tileFlat = if (fitCell != null && fitCell.size >= 6) fitCell else tiles?.tiles?.get(q.slot)
                 val tileMm: List<DoubleArray> = if (tileFlat != null && tileFlat.size >= 6) {
                     (0 until tileFlat.size / 2).map { i -> doubleArrayOf(tileFlat[2 * i], tileFlat[2 * i + 1]) }
                 } else {
@@ -185,7 +195,7 @@ class KeyGeometry private constructor(
                     tileMm.take(4)
                 }
                 val tileCornersPx = tileCornersMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
-                val anchorFlat = tiles?.anchors?.get(q.slot)
+                val anchorFlat = fitted?.anchors?.get(q.slot) ?: tiles?.anchors?.get(q.slot)
                 val labelMm = if (anchorFlat != null && anchorFlat.size >= 2) {
                     doubleArrayOf(anchorFlat[0], anchorFlat[1])
                 } else {
@@ -196,7 +206,8 @@ class KeyGeometry private constructor(
                 val hw = max(0.5, q.w / 2 - gapMm)
                 val hh = max(0.5, q.h / 2 - gapMm)
                 val radiusPx = (min(CAP_RADIUS_MAX_MM, 0.36 * min(hw, hh)) * pxPerMmX).toFloat()
-                val capPath = buildRoundedPolyPath(capPx, radiusPx)
+                // a fitted outline is already smooth with its corners rounded
+                val capPath = if (fitShape != null && fitShape.size >= 6) buildClosedPolyPath(capPx) else buildRoundedPolyPath(capPx, radiusPx)
                 val tilePath = buildClosedPolyPath(tilePx)
                 val bounds = RectF()
                 capPath.computeBounds(bounds, true)

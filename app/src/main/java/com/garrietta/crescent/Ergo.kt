@@ -4,9 +4,12 @@ import android.content.Context
 import com.garrietta.crescent.core.AdaptiveModel
 import com.garrietta.crescent.core.Geo
 import com.garrietta.crescent.core.KeyCells
+import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.KeySpec
+import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.StrainField
+import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbClassifier
 import com.garrietta.crescent.core.ThumbProfile
@@ -157,6 +160,15 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     private var loadedKey = ""
     private var loadedVersion = -1
     private val bySlot = HashMap<String, Placed>()
+    /**
+     * Typing-test taps per slot, in the key's own frame (u along the row, v up, mm pairs), for
+     * the fitted key shapes. Kept across re-solves (an aim habit relative to a key outlives small
+     * layout changes) and re-expressed whenever a key moves; dropped for a key that changes half.
+     */
+    private val fitSamples = HashMap<String, DoubleArray>()
+    private val fitHalf = HashMap<String, Int>()
+    /** Key shapes fitted to the typing test's taps; null when there are none. */
+    var fitted: KeyFit.Result? = null; private set
 
     val pitchX: Double get() = params.pitchX
     val pitchY: Double get() = params.pitchY
@@ -207,6 +219,18 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         prev = null
         base = null
         var restored: Array<Placed>? = null
+        fitSamples.clear()
+        fitHalf.clear()
+        md?.optJSONObject("fit")?.let { fit ->
+            val it = fit.keys()
+            while (it.hasNext()) {
+                val slot = it.next()
+                val a = ErgoStore.toDoubles(fit.optJSONArray(slot)) ?: continue
+                if (a.size < 3) continue
+                fitHalf[slot] = a[0].toInt()
+                fitSamples[slot] = a.copyOfRange(1, a.size - (a.size - 1) % 2)
+            }
+        }
         if (md != null) {
             StrainField.fromArray(ErgoStore.toDoubles(md.optJSONArray("fieldL")))?.let { model.fieldL = it }
             StrainField.fromArray(ErgoStore.toDoubles(md.optJSONArray("fieldR")))?.let { model.fieldR = it }
@@ -238,6 +262,14 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             prev = null
             model.stats.clear()
         }
+        // a key that moved to the other half starts over: its taps came from the other thumb
+        for (q in layout) {
+            val h = fitHalf[q.slot] ?: continue
+            if (h != q.cluster) {
+                fitSamples.remove(q.slot)
+                fitHalf.remove(q.slot)
+            }
+        }
         index()
     }
 
@@ -257,6 +289,45 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             KeyCells.compute(layout, freq, mode == Mode.SPLIT, params.pitchX, params.pitchY)
         } catch (_: Exception) {
             null
+        }
+        fitted = fitFor(fitSamples, freq)
+    }
+
+    private fun fitFor(samples: Map<String, DoubleArray>, freq: Map<String, Double>): KeyFit.Result? {
+        if (samples.isEmpty() || layout.isEmpty()) return null
+        return try {
+            val gap = min(KeyGeometry.CAP_GAP_MM, 0.06 * params.pitchY)
+            KeyFit.fit(layout, samples, freq, mode == Mode.SPLIT, gap, params.pitchX)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun relativeFreq(): Map<String, Double> {
+        val freq = HashMap<String, Double>()
+        var total = 0.0
+        for (k in specs) total += k.freq
+        val mean = if (specs.isNotEmpty()) total / specs.size else 1.0
+        for (k in specs) freq[k.slot] = k.freq / mean
+        return freq
+    }
+
+    /** Moves the stored taps of every key that moved, so they stay where they physically landed. */
+    private fun reexpress(old: Map<String, Placed>, now: Array<Placed>) {
+        for (q in now) {
+            val o = old[q.slot] ?: continue
+            val uv = fitSamples[q.slot] ?: continue
+            if (o.x == q.x && o.y == q.y && o.rot == q.rot) continue
+            val out = DoubleArray(uv.size)
+            var i = 0
+            while (i + 1 < uv.size) {
+                val w = KeyFit.toWorld(o, uv[i], uv[i + 1])
+                val l = KeyFit.toLocal(q, w[0], w[1])
+                out[i] = l[0]
+                out[i + 1] = l[1]
+                i += 2
+            }
+            fitSamples[q.slot] = out
         }
     }
 
@@ -392,12 +463,75 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return null
     }
 
-    /** Adds typing-test taps, each already labelled with the key that was meant. */
-    fun ingestLabeled(samples: List<TrainActivity.Labeled>) {
+    /**
+     * The typing test's labeller for the current layout: which slot types each character, the
+     * space slots, the pitch, and whether the keyboard is split.
+     */
+    fun labeler(): TapLabeler {
+        val chars = HashMap<Char, String>()
+        for ((slot, cap) in Pages.letters) {
+            if (cap.kind == KeyKind.CHAR && cap.label.length == 1 && bySlot.containsKey(slot)) chars[cap.label[0].lowercaseChar()] = slot
+        }
+        val spaces = listOf(Templates.SPACE, Templates.SPACE_L, Templates.SPACE_R).filter { bySlot.containsKey(it) }.toTypedArray()
+        return TapLabeler(HashMap(bySlot), chars, spaces, params.pitchX, mode == Mode.SPLIT)
+    }
+
+    /**
+     * Adds the typing test's taps. Only aim evidence counts (hits, near misses, accidental
+     * Backspaces beside the meant key); slips and reaches to the other half never do.
+     */
+    fun ingestTest(samples: List<TapLabeler.Sample>) {
         for (s in samples) {
+            if (!s.aim() || !s.x.isFinite() || !s.y.isFinite()) continue
             val k = bySlot[s.slot] ?: continue
             model.recordTap(s.slot, s.x, s.y, k.x, k.y, params.pitchX, params.pitchY, s.strain, s.pRight, left, right)
+            val uv = KeyFit.toLocal(k, s.x, s.y)
+            var arr = (fitSamples[s.slot] ?: DoubleArray(0)) + uv
+            if (arr.size > 2 * FIT_KEEP) arr = arr.copyOfRange(arr.size - 2 * FIT_KEEP, arr.size)
+            fitSamples[s.slot] = arr
+            fitHalf[s.slot] = k.cluster
         }
+        index()
+    }
+
+    /** The fitted shapes the test's taps would give, without keeping them. */
+    fun previewFit(samples: List<TapLabeler.Sample>): KeyFit.Result? {
+        val all = HashMap<String, DoubleArray>()
+        for ((k, v) in fitSamples) all[k] = v
+        for (s in samples) {
+            if (!s.aim() || !s.x.isFinite() || !s.y.isFinite()) continue
+            val k = bySlot[s.slot] ?: continue
+            all[s.slot] = (all[s.slot] ?: DoubleArray(0)) + KeyFit.toLocal(k, s.x, s.y)
+        }
+        return fitFor(all, relativeFreq())
+    }
+
+    /** What the test measured that bears on which half each split letter belongs on. */
+    fun padEvidence(results: List<TapLabeler.Result>): PadChoice.Evidence {
+        val reaches = HashMap<Char, Int>()
+        val pm = HashMap<Char, IntArray>()
+        val same = ArrayList<Long>()
+        val cross = ArrayList<Long>()
+        for (r in results) {
+            for (s in r.samples) {
+                val c = s.meant.lowercaseChar()
+                if (!c.isLetter()) continue
+                when (s.kind) {
+                    TapLabeler.REACH -> reaches[c] = (reaches[c] ?: 0) + 1
+                    TapLabeler.HIT -> {
+                        val a = pm.getOrPut(c) { IntArray(2) }
+                        a[0]++
+                    }
+                    TapLabeler.MISS, TapLabeler.BACKSPACE -> {
+                        val a = pm.getOrPut(c) { IntArray(2) }
+                        a[0]++
+                        a[1]++
+                    }
+                }
+            }
+            for (p in r.pairs) if (p.padA == p.padB) same.add(p.dt) else cross.add(p.dt)
+        }
+        return PadChoice.Evidence(reaches, pm, same, cross)
     }
 
     /** Runs up to [steps] tuning passes right away (after a typing test). Returns keys moved. */
@@ -448,6 +582,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         }
         prev = layout
         layout = committed
+        reexpress(old, committed)
         tunes++
         index()
         save()
@@ -456,6 +591,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     fun undoTune(): Boolean {
         val p = prev ?: return false
+        reexpress(HashMap(bySlot), p)
         layout = p
         prev = null
         index()
@@ -467,6 +603,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         base?.let { b -> layout = b.map { it.copy() }.toTypedArray() }
         prev = null
         model.stats.clear()
+        fitSamples.clear()
+        fitHalf.clear()
         index()
         save()
     }
@@ -497,6 +635,14 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         val stats = JSONObject()
         for ((k, v) in model.stats) stats.put(k, ErgoStore.fromDoubles(v.toArray()))
         md.put("stats", stats)
+        val fit = JSONObject()
+        for ((k, v) in fitSamples) {
+            val a = DoubleArray(v.size + 1)
+            a[0] = (fitHalf[k] ?: bySlot[k]?.cluster ?: 0).toDouble()
+            System.arraycopy(v, 0, a, 1, v.size)
+            fit.put(k, ErgoStore.fromDoubles(a))
+        }
+        md.put("fit", fit)
         modes.put(mode.name, md)
         o.put("modes", modes)
         store.save(posture.id, o)
@@ -504,6 +650,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     companion object {
         const val TUNE_EVERY = 150
+        /** Typing-test taps kept per key for its fitted shape (the newest). */
+        const val FIT_KEEP = 120
 
         fun defaultMode(d: DisplayMm): Mode = if (d.widthMm < 100) Mode.FULL else Mode.SPLIT
 

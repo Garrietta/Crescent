@@ -39,7 +39,9 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.Emails
 import com.garrietta.crescent.core.NextLetter
+import com.garrietta.crescent.core.Phrases
 import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.core.SwipeDecoder
 import com.garrietta.crescent.core.WordDict
@@ -51,6 +53,9 @@ import kotlin.math.abs
 
 /** How long after an event learning looks at it: long enough to catch the phone's motion around a tap. */
 private const val LEARN_DELAY_MS = 130L
+/** This person's learned next words and shortcuts, and imports waiting to be taken in. */
+private const val PHRASES_FILE = "phrases.txt"
+const val PHRASES_IMPORT_FILE = "phrases_import.txt"
 
 /**
  * The keyboard service. Connects the fitted layout (ErgoEngine), the view,
@@ -76,6 +81,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     @Volatile private var dict: WordDict? = null
     @Volatile private var corrector: Corrector? = null
     @Volatile private var nextLetter: NextLetter? = null
+    /** Next-word predictions, phrases and shortcuts (touched on the main thread only). */
+    private var phrases: Phrases? = null
+    /** The field asks for an email address or a sign-in name. */
+    private var emailField = false
+    /** The app asked not to learn from this field (incognito tabs and the like). */
+    private var noLearning = false
+    /** What the suggestion row is showing right now, so a tap on it does the right thing. */
+    private var shownIsNext = false
+    private var shownIsEmail = false
     /** Labels everyday letter taps by the word they ended up in (main thread only). */
     private val learner = WordLearner()
     @Volatile private var letterModel: LetterModel? = null
@@ -144,6 +158,14 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 letterModel = lm
                 dict = d
                 nextLetter = NextLetter(d, lm)
+                val ph = Phrases()
+                ph.loadSeed(assets.open("phrases.tsv").use { it.readBytes().toString(Charsets.UTF_8) })
+                val saved = java.io.File(filesDir, PHRASES_FILE)
+                if (saved.exists()) ph.load(saved.readText())
+                main.post {
+                    phrases = ph
+                    takeImports()
+                }
                 corrector = Corrector(d).also { c -> main.post { c.setNeighbours(neighbours()) } }
                 swipeDecoder = SwipeDecoder(d)
                 main.post { kv?.letterModel = lm }
@@ -240,6 +262,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        currentInputConnection?.let { rememberEmail(it) }
+        savePhrases()
         dictation.cancel()
         sensors.stop()
         kv?.cancelAllPointers()
@@ -282,6 +306,12 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_FILTER
         training = info.packageName == packageName && info.privateImeOptions == TrainingBus.MARKER
         allowSuggestions = cls == InputType.TYPE_CLASS_TEXT && !isPassword && !noSuggest && !training
+        val label = ((info.hintText?.toString() ?: "") + " " + (info.fieldName ?: "")).lowercase()
+        emailField = !isPassword && cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            listOf("email", "e-mail", "username", "user name", "sign in", "login", "log in", "account").any { label.contains(it) })
+        noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        takeImports()
         allowAutoCap = cls == InputType.TYPE_CLASS_TEXT && !isPassword && !noSuggest
         page = when (cls) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.SYMBOLS
@@ -472,6 +502,134 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         return try { nl.logProbs(before.substring(i), c1, c2) } catch (_: Exception) { null }
     }
 
+    // ------------------------------------------------------------------ predictions, phrases, addresses
+
+    /** Counts a finished word after the words before it, for next-word predictions. */
+    private fun learnPhrase(typed: String, result: String) {
+        val ph = phrases ?: return
+        if (training || isPassword || noLearning || result.isBlank() || Emails.isEmail(result)) return
+        val ic = currentInputConnection ?: return
+        // the text before the word just finished: its context
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: return
+        // (autocorrect may already have put the corrected word there)
+        val head = when {
+            before.endsWith(result) -> before.dropLast(result.length)
+            typed.isNotEmpty() && before.endsWith(typed) -> before.dropLast(typed.length)
+            else -> before
+        }
+        val ctx = Phrases.context(head)
+        var p2 = ctx[0]
+        var p1 = ctx[1]
+        for (w in result.trim().split(Regex("\\s+"))) {
+            val n = Phrases.norm(w)
+            if (n.isEmpty()) continue
+            ph.learn(p2, p1, n, 1.0)
+            p2 = p1
+            p1 = n
+        }
+    }
+
+    private fun savePhrases() {
+        val ph = phrases ?: return
+        val text = ph.save()
+        bg.execute {
+            try {
+                val f = java.io.File(filesDir, PHRASES_FILE)
+                val tmp = java.io.File(filesDir, "$PHRASES_FILE.tmp")
+                tmp.writeText(text)
+                tmp.renameTo(f)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Words, shortcuts and phrases imported in Settings (from Gboard, say), and a "forget" asked for there. */
+    private fun takeImports() {
+        val ph = phrases ?: return
+        if (prefs.forgetPhrases) {
+            ph.forgetLearned()
+            prefs.forgetPhrases = false
+            savePhrases()
+        }
+        val f = java.io.File(filesDir, PHRASES_IMPORT_FILE)
+        if (!f.exists()) return
+        try {
+            for (line in f.readLines()) {
+                val parts = line.split('\t')
+                when {
+                    parts.size >= 3 && parts[0] == "S" -> ph.putShortcut(parts[1], parts[2])
+                    parts.size >= 2 && parts[0] == "P" -> ph.learnPhrase(parts[1], 5.0)
+                }
+            }
+            f.delete()
+            savePhrases()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** The field holds exactly an email address: remember it for the next sign-in. */
+    private fun rememberEmail(ic: InputConnection) {
+        if (isPassword || training || noLearning) return
+        val text = try {
+            ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.text?.toString()
+        } catch (_: Exception) {
+            null
+        } ?: return
+        val t = text.trim()
+        if (Emails.isEmail(t)) prefs.rememberEmail(t)
+    }
+
+    /** First letter up at the start of a sentence; "i" is always "I". */
+    private fun casedForContext(w: String, sentenceStart: Boolean): String {
+        if (w == "i" || w.startsWith("i'")) return "I" + w.substring(1)
+        return if (sentenceStart && w.isNotEmpty()) w.substring(0, 1).uppercase() + w.substring(1) else w
+    }
+
+    /** Next-word predictions (and a phrase this person clearly types) for an empty word. */
+    private fun showPredictions(): Boolean {
+        val ph = phrases ?: return false
+        val ic = currentInputConnection ?: return false
+        if (!prefs.suggestions || !allowSuggestions || page != Page.LETTERS) return false
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
+        // only right after a space, or at the very start
+        if (before.isNotEmpty() && !before.last().isWhitespace()) return false
+        val ctx = Phrases.context(before)
+        val start = ctx[1] == Phrases.START
+        val list = ArrayList<String>()
+        ph.phrase(ctx[0], ctx[1])?.let { list.add(it) }
+        for (w in ph.predict(ctx[0], ctx[1], "", 4)) {
+            if (list.size >= 3) break
+            if (list.none { it == w || it.startsWith("$w ") }) list.add(w)
+        }
+        if (list.isEmpty()) return false
+        val shownList = list.map { phrase -> phrase.split(' ').mapIndexed { i, w -> casedForContext(w, start && i == 0) }.joinToString(" ") }
+        shown = shownList
+        shownIsClip = false
+        shownIsSwipe = false
+        shownIsEmail = false
+        shownIsNext = true
+        kv?.setSuggestions(shownList, -1)
+        return true
+    }
+
+    /** Addresses for an email or sign-in field, or for a word with an "@" in it. */
+    private fun showEmails(): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (isPassword || training || page != Page.LETTERS) return false
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
+        val token = Emails.token(before)
+        if (!emailField && !token.contains('@')) return false
+        val list = Emails.suggest(token, prefs.rememberedEmails(), emailField, 3)
+        if (list.isEmpty()) return false
+        shown = list
+        shownIsClip = false
+        shownIsSwipe = false
+        shownIsNext = false
+        shownIsEmail = true
+        kv?.setSuggestions(list, -1)
+        return true
+    }
+
     /** Which letters neighbour which on the keyboard as it is now, for autocorrect. */
     private fun neighbours(): Corrector.Neighbours? {
         val lay = engine.layout
@@ -516,6 +674,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     /** A word just ended: [typed] as it was before any correction, [result] what's in the text now. */
     private fun wordDone(typed: String, result: String) {
+        learnPhrase(typed, result)
         if (training || isPassword || typed.isEmpty()) return
         val d = dict
         val lower = result.lowercase()
@@ -789,6 +948,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         autoSpace = false
         maybeAutocorrect(ic, "")
         revert = null
+        rememberEmail(ic)
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val noAction = info == null || (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ||
             action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
@@ -893,6 +1053,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun requestSuggestions() {
         val v = kv ?: return
         if (inlineScroll?.visibility == View.VISIBLE) return
+        shownIsNext = false
+        shownIsEmail = false
+        if (showEmails()) return
         if (!allowSuggestions || !prefs.suggestions || page != Page.LETTERS) {
             showClipOrNothing()
             return
@@ -909,7 +1072,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         shownIsSwipe = false
         if (word.isEmpty()) {
-            showClipOrNothing()
+            // a fresh clipboard first, then what usually comes next
+            val clip = clipText
+            if (clip != null && System.currentTimeMillis() - clipTime < 60_000 && !isPassword) showClipOrNothing()
+            else if (!showPredictions()) showClipOrNothing()
             return
         }
         val d = dict
@@ -920,6 +1086,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         val seq = ++suggestSeq
         val personal = prefs.personalWords()
+        // a shortcut ("omw") offers its phrase; context puts the likely next words first
+        val expansion = phrases?.expand(word)
+        val beforeWord = (ic.getTextBeforeCursor(80, 0)?.toString() ?: "").let { if (it.endsWith(word)) it.dropLast(word.length) else it }
+        val ctx = Phrases.context(beforeWord)
+        val likely = phrases?.predict(ctx[0], ctx[1], word, 2) ?: emptyList()
         // words from the field's hint text (what the app shows on screen), 3+ letters;
         // read here because EditorInfo must not be touched from the background thread
         val hintWords = currentInputEditorInfo?.hintText?.toString()
@@ -934,7 +1105,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             val comps = d.complete(lower, 3)
             // suggestions matching the prefix, top 3: personal words, then hint-text
             // words, then the dictionary
-            val extra = (personal.filter { it.startsWith(lower) } +
+            val extra = (likely.filter { it != lower && d.contains(it) } + personal.filter { it.startsWith(lower) } +
                 hintWords.filter { it.startsWith(lower) })
             main.post {
                 if (seq != suggestSeq) return@post
@@ -943,7 +1114,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 val list = ArrayList<String>()
                 list.add(if (known || auto == null) word else "\"$word\"")
                 var bold = -1
-                if (auto != null && prefs.autocorrect && !rejected.contains(lower)) {
+                if (expansion != null) {
+                    list.add(expansion)
+                    bold = 1
+                } else if (auto != null && prefs.autocorrect && !rejected.contains(lower)) {
                     list.add(matchCase(auto.word, word))
                     bold = 1
                 }
@@ -953,7 +1127,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 }
                 shown = list
                 shownIsClip = false
-                kv?.setSuggestions(if (list.size > 1 || auto != null) list else emptyList(), bold)
+                kv?.setSuggestions(if (list.size > 1 || auto != null || expansion != null) list else emptyList(), bold)
             }
         }
     }
@@ -981,6 +1155,27 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             return
         }
         val choice = shown.getOrNull(index)?.removeSurrounding("\"") ?: return
+        if (shownIsEmail) {
+            // the address replaces what's typed of it
+            val token = Emails.token(ic.getTextBeforeCursor(80, 0)?.toString() ?: "")
+            ic.beginBatchEdit()
+            if (token.isNotEmpty()) ic.deleteSurroundingText(token.length, 0)
+            ic.commitText(choice, 1)
+            ic.endBatchEdit()
+            later { learner.breakWord() }
+            afterEdit()
+            return
+        }
+        if (shownIsNext) {
+            // a predicted word or phrase after the space already typed
+            learnPhrase("", choice)
+            later { learner.breakWord() }
+            ic.commitText("$choice ", 1)
+            autoSpace = true
+            revert = null
+            afterEdit()
+            return
+        }
         val word = currentWord(ic)
         if (shownIsSwipe) {
             later { learner.breakWord() }
@@ -1153,7 +1348,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val dens = resources.displayMetrics.density
         fun px(v: Float) = (v * dens).toInt()
         return try {
-            val chipBg = Icon.createWithResource(this, R.drawable.chip_bg)
+            // chips look like keys: white on the light theme, key grey on the dark one
+            val chipBg = Icon.createWithResource(this, if (t.dark) R.drawable.chip_bg else R.drawable.chip_bg_light)
             val style = InlineSuggestionUi.newStyleBuilder()
                 .setSingleIconChipStyle(ViewStyle.Builder().setBackground(chipBg).setPadding(px(8f), 0, px(8f), 0).build())
                 .setChipStyle(ViewStyle.Builder().setBackground(chipBg).setPadding(px(12f), 0, px(12f), 0).build())
@@ -1181,13 +1377,22 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             return true
         }
         val h = (38 * resources.displayMetrics.density).toInt()
-        for (s in list) {
+        // the saved logins first; pinned chips (a password manager's own button) at the end
+        val ordered = list.filter { !it.info.isPinned } + list.filter { it.info.isPinned }
+        val views = arrayOfNulls<View>(ordered.size)
+        for ((i, s) in ordered.withIndex()) {
             s.inflate(this, Size(ViewGroup.LayoutParams.WRAP_CONTENT, h), mainExecutor) { view ->
                 if (view != null) {
-                    row.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
-                        val m = (3 * resources.displayMetrics.density).toInt()
-                        setMargins(m, 0, m, 0)
-                    })
+                    views[i] = view
+                    // keep the order asked for, whatever order they finish inflating in
+                    row.removeAllViews()
+                    for (v in views) {
+                        if (v == null) continue
+                        row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
+                            val m = (3 * resources.displayMetrics.density).toInt()
+                            setMargins(m, 0, m, 0)
+                        })
+                    }
                 }
             }
         }

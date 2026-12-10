@@ -145,4 +145,35 @@ class Prefs(context: Context) {
         const val GROQ_BASE = "https://api.groq.com/openai/v1"
         const val OPENAI_BASE = "https://api.openai.com/v1"
     }
+
+    // ---- addresses and phrases
+
+    /** Email addresses typed into fields before, with how often (never from password fields). */
+    fun rememberedEmails(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        try {
+            val o = org.json.JSONObject(sp.getString("emails", "{}") ?: "{}")
+            for (k in o.keys()) out[k] = o.optInt(k, 1)
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    fun rememberEmail(address: String) {
+        val m = HashMap(rememberedEmails())
+        val key = m.keys.firstOrNull { it.equals(address, ignoreCase = true) } ?: address
+        m[key] = (m[key] ?: 0) + 1
+        // keep the 20 most used
+        val keep = m.entries.sortedByDescending { it.value }.take(20)
+        val o = org.json.JSONObject()
+        for ((k, v) in keep) o.put(k, v)
+        sp.edit().putString("emails", o.toString()).apply()
+    }
+
+    fun forgetEmails() {
+        sp.edit().remove("emails").apply()
+    }
+
+    /** Set in Settings; the keyboard forgets its learned next words when it next opens. */
+    var forgetPhrases: Boolean get() = bool("forgetPhrases", false); set(v) = setBool("forgetPhrases", v)
 }

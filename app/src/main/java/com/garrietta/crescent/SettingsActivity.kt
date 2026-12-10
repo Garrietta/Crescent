@@ -25,6 +25,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.garrietta.crescent.core.Phrases
 import java.util.Locale
 
 /** Setup checklist, fit controls, typing, AI dictation and appearance - all in one scrolling page. */
@@ -33,6 +34,7 @@ class SettingsActivity : Activity() {
     companion object {
         const val EXTRA_REQUEST_MIC = "request_mic"
         private const val REQ_MIC = 7
+        private const val REQ_GBOARD = 8
     }
 
     private lateinit var prefs: Prefs
@@ -198,7 +200,7 @@ class SettingsActivity : Activity() {
         switchRow(typing, "Show long-press hints", "Hold a key - or flick it down - for the character in its corner.", { prefs.showHints }) { prefs.showHints = it }
         switchRow(typing, "Auto-capitalise", null, { prefs.autoCap }) { prefs.autoCap = it }
         switchRow(typing, "Double-space for period", null, { prefs.doubleSpacePeriod }) { prefs.doubleSpacePeriod = it }
-        switchRow(typing, "Suggestions", "Uses your phone's spell checker.", { prefs.suggestions }) { prefs.suggestions = it }
+        switchRow(typing, "Suggestions", "Corrections and completions while you type, and the next word or a phrase you often use after a space.", { prefs.suggestions }) { prefs.suggestions = it }
         switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it and remembers the word.", { prefs.autocorrect }) { prefs.autocorrect = it }
         switchRow(typing, "Swipe typing", "Slide across the letters to type a word; other matches show above the keys, and backspace removes the whole word.", { prefs.swipeTyping }) { prefs.swipeTyping = it }
         switchRow(typing, "Smart touch", "Taps near the border between two letters go to the one that fits the word you're typing.", { prefs.smartTouch }) { prefs.smartTouch = it }
@@ -220,6 +222,34 @@ class SettingsActivity : Activity() {
             }
         })
         hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · top-left buttons switch layout and open the clipboard · the smiley key opens emoji.")
+
+        // ---------------- words, phrases and sign-in
+        section("Words, phrases & sign-in")
+        val words = card()
+        hint(words, "Crescent learns which words and phrases you use after which, on this phone only (never in password or incognito fields), and remembers email addresses you type so sign-in fields can offer them.")
+        words.addView(button("Import from Gboard") {
+            toast("In Gboard: Settings > Dictionary > Personal dictionary > ⋮ > Export, then pick the file here")
+            try {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "text/plain", "application/octet-stream"))
+                }, REQ_GBOARD)
+            } catch (_: Exception) {
+                toast("No file picker found")
+            }
+        })
+        words.addView(button("Import Android's personal dictionary") { importSystemDictionary() })
+        words.addView(button("Forget learned phrases") {
+            prefs.forgetPhrases = true
+            toast("Learned phrases will be forgotten the next time the keyboard opens")
+        })
+        words.addView(button("Forget saved email addresses") {
+            prefs.forgetEmails()
+            toast("Saved addresses forgotten")
+        })
+        hint(words, "Gboard's personal dictionary brings your words, shortcuts (\"omw\" for \"on my way\") and phrases; what Gboard learned on its own stays inside Gboard. Saved passwords: Crescent shows your password manager's sign-ins above the keys - choose Google or Bitwarden as the autofill service in Android's settings. Google's saved accounts fill with one tap; Bitwarden's appear while its vault is unlocked, with Inline turned on in Bitwarden's autofill settings.")
+        hint(words, "Next-word data: Google Books Ngram frequency lists by orgtre (CC BY 3.0).")
 
         // ---------------- voice
         section("Voice & AI dictation")
@@ -330,6 +360,82 @@ class SettingsActivity : Activity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_GBOARD && resultCode == RESULT_OK) data?.data?.let { importGboard(it) }
+    }
+
+    /** Gboard's exported PersonalDictionary.zip (or the dictionary.txt inside it). */
+    private fun importGboard(uri: android.net.Uri) {
+        Thread {
+            val msg = try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                val text = if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+                    val sb = StringBuilder()
+                    java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+                        var e = z.nextEntry
+                        while (e != null) {
+                            if (!e.isDirectory && e.name.endsWith(".txt")) sb.append(z.readBytes().toString(Charsets.UTF_8)).append('\n')
+                            e = z.nextEntry
+                        }
+                    }
+                    sb.toString()
+                } else {
+                    bytes.toString(Charsets.UTF_8)
+                }
+                val im = Phrases.parseGboard(text)
+                for (w in im.words) prefs.addPersonalWord(w)
+                queueImport(im.shortcuts, im.phrases)
+                if (im.words.isEmpty() && im.shortcuts.isEmpty() && im.phrases.isEmpty()) "Nothing to import in that file"
+                else "Imported ${im.words.size} words, ${im.shortcuts.size} shortcuts and ${im.phrases.size} phrases"
+            } catch (e: Exception) {
+                "Couldn't read that file"
+            }
+            runOnUiThread { toast(msg) }
+        }.start()
+    }
+
+    /** Android's own personal dictionary (words and their shortcuts), readable by the active keyboard. */
+    private fun importSystemDictionary() {
+        Thread {
+            val msg = try {
+                var words = 0
+                val shortcuts = HashMap<String, String>()
+                contentResolver.query(
+                    android.provider.UserDictionary.Words.CONTENT_URI,
+                    arrayOf(android.provider.UserDictionary.Words.WORD, android.provider.UserDictionary.Words.SHORTCUT),
+                    null, null, null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val w = c.getString(0)?.trim() ?: continue
+                        if (w.isEmpty()) continue
+                        val sc = c.getString(1)?.trim()
+                        if (!sc.isNullOrEmpty()) shortcuts[sc] = w else if (!w.contains(' ')) {
+                            prefs.addPersonalWord(w)
+                            words++
+                        }
+                    }
+                }
+                queueImport(shortcuts, emptyList())
+                if (words == 0 && shortcuts.isEmpty()) "Android's personal dictionary is empty (or Crescent isn't the active keyboard)"
+                else "Imported $words words and ${shortcuts.size} shortcuts"
+            } catch (_: Exception) {
+                "Android didn't allow reading its personal dictionary - make Crescent the active keyboard and try again"
+            }
+            runOnUiThread { toast(msg) }
+        }.start()
+    }
+
+    /** Shortcuts and phrases for the keyboard to take in the next time it opens. */
+    private fun queueImport(shortcuts: Map<String, String>, phrases: List<String>) {
+        if (shortcuts.isEmpty() && phrases.isEmpty()) return
+        val sb = StringBuilder()
+        for ((k, v) in shortcuts) sb.append("S\t").append(k.replace('\t', ' ')).append('\t').append(v.replace('\t', ' ').replace('\n', ' ')).append('\n')
+        for (p in phrases) sb.append("P\t").append(p.replace('\t', ' ').replace('\n', ' ')).append('\n')
+        synchronized(this) { java.io.File(filesDir, PHRASES_IMPORT_FILE).appendText(sb.toString()) }
+    }
 
     // ------------------------------------------------------------------ widgets
 

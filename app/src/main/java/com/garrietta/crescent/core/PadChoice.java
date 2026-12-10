@@ -24,6 +24,12 @@ import java.util.Map;
  *
  * A letter moves only when the evidence is clear: enough measured pairs, and the other half
  * winning by a real margin. The verdicts, moves or not, carry a plain-language reason.
+ *
+ * <p>A letter typed by either thumb (Garrett, Dec 10: "I might prefer to type the Y key on both
+ * sides") goes on both halves: when the test sees it pressed on its own half and reached for on
+ * the other often enough that neither is a fluke, a second key for it is added on the other half,
+ * so both habits type it. A shared letter goes back to one half when one of its keys is hardly
+ * ever used.
  */
 public final class PadChoice {
     private PadChoice() {}
@@ -37,6 +43,14 @@ public final class PadChoice {
     public static final int MIN_REACHES = 2;
     /** The other half must win by this fraction of the letter's typing time. */
     public static final double MARGIN = 0.04;
+    /** Share of a letter's presses that must go to each half before it is put on both. */
+    public static final double SHARE_LO = 0.15;
+    /** Presses of a shared letter needed before one of its keys can be judged unused. */
+    public static final int MIN_SHARED_PRESSES = 12;
+    /** A shared letter's key used less than this share of the time is taken away. */
+    public static final double UNSHARE = 0.08;
+    /** Verdict halves: left, right, or both. */
+    public static final int LEFT = 0, RIGHT = 1, BOTH = 2;
 
     /** English letter pairs (a-z, then space at 26), per million pairs: [first * 27 + second]. */
     static final int[] BIGRAMS = {18,1398,2687,2344,73,555,1273,166,2008,70,1046,6554,2088,12937,27,1143,15,6915,5596,8772,858,1716,434,102,2163,131,6093,1301,82,26,10,4029,2,1,6,718,52,1,1264,20,5,1554,4,1,758,225,61,1520,22,4,0,1009,0,308,3431,9,402,14,3438,4,5,3387,1338,1,1398,941,8,9,4455,7,19,905,131,2186,792,1,1,0,198,3,881,1295,20,29,299,4207,21,152,21,2554,20,6,187,91,55,1523,12,5,610,798,12,731,115,50,0,389,1,16596,5235,239,2549,6435,2859,828,630,144,1012,16,182,3310,1993,7871,674,1005,193,12180,7254,2940,145,1762,878,1109,1080,32,35807,1032,8,9,2,1478,904,6,0,1812,0,1,356,4,1,3519,1,0,1466,31,577,720,0,4,1,48,0,6263,1029,12,1,14,2619,7,174,1691,941,0,2,335,29,353,1493,6,0,1113,374,73,588,0,4,0,135,1,6562,6777,29,10,33,18385,8,0,9,5351,0,1,73,52,140,3626,6,5,512,94,1033,382,2,24,0,323,2,4619,1471,428,3650,1915,2113,1363,1769,6,52,10,663,3006,1842,16183,3606,520,45,1928,7140,7189,63,1569,4,128,2,274,2793,216,0,0,1,246,1,0,0,32,1,1,0,0,0,450,2,0,7,1,0,799,0,0,0,0,0,34,131,6,2,7,2257,16,16,16,1077,1,3,77,8,457,50,8,0,22,477,8,23,0,12,0,71,0,2410,3103,61,65,1756,5208,314,29,7,4034,0,216,4531,160,22,2694,193,0,90,969,643,690,164,128,0,2588,1,6026,3473,563,31,6,5536,28,6,3,1926,1,1,19,556,56,2192,1208,0,117,460,9,688,3,5,1,892,0,2912,1936,31,1988,8488,4728,316,7499,46,1974,87,688,422,139,639,3214,25,16,42,2483,5532,461,274,30,11,818,18,15445,417,553,842,1234,244,5625,492,164,694,56,703,2132,3694,10052,1967,1586,1,8165,1711,3095,7997,1258,2644,95,263,20,9298,1870,9,19,27,2854,8,12,430,835,0,5,1886,77,6,1919,892,0,2358,338,464,624,2,3,0,97,0,1660,3,2,1,0,0,0,0,0,3,0,0,1,0,0,0,0,0,0,0,0,660,0,0,0,0,0,21,3604,124,598,1168,11234,195,546,62,4070,2,711,575,806,943,4345,190,4,736,2554,2211,812,368,85,3,1665,2,11334,1459,47,815,44,5509,77,20,2210,3065,1,288,350,315,70,3049,1077,46,38,2155,7160,1604,5,182,0,282,0,21526,3143,55,315,17,6861,46,12,22256,6552,1,2,593,159,70,7854,37,1,2363,1966,1200,1292,37,498,3,1165,14,18621,663,456,1076,533,809,106,862,13,575,2,55,1957,716,2502,36,1112,1,3570,3227,3181,3,13,1,17,162,17,2018,594,0,1,5,5775,1,1,1,1621,0,0,3,1,0,372,4,0,4,17,2,8,1,1,0,35,0,99,3041,10,7,24,2570,12,1,2676,2910,1,12,69,5,555,1681,3,0,208,262,30,3,0,6,0,20,0,2131,132,3,129,1,102,5,0,18,153,0,0,2,1,0,9,328,1,0,1,268,30,2,1,5,15,0,322,111,92,55,35,908,11,8,2,309,0,1,97,117,59,2951,111,0,42,687,168,14,1,51,0,0,7,11080,91,1,0,0,245,0,1,3,93,0,0,7,0,0,48,0,0,1,1,0,8,1,0,0,34,27,57,21607,8744,8657,5386,4074,7791,4039,8158,14026,1472,1172,4943,7810,4366,11691,6915,336,4793,12442,28315,2170,1229,11186,54,3466,71,0};
@@ -76,20 +90,27 @@ public final class PadChoice {
     public static final class Verdict {
         public final int row;
         public final char letter;
-        /** The half it is on now, and the half it should be on. */
+        /** The half it is on now, and the half it should be on ({@link #LEFT}, {@link #RIGHT}, {@link #BOTH}). */
         public final int from, to;
         /** Split points after this verdict. */
         public final int newSplit;
+        /** Whether the row's split letter is on both halves after this verdict. */
+        public final boolean newShared;
         /** Estimated time saved, ms per 100 times the letter is typed (0 when it stays). */
         public final double savedMsPer100;
         public final String why;
 
         Verdict(int row, char letter, int from, int to, int newSplit, double saved, String why) {
+            this(row, letter, from, to, newSplit, false, saved, why);
+        }
+
+        Verdict(int row, char letter, int from, int to, int newSplit, boolean newShared, double saved, String why) {
             this.row = row;
             this.letter = letter;
             this.from = from;
             this.to = to;
             this.newSplit = newSplit;
+            this.newShared = newShared;
             this.savedMsPer100 = saved;
             this.why = why;
         }
@@ -107,13 +128,30 @@ public final class PadChoice {
         public final Map<Character, int[]> pressesAndMisses;
         /** Time between letters, ms: same half and opposite halves. */
         public final List<Long> same, cross;
+        /** Presses meant for each letter that landed on the left and on the right half. */
+        public final Map<Character, int[]> sides;
 
         public Evidence(Map<Character, Integer> reaches, Map<Character, int[]> pressesAndMisses,
                         List<Long> same, List<Long> cross) {
+            this(reaches, pressesAndMisses, same, cross, new java.util.HashMap<>());
+        }
+
+        public Evidence(Map<Character, Integer> reaches, Map<Character, int[]> pressesAndMisses,
+                        List<Long> same, List<Long> cross, Map<Character, int[]> sides) {
             this.reaches = reaches;
             this.pressesAndMisses = pressesAndMisses;
             this.same = same;
             this.cross = cross;
+            this.sides = sides;
+        }
+
+        /** Presses for c on {left, right}: measured per half, or (older evidence) own half + reaches. */
+        int[] sidesOf(char c, int pad) {
+            int[] sd = sides.get(c);
+            if (sd != null) return sd;
+            int[] pm = pressesAndMisses.get(c);
+            int own = pm == null ? 0 : pm[0], away = reaches.getOrDefault(c, 0);
+            return pad == 0 ? new int[]{own, away} : new int[]{away, own};
         }
     }
 
@@ -140,6 +178,14 @@ public final class PadChoice {
      * @param split current split points (letters of each row on the left half)
      */
     public static List<Verdict> decide(int[] split, Evidence ev) {
+        return decide(split, null, ev);
+    }
+
+    /**
+     * As above, for split points where {@code shared[r]} puts row r's split letter (the last
+     * one on the left) on both halves.
+     */
+    public static List<Verdict> decide(int[] split, boolean[] shared, Evidence ev) {
         List<Verdict> out = new ArrayList<>();
         split = split.clone();
         double tSame = median(ev.same), tCross = median(ev.cross);
@@ -155,8 +201,12 @@ public final class PadChoice {
         for (int r = 0; r < 3; r++) {
             String row = ROWS[r];
             int s = split[r];
-            Verdict best = null;
-            double bestGain = -Double.MAX_VALUE;
+            if (shared != null && r < shared.length && shared[r]) {
+                out.add(sharedVerdict(r, s, ev));
+                continue;
+            }
+            Verdict best = null, share = null;
+            double bestGain = -Double.MAX_VALUE, shareBest = -Double.MAX_VALUE;
             for (int side = 0; side < 2; side++) {
                 int i = side == 0 ? s - 1 : s;               // last letter on the left / first on the right
                 int ns = side == 0 ? s - 1 : s + 1;
@@ -185,13 +235,69 @@ public final class PadChoice {
                     best = v;
                     bestGain = gain;
                 }
+                // typed by both thumbs: a key on each half may beat either single place
+                int[] sd = ev.sidesOf(c, from);
+                int ownPresses = sd[from], away = sd[to], n = ownPresses + away;
+                int nsShared = side == 0 ? s : s + 1;
+                // (when both thumbs really are used, moving it would just turn one habit into typos)
+                if (ownPresses >= MIN_REACHES && away >= MIN_REACHES && n > 0
+                        && away >= SHARE_LO * n && ownPresses >= SHARE_LO * n
+                        && nsShared >= MIN_LEFT[r] && nsShared <= MAX_LEFT[r]) {
+                    double costBoth = costShared(c, split, (hereRate + thereRate) / 2, rhythm, tSame, tCross, fix);
+                    double shareGain = use > 0 ? (costNow - costBoth) / use : 0;
+                    if (costBoth < costNow - MARGIN * use && shareGain > shareBest) {
+                        String whyBoth = c + " goes on both pads: you typed it with your " + (from == 0 ? "left" : "right")
+                                + " thumb " + ownPresses + (ownPresses == 1 ? " time" : " times") + " and reached for it with your "
+                                + (from == 0 ? "right" : "left") + " " + away + (away == 1 ? " time" : " times")
+                                + ", so either thumb gets its own key";
+                        share = new Verdict(r, c, from, BOTH, nsShared, true, (costNow - costBoth) / unigram(c) * 100, whyBoth);
+                        shareBest = shareGain;
+                    }
+                }
             }
+            if (share != null) best = share;
             if (best != null) {
                 out.add(best);
                 if (best.moves()) split[r] = best.newSplit; // later rows see this move
             }
         }
         return out;
+    }
+
+    /** A row whose split letter is on both halves: keep it there, or take away the key hardly used. */
+    static Verdict sharedVerdict(int r, int s, Evidence ev) {
+        char c = ROWS[r].charAt(s - 1);
+        int[] sd = ev.sides.getOrDefault(c, new int[2]);
+        int n = sd[0] + sd[1];
+        if (n >= MIN_SHARED_PRESSES) {
+            int keep = sd[0] >= sd[1] ? LEFT : RIGHT;
+            int rare = sd[1 - keep];
+            int ns = keep == LEFT ? s : s - 1;
+            if (rare < UNSHARE * n && ns >= MIN_LEFT[r]) {
+                String why = c + " goes back to the " + (keep == LEFT ? "left" : "right") + " pad only: you typed it there "
+                        + sd[keep] + " of " + n + " times";
+                return new Verdict(r, c, BOTH, keep, ns, false, 0, why);
+            }
+        }
+        String why = n == 0 ? c + " stays on both pads: not enough presses yet"
+                : c + " stays on both pads: left thumb " + sd[0] + (sd[0] == 1 ? " time" : " times")
+                + ", right thumb " + sd[1] + (sd[1] == 1 ? " time" : " times");
+        return new Verdict(r, c, BOTH, BOTH, s, true, 0, why);
+    }
+
+    /** Cost (ms per million letters) of a letter on both halves: each pair typed by whichever thumb is quicker. */
+    static double costShared(char c, int[] split, double missRate, boolean rhythm, double tSame, double tCross, double fix) {
+        double total = 0;
+        if (rhythm) {
+            double quick = Math.min(tSame, tCross);
+            for (int j = 0; j < 26; j++) {
+                char o = (char) ('a' + j);
+                int f = bigram(c, o) + bigram(o, c);
+                if (f == 0 || padOf(o, split) < 0) continue;
+                total += f * quick;
+            }
+        }
+        return total + unigram(c) * missRate * fix;
     }
 
     /**

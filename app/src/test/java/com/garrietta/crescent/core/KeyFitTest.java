@@ -155,4 +155,74 @@ public final class KeyFitTest {
         double t = l2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / l2));
         return Math.hypot(ax + t * ex - px, ay + t * ey - py);
     }
+
+    @Test
+    public void curvatureSmoothingIronsRipplesAndKeepsTheShape() {
+        // a 4 mm circle with a fine ripple on it
+        int n = 400;
+        double[] wavy = new double[2 * n];
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * i / n, r = 4 + 0.12 * Math.sin(24 * a);
+            wavy[2 * i] = 50 + r * Math.cos(a);
+            wavy[2 * i + 1] = 20 + r * Math.sin(a);
+        }
+        double[] sm = KeyFit.smoothCurvature(wavy, 0.1, KeyFit.CURVE_SMOOTH);
+        double lo = Double.MAX_VALUE, hi = 0, cx = 0, cy = 0;
+        int m = sm.length / 2;
+        for (int i = 0; i < m; i++) { cx += sm[2 * i]; cy += sm[2 * i + 1]; }
+        cx /= m; cy /= m;
+        for (int i = 0; i < m; i++) {
+            double r = Math.hypot(sm[2 * i] - 50, sm[2 * i + 1] - 20);
+            lo = Math.min(lo, r);
+            hi = Math.max(hi, r);
+        }
+        assertTrue("ripple left: " + (hi - lo), hi - lo < 0.08);
+        assertEquals(50, cx, 0.05);
+        assertEquals(20, cy, 0.05);
+        assertEquals(KeyFit.area(wavy), KeyFit.area(sm), 0.02 * KeyFit.area(wavy));
+        // a big lobe is shape, not ripple: it survives
+        double[] lobe = new double[2 * n];
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * i / n, r = 4 + 1.5 * Math.exp(-Math.pow((a - Math.PI) / 0.6, 2));
+            lobe[2 * i] = r * Math.cos(a);
+            lobe[2 * i + 1] = r * Math.sin(a);
+        }
+        double[] ls = KeyFit.smoothCurvature(lobe, 0.1, KeyFit.CURVE_SMOOTH);
+        double minX = 0;
+        for (int i = 0; i < ls.length; i += 2) minX = Math.min(minX, ls[i]);
+        assertTrue("lobe reach " + minX, minX < -5.0);
+    }
+
+    @Test
+    public void aWholeReshapedHalfNeverOverlapsAndLabelsFitInside() {
+        // a 3 x 5 block of keys, every key with its own off-centre tap cloud
+        java.util.List<LayoutSolver.Placed> ks = new java.util.ArrayList<>();
+        Map<String, double[]> s = new HashMap<>();
+        Map<String, Double> f = new HashMap<>();
+        Random rnd = new Random(11);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 5; c++) {
+                String slot = "k" + r + c;
+                ks.add(new LayoutSolver.Placed(slot, 20 + c * P + r * P / 2, 40 - r * H, 0.04 * c, P, H, 0, r, c));
+                f.put(slot, 1.0);
+                s.put(slot, cloud(40, rnd.nextGaussian() * 1.5, rnd.nextGaussian() * 1.2, 1.2 + rnd.nextDouble(), rnd.nextLong()));
+            }
+        }
+        LayoutSolver.Placed[] keys = ks.toArray(new LayoutSolver.Placed[0]);
+        KeyFit.Result r = KeyFit.fit(keys, s, f, false, GAP, P);
+        assertTrue(r.shapes.size() >= 10);
+        java.util.List<String> slots = new java.util.ArrayList<>(r.shapes.keySet());
+        for (String a : slots) {
+            double[] pa = r.shapes.get(a);
+            double[] an = r.anchors.get(a);
+            assertEquals("anchor carries its room", 3, an.length);
+            assertTrue(an[2] > 1.0);
+            assertTrue("label inside " + a, inside(pa, an[0], an[1]));
+            for (String b : slots) {
+                if (a.equals(b)) continue;
+                double[] pb = r.shapes.get(b);
+                for (int i = 0; i < pa.length; i += 2) assertFalse(a + " overlaps " + b, inside(pb, pa[i], pa[i + 1]));
+            }
+        }
+    }
 }

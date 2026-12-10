@@ -101,6 +101,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var shape: FloatArray? = null
         /** Shared-geometry entry for this key; null when no KeyGeometry was built. */
         var geo: KeyGeometry.KeyEntry? = null
+        /** Room around the label inside a fitted keycap, px (NaN: an ordinary key). */
+        var labelRoom = Float.NaN
         /** Press state seen by the last frame, and when the key was let go (for the release fade). */
         var wasPressed = false
         var releasedAt = 0L
@@ -310,6 +312,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var geometryH = 0
     private var geometryGap = Float.NaN
     private var geometryFitted: KeyFit.Result? = null
+    private var geometryTileMode = false
     /** Key shapes fitted to the typing test's taps (keycap mode only); null when there are none. */
     private var fitted: KeyFit.Result? = null
     private var rebuildFitted: KeyFit.Result? = null
@@ -573,15 +576,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // fitted shapes only replace keycaps; tiles keep their own look
         val fit = if (useTiles) null else fitted
         if (geometry != null && placed === geometryPlaced && tilesMm === geometryTiles && arcs === geometryArcs &&
-            width == geometryW && height == geometryH && assumedGapMm == geometryGap && fit === geometryFitted) return
+            width == geometryW && height == geometryH && assumedGapMm == geometryGap && fit === geometryFitted &&
+            useTiles == geometryTileMode) return
         val d = display ?: return
         geometry = KeyGeometry.build(
             placed, tilesMm, arcs, d.pxPerMmX, d.pxPerMmY,
             width.toFloat(), height.toFloat(),
             (stripH / d.pxPerMmY).toDouble(), assumedGapMm.toDouble(),
             fit,
+            useTiles,
         )
         geometryFitted = fit
+        geometryTileMode = useTiles
         geometryPlaced = placed
         geometryTiles = tilesMm
         geometryArcs = arcs
@@ -674,6 +680,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (geoEntry != null) {
             k.labelX = geoEntry.labelPx.x - loc[0]
             k.labelY = geoEntry.labelPx.y
+            val room = geoEntry.labelRoomMm
+            k.labelRoom = if (room.isFinite()) (room * (display?.pxPerMmX ?: 0f)).toFloat() else Float.NaN
         } else {
             k.labelX = k.cx
             k.labelY = k.cy
@@ -1504,9 +1512,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             k.cap.kind == KeyKind.ENTER -> t.accentText
             else -> t.text
         }
-        // labels follow the key's smaller side, so narrow keys don't crowd their letter
-        val ih = min(k.h * 0.84f, k.w * 0.95f)
-        val s = min(k.w * 0.86f, ih)
+        // labels follow the key's smaller side, so narrow keys don't crowd their letter; in a
+        // fitted shape they also fit the room around the label point
+        val room = k.labelRoom
+        val ih = if (room.isFinite()) min(min(k.h * 0.84f, k.w * 0.95f), room * 2.4f) else min(k.h * 0.84f, k.w * 0.95f)
+        val s = if (room.isFinite()) min(min(k.w * 0.86f, ih), room * 2.6f) else min(k.w * 0.86f, ih)
         icon.color = fg
         icon.strokeWidth = max(dp(1.6f), s * 0.055f)
         when (k.cap.kind) {
@@ -1520,7 +1530,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 if (showHints && hint != null) {
                     text.color = t.textDim
                     text.textSize = ih * 0.2f
-                    c.drawText(hint, x + k.w * 0.3f, y - k.h * 0.26f + text.textSize * 0.35f, text)
+                    if (room.isFinite()) {
+                        // up and right of the label, inside the circle that fits there
+                        c.drawText(hint, x + room * 0.62f, y - room * 0.62f + text.textSize * 0.35f, text)
+                    } else {
+                        c.drawText(hint, x + k.w * 0.3f, y - k.h * 0.26f + text.textSize * 0.35f, text)
+                    }
                 }
             }
             KeyKind.SHIFT -> Icons.shift(c, x, y, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
@@ -2075,7 +2090,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val tr = p.trail
             if (tr != null) {
                 tr.add(x); tr.add(y)
-                listener.onSwipe(tr.toFloatArray(), letterCenters(), letterKeyWidth())
+                var sx = 0f
+                var sy = 0f
+                for (i in 0 until tr.size / 2) { sx += tr[2 * i]; sy += tr[2 * i + 1] }
+                val np = maxOf(1, tr.size / 2)
+                listener.onSwipe(tr.toFloatArray(), letterCenters(sx / np, sy / np), letterKeyWidth())
             }
             return
         }
@@ -2113,9 +2132,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.longPress?.let { mainHandler.removeCallbacks(it) }
     }
 
-    private fun letterCenters(): Map<Char, FloatArray> {
+    /** Letter -> key centre; a letter on both halves uses the key nearer the swipe ([tx], [ty]). */
+    private fun letterCenters(tx: Float, ty: Float): Map<Char, FloatArray> {
         val m = HashMap<Char, FloatArray>()
-        for (k in keys) if (isLetterKey(k)) m[k.cap.label[0].lowercaseChar()] = floatArrayOf(k.labelX, k.labelY)
+        for (k in keys) {
+            if (!isLetterKey(k)) continue
+            val c = k.cap.label[0].lowercaseChar()
+            val old = m[c]
+            if (old == null || hypot(k.labelX - tx, k.labelY - ty) < hypot(old[0] - tx, old[1] - ty)) m[c] = floatArrayOf(k.labelX, k.labelY)
+        }
         return m
     }
 

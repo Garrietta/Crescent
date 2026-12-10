@@ -55,6 +55,10 @@ class Prefs(context: Context) {
             sp.getInt("split2", if (splitBRight) 4 else 5),
         )
         set(v) = sp.edit().putInt("split0", v[0]).putInt("split1", v[1]).putInt("split2", v[2]).apply()
+    /** Rows whose split letter (the last one on the left) is on both halves, for either thumb. */
+    var splitShared: BooleanArray
+        get() = booleanArrayOf(bool("share0", false), bool("share1", false), bool("share2", false))
+        set(v) = sp.edit().putBoolean("share0", v[0]).putBoolean("share1", v[1]).putBoolean("share2", v[2]).apply()
     var shapedBackground: Boolean get() = bool("shaped", true); set(v) = setBool("shaped", v)
     /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
     var tileKeys: Boolean get() = bool("tileKeys", false); set(v) = setBool("tileKeys", v)

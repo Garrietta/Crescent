@@ -27,6 +27,16 @@ public final class Templates {
     private Templates() {}
 
     public static final String SPACE = "r3c3";
+    /**
+     * Suffix of a letter's second key on the other half of the split keyboard, when the letter
+     * at the split is typed by either thumb: "r0c5d" is a second y.
+     */
+    public static final String TWIN = "d";
+
+    /** The slot a twin copies ("r0c5d" -> "r0c5"); any other slot unchanged. */
+    public static String original(String slot) {
+        return slot.endsWith(TWIN) ? slot.substring(0, slot.length() - TWIN.length()) : slot;
+    }
     public static final String SPACE_L = "r3c3L";
     public static final String SPACE_R = "r3c3R";
 
@@ -45,6 +55,7 @@ public final class Templates {
 
     /** Default usage weight for a slot (before personal statistics exist). */
     public static double defaultFreq(String slot) {
+        slot = original(slot);
         int row = slot.charAt(1) - '0';
         String rest = slot.substring(3);
         if (slot.startsWith(SPACE)) return slot.length() > 4 ? 2.2 : 3.2;
@@ -148,9 +159,21 @@ public final class Templates {
      * r2 0.5-4.75, r3 0.5-5. The halves' widest rows differ by half a key.
      */
     public static KeySpec[] split(int[] split) {
+        return split(split, null);
+    }
+
+    /**
+     * As {@link #split(int[])}; where {@code shared[r]} is true, the last left letter of row r
+     * is also on the right half, as the first key of that row (slot + {@link #TWIN}).
+     */
+    public static KeySpec[] split(int[] split, boolean[] shared) {
         int s0 = (int) Geo.clamp(split[0], 2, ROW0 - 2);
         int s1 = (int) Geo.clamp(split[1], 2, ROW1 - 2);
         int s2 = (int) Geo.clamp(split[2], 1, ROW2 - 1);
+        // where each row's letters start on the right half
+        int t0 = s0 - (shared != null && shared.length > 0 && shared[0] ? 1 : 0);
+        int t1 = s1 - (shared != null && shared.length > 1 && shared[1] ? 1 : 0);
+        int t2 = s2 - (shared != null && shared.length > 2 && shared[2] ? 1 : 0);
         List<KeySpec> k = new ArrayList<>();
         // ---- left half: same x as a full keyboard
         for (int c = 0; c < s0; c++) add(k, "r0c" + c, 0, 0, 0.5 + c, 1, 0);
@@ -164,15 +187,15 @@ public final class Templates {
         add(k, SPACE_L, 0, 3, 4.075, 1.85, 0);
 
         // ---- right half: full-keyboard x shifted so its inner edge starts near 0
-        double origin = Math.min(s0, Math.min(0.5 + s1, 1.5 + s2));
-        for (int c = s0; c < ROW0; c++) add(k, "r0c" + c, 1, 0, 0.5 + c - origin, 1, 1);
-        for (int c = s1; c < ROW1; c++) add(k, "r1c" + c, 1, 1, 1.0 + c - origin, 1, 1);
-        for (int c = s2; c < ROW2; c++) add(k, "r2c" + (c + 1), 1, 2, 2.0 + c - origin, 1, 1);
+        double origin = Math.min(t0, Math.min(0.5 + t1, 1.5 + t2));
+        for (int c = t0; c < ROW0; c++) add(k, "r0c" + c + (c < s0 ? TWIN : ""), 1, 0, 0.5 + c - origin, 1, 1);
+        for (int c = t1; c < ROW1; c++) add(k, "r1c" + c + (c < s1 ? TWIN : ""), 1, 1, 1.0 + c - origin, 1, 1);
+        for (int c = t2; c < ROW2; c++) add(k, "r2c" + (c + 1) + (c < s2 ? TWIN : ""), 1, 2, 2.0 + c - origin, 1, 1);
         // Backspace at the end of the right half's bottom letter row (1.25 wide)
         double lastLetterRight = 2.0 + (ROW2 - 1) - origin + 0.5; // right edge of the last bottom-row letter
         add(k, "r2c8", 1, 2, lastLetterRight + 1.25 / 2, 1.25, 1);
         // right bottom row (widths in key units): space 1.85, period 1.0, Enter 1.65, from the inner edge
-        double inner = 1.5 + s2 - origin;      // left edge of the right half's bottom letter row
+        double inner = 1.5 + t2 - origin;      // left edge of the right half's bottom letter row
         add(k, SPACE_R, 1, 3, inner + 0.925, 1.85, 1);
         add(k, "r3c4", 1, 3, inner + 1.85 + 0.5, 1.0, 1);
         add(k, "r3c5", 1, 3, inner + 2.85 + 0.825, 1.65, 1);
@@ -184,6 +207,11 @@ public final class Templates {
     }
 
     public static KeySpec[] forMode(LayoutSolver.Mode mode, int[] split) {
-        return mode == LayoutSolver.Mode.SPLIT ? split(split) : full(split);
+        return forMode(mode, split, null);
+    }
+
+    /** {@code shared}: rows whose split letter is on both halves (split keyboard only). */
+    public static KeySpec[] forMode(LayoutSolver.Mode mode, int[] split, boolean[] shared) {
+        return mode == LayoutSolver.Mode.SPLIT ? split(split, shared) : full(split);
     }
 }

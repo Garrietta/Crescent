@@ -52,6 +52,19 @@ public final class KeyFit {
     public static final double NEIGHBOUR = 0.01;
     /** Usage weighting: share ∝ frequency^this (mild, so no key bullies its neighbours). */
     public static final double PRIOR_POWER = 0.5;
+    /**
+     * How far the shapes are smoothed, mm: each spot goes to the key that owns most of the
+     * spots around it (Gaussian-weighted), so notches and lumps smaller than about this
+     * disappear while the overall shape stays. Neighbours share the same smoothed borders,
+     * so smoothing never makes keys overlap.
+     */
+    public static final double SMOOTH = 1.3;
+    /**
+     * Final polish of each outline, mm: the line's curvature at every point is averaged with
+     * its nearest neighbours along the line over about this length, and the outline rebuilt
+     * from it, so small ripples go and the shape's own curves stay.
+     */
+    public static final double CURVE_SMOOTH = 1.2;
 
     public static final class Result {
         /** Fitted keycap outline (mm, y up) for each reshaped key. */
@@ -245,7 +258,6 @@ public final class KeyFit {
             int x1 = Math.min(W - 1, cx + rr), y1 = Math.min(H - 1, cy + rr);
             int ww = x1 - x0 + 1, wh = y1 - y0 + 1;
             double ox = minX + x0 * RES, oy = minY + y0 * RES;
-            boolean[] cap = component(own, W, x0, y0, ww, wh, cx - x0, cy - y0, i);
             boolean[] comp = component(label, W, x0, y0, ww, wh, cx - x0, cy - y0, i);
             boolean[] hit = new boolean[ww * wh];
             int rectArea = 0, capArea = 0, diff = 0;
@@ -258,7 +270,6 @@ public final class KeyFit {
                     double u = m.u(x, y), v = m.v(x, y);
                     double au = Math.abs(u), av = Math.abs(v);
                     if (au <= m.hw && av <= m.hh) rectArea++;
-                    if (cap[p]) capArea++;
                     if ((own[gp] == i) != (own0[gp] == i)) diff++;
                     hit[p] = comp[p] && ((au <= m.hw + slop && av <= m.hh + slop) || m.inCloud(x, y, 2.5));
                 }
@@ -269,22 +280,36 @@ public final class KeyFit {
             if (diff >= CHANGE * rectArea) changedAny = true;
             // second pass below: a neighbour that gains what a reshaped key gives up must be
             // redrawn too, even when its own change is small
-            pending.add(new Object[]{m, cap, ww, wh, ox, oy, diff / (double) rectArea, (capArea - rectArea) / (double) rectArea});
+            pending.add(new Object[]{i, x0, y0, ww, wh, diff / (double) rectArea, rectArea});
         }
         if (changedAny) {
+            // the keys that get a new outline (the rest keep their exact rectangles)
+            boolean[] redraw = new boolean[nk];
+            for (Object[] pd : pending) if ((Double) pd[5] >= NEIGHBOUR) redraw[(Integer) pd[0]] = true;
+            int[] shown = smoothOwners(own, W, H, redraw, nk, minX, minY, ms);
             for (Object[] pd : pending) {
-                Model m = (Model) pd[0];
-                if ((Double) pd[6] < NEIGHBOUR) continue; // no real change: keeps its exact rectangle
-                boolean[] cap = (boolean[]) pd[1];
-                int ww = (Integer) pd[2], wh = (Integer) pd[3];
-                double ox = (Double) pd[4], oy = (Double) pd[5];
+                int i = (Integer) pd[0];
+                if (!redraw[i]) continue;
+                Model m = ms[i];
+                int x0 = (Integer) pd[1], y0 = (Integer) pd[2], ww = (Integer) pd[3], wh = (Integer) pd[4];
+                double ox = minX + x0 * RES, oy = minY + y0 * RES;
+                int cx = (int) Math.round((m.k.x - minX) / RES), cy = (int) Math.round((m.k.y - minY) / RES);
+                if (shown[cy * W + cx] != i) continue;
+                boolean[] cap = component(shown, W, x0, y0, ww, wh, cx - x0, cy - y0, i);
+                // how much it grew or shrank is measured before smoothing, so rounder corners
+                // never read as a key giving up ground
+                int capArea = 0;
+                if (own[cy * W + cx] == i) {
+                    for (boolean b : component(own, W, x0, y0, ww, wh, cx - x0, cy - y0, i)) if (b) capArea++;
+                }
                 double hwIn = Math.max(0.5, m.hw - gap), hhIn = Math.max(0.5, m.hh - gap);
                 double radius = Math.min(8.0 * 25.4 / 160.0, 0.36 * Math.min(hwIn, hhIn));
                 double[] shape = rounded(cap, ww, wh, gap, radius, ox, oy);
                 if (shape == null) continue;
                 res.shapes.put(m.k.slot, shape);
-                res.change.put(m.k.slot, (Double) pd[7]);
-                res.anchors.put(m.k.slot, anchor(cap, ww, wh, m, ox, oy));
+                int rectArea = (Integer) pd[6];
+                res.change.put(m.k.slot, (capArea - rectArea) / (double) rectArea);
+                res.anchors.put(m.k.slot, anchor(cap, ww, wh, gap, ox, oy));
             }
         }
         if (!changedAny) {
@@ -347,16 +372,113 @@ public final class KeyFit {
         return out;
     }
 
-    /** A label point: the key centre if it has room, else the roomiest point of the keycap. */
-    private static double[] anchor(boolean[] cap, int W, int H, Model m, double minX, double minY) {
+    /**
+     * Where the label goes, and how much room it has: {x, y, r}. Among the spots with nearly
+     * the most room (at least 85% of the largest circle that fits in the keycap), the one
+     * nearest the keycap's middle, so the label looks centred and never sits in a narrow part.
+     * r is that spot's distance to the keycap's edge, mm.
+     */
+    private static double[] anchor(boolean[] cap, int W, int H, double gap, double minX, double minY) {
         double[] inside = edt(cap, W, H, true);
-        int cx = (int) Math.round((m.k.x - minX) / RES), cy = (int) Math.round((m.k.y - minY) / RES);
-        if (cx >= 0 && cy >= 0 && cx < W && cy < H && inside[cy * W + cx] * RES >= 0.35 * Math.min(m.hw, m.hh)) {
-            return new double[]{m.k.x, m.k.y};
+        double best = 0, sx = 0, sy = 0;
+        int n = 0;
+        for (int p = 0; p < W * H; p++) {
+            if (!cap[p]) continue;
+            best = Math.max(best, inside[p]);
+            sx += p % W;
+            sy += p / W;
+            n++;
         }
-        int best = 0;
-        for (int p = 1; p < W * H; p++) if (inside[p] > inside[best]) best = p;
-        return new double[]{minX + (best % W) * RES, minY + (best / W) * RES};
+        if (n == 0) return new double[]{minX, minY, 0};
+        double gx = sx / n, gy = sy / n;
+        int pick = -1;
+        double pickD = Double.MAX_VALUE;
+        for (int p = 0; p < W * H; p++) {
+            if (!cap[p] || inside[p] < 0.85 * best) continue;
+            double dx = p % W - gx, dy = p / W - gy, d = dx * dx + dy * dy;
+            if (d < pickD) { pickD = d; pick = p; }
+        }
+        double room = Math.max(0.3, inside[pick] * RES - RES / 2 - gap);
+        return new double[]{minX + (pick % W) * RES, minY + (pick / W) * RES, room};
+    }
+
+    /**
+     * The shown owners, smoothed: each spot goes to whichever of the redrawn keys (or "anything
+     * else") owns most of the spots around it, Gaussian-weighted over {@link #SMOOTH} mm. Keys
+     * that keep their rectangles keep every spot they had and gain none, so they never overlap
+     * a smoothed neighbour; every key keeps its core.
+     */
+    static int[] smoothOwners(int[] own, int W, int H, boolean[] redraw, int nk, double minX, double minY, Model[] ms) {
+        double sig = SMOOTH / RES;
+        int rad = (int) Math.ceil(2.5 * sig);
+        float[] ker = new float[2 * rad + 1];
+        double ks = 0;
+        for (int i = -rad; i <= rad; i++) ks += Math.exp(-0.5 * i * i / (sig * sig));
+        for (int i = -rad; i <= rad; i++) ker[i + rad] = (float) (Math.exp(-0.5 * i * i / (sig * sig)) / ks);
+        // each redrawn key's indicator, blurred, within its bounding box grown by the kernel
+        float[][] blur = new float[nk][];
+        int[][] box = new int[nk][];
+        for (int c = 0; c < nk; c++) {
+            if (!redraw[c]) continue;
+            int bx0 = W, by0 = H, bx1 = -1, by1 = -1;
+            for (int p = 0; p < W * H; p++) {
+                if (own[p] != c) continue;
+                int x = p % W, y = p / W;
+                if (x < bx0) bx0 = x;
+                if (x > bx1) bx1 = x;
+                if (y < by0) by0 = y;
+                if (y > by1) by1 = y;
+            }
+            if (bx1 < 0) continue;
+            bx0 = Math.max(0, bx0 - rad); by0 = Math.max(0, by0 - rad);
+            bx1 = Math.min(W - 1, bx1 + rad); by1 = Math.min(H - 1, by1 + rad);
+            int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+            float[] a = new float[bw * bh], t = new float[bw * bh];
+            for (int y = 0; y < bh; y++) {
+                for (int x = 0; x < bw; x++) a[y * bw + x] = own[(by0 + y) * W + bx0 + x] == c ? 1f : 0f;
+            }
+            for (int y = 0; y < bh; y++) {
+                for (int x = 0; x < bw; x++) {
+                    float v = 0;
+                    for (int k = -rad; k <= rad; k++) {
+                        int xx = x + k;
+                        if (xx >= 0 && xx < bw) v += ker[k + rad] * a[y * bw + xx];
+                    }
+                    t[y * bw + x] = v;
+                }
+            }
+            for (int y = 0; y < bh; y++) {
+                for (int x = 0; x < bw; x++) {
+                    float v = 0;
+                    for (int k = -rad; k <= rad; k++) {
+                        int yy = y + k;
+                        if (yy >= 0 && yy < bh) v += ker[k + rad] * t[yy * bw + x];
+                    }
+                    a[y * bw + x] = v;
+                }
+            }
+            blur[c] = a;
+            box[c] = new int[]{bx0, by0, bw, bh};
+        }
+        int[] out = own.clone();
+        for (int p = 0; p < W * H; p++) {
+            int x = p % W, y = p / W;
+            int best = -2;
+            float sum = 0, bestV = -1;
+            for (int c = 0; c < nk; c++) {
+                int[] b = box[c];
+                if (b == null || x < b[0] || y < b[1] || x >= b[0] + b[2] || y >= b[1] + b[3]) continue;
+                float v = blur[c][(y - b[1]) * b[2] + (x - b[0])];
+                sum += v;
+                if (v > bestV) { bestV = v; best = c; }
+            }
+            if (best == -2) continue; // no redrawn key anywhere near: unchanged
+            int orig = own[p];
+            if (orig >= 0 && !redraw[orig]) continue; // a fixed rectangle keeps what it had
+            if (orig >= 0 && ms[orig].inCore(minX + x * RES, minY + y * RES)) continue;
+            out[p] = (1 - sum) > bestV ? -1 : best;
+        }
+        return out;
     }
 
     /** Keycap outline: the region pulled in by `gap`, convex corners rounded by `radius`. */
@@ -375,7 +497,128 @@ public final class KeyFit {
         double[] out = edt(core, W, H, false);
         double[] f = new double[W * H];
         for (int p = 0; p < W * H; p++) f[p] = core[p] ? -1 : out[p] * RES;
-        return contour(f, W, H, radius + RES / 2, minX, minY);
+        double[] line = contour(f, W, H, radius + RES / 2, minX, minY);
+        return line == null ? null : smoothCurvature(line, 0.1, CURVE_SMOOTH);
+    }
+
+    /**
+     * Smooths a closed outline by its curvature: the outline is resampled every {@code step} mm,
+     * each point's turn is replaced by the Gaussian-weighted average of its neighbours' turns
+     * (over {@code sigma} mm along the line), and the outline is rebuilt from those turns, closed
+     * up, and matched back onto the original (same centre, area and orientation). Ripples
+     * shorter than about sigma vanish; the shape's corners and lobes stay where they were.
+     */
+    static double[] smoothCurvature(double[] poly, double step, double sigma) {
+        double[] r = resample(poly, step);
+        int n = r.length / 2;
+        if (n < 12) return poly;
+        double h = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            h += Math.hypot(r[2 * j] - r[2 * i], r[2 * j + 1] - r[2 * i + 1]);
+        }
+        h /= n;
+        double[] head = new double[n];
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            head[i] = Math.atan2(r[2 * j + 1] - r[2 * i + 1], r[2 * j] - r[2 * i]);
+        }
+        double[] turn = new double[n];
+        for (int i = 0; i < n; i++) {
+            double d = head[i] - head[(i + n - 1) % n];
+            while (d > Math.PI) d -= 2 * Math.PI;
+            while (d < -Math.PI) d += 2 * Math.PI;
+            turn[i] = d;
+        }
+        double sg = Math.max(1, sigma / h);
+        int rad = (int) Math.ceil(3 * sg);
+        if (2 * rad + 1 > n) rad = (n - 1) / 2;
+        double[] ker = new double[2 * rad + 1];
+        double ks = 0;
+        for (int k = -rad; k <= rad; k++) ks += ker[k + rad] = Math.exp(-0.5 * k * k / (sg * sg));
+        double[] st = new double[n];
+        for (int i = 0; i < n; i++) {
+            double v = 0;
+            for (int k = -rad; k <= rad; k++) v += ker[k + rad] * turn[((i + k) % n + n) % n];
+            st[i] = v / ks;
+        }
+        // rebuild from the smoothed turns, starting where the original starts
+        double[] out = new double[2 * n];
+        double ang = head[(n - 1)];
+        out[0] = r[0];
+        out[1] = r[1];
+        for (int i = 1; i < n; i++) {
+            ang += st[i - 1];
+            out[2 * i] = out[2 * i - 2] + h * Math.cos(ang);
+            out[2 * i + 1] = out[2 * i - 1] + h * Math.sin(ang);
+        }
+        ang += st[n - 1];
+        double ex = out[2 * n - 2] + h * Math.cos(ang) - out[0], ey = out[2 * n - 1] + h * Math.sin(ang) - out[1];
+        for (int i = 0; i < n; i++) {
+            out[2 * i] -= ex * i / n;
+            out[2 * i + 1] -= ey * i / n;
+        }
+        // match it back onto the original: centre, rotation, then area
+        double ax = 0, ay = 0, bx = 0, by = 0;
+        for (int i = 0; i < n; i++) { ax += r[2 * i]; ay += r[2 * i + 1]; bx += out[2 * i]; by += out[2 * i + 1]; }
+        ax /= n; ay /= n; bx /= n; by /= n;
+        double sxx = 0, sxy = 0;
+        for (int i = 0; i < n; i++) {
+            double px = out[2 * i] - bx, py = out[2 * i + 1] - by, qx = r[2 * i] - ax, qy = r[2 * i + 1] - ay;
+            sxx += px * qx + py * qy;
+            sxy += px * qy - py * qx;
+        }
+        double rot = Math.atan2(sxy, sxx), c = Math.cos(rot), sn = Math.sin(rot);
+        for (int i = 0; i < n; i++) {
+            double px = out[2 * i] - bx, py = out[2 * i + 1] - by;
+            out[2 * i] = px * c - py * sn;
+            out[2 * i + 1] = px * sn + py * c;
+        }
+        double k = Math.sqrt(area(r) / Math.max(1e-9, area(out)));
+        if (!Double.isFinite(k) || k < 0.8 || k > 1.25) return poly; // something went wrong: keep the original
+        for (int i = 0; i < n; i++) {
+            out[2 * i] = ax + out[2 * i] * k;
+            out[2 * i + 1] = ay + out[2 * i + 1] * k;
+        }
+        List<double[]> pts = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) pts.add(new double[]{out[2 * i], out[2 * i + 1]});
+        List<double[]> simple = simplify(pts, 0.01);
+        double[] res = new double[simple.size() * 2];
+        for (int i = 0; i < simple.size(); i++) {
+            res[2 * i] = simple.get(i)[0];
+            res[2 * i + 1] = simple.get(i)[1];
+        }
+        return res;
+    }
+
+    /** A closed outline resampled at even spacing along its length. */
+    static double[] resample(double[] poly, double step) {
+        int n = poly.length / 2;
+        double len = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            len += Math.hypot(poly[2 * j] - poly[2 * i], poly[2 * j + 1] - poly[2 * i + 1]);
+        }
+        int m = Math.max(3, (int) Math.round(len / step));
+        double h = len / m;
+        double[] out = new double[2 * m];
+        int seg = 0;
+        double segStart = 0;
+        double segLen = Math.hypot(poly[2] - poly[0], poly[3] - poly[1]);
+        for (int k = 0; k < m; k++) {
+            double t = k * h;
+            while (t > segStart + segLen && seg < n - 1) {
+                segStart += segLen;
+                seg++;
+                int j = (seg + 1) % n;
+                segLen = Math.hypot(poly[2 * j] - poly[2 * seg], poly[2 * j + 1] - poly[2 * seg + 1]);
+            }
+            int j = (seg + 1) % n;
+            double f = segLen <= 1e-12 ? 0 : Geo.clamp((t - segStart) / segLen, 0, 1);
+            out[2 * k] = poly[2 * seg] + (poly[2 * j] - poly[2 * seg]) * f;
+            out[2 * k + 1] = poly[2 * seg + 1] + (poly[2 * j + 1] - poly[2 * seg + 1]) * f;
+        }
+        return out;
     }
 
     private static double[] maskField(boolean[] m) {
@@ -603,6 +846,53 @@ public final class KeyFit {
     }
 
     // ------------------------------------------------------------------ helpers for callers
+
+    /**
+     * The layout as the fitted shapes have it: each reshaped key moved to its shape's centre
+     * and resized to the rectangle with the same spread along and across its row (plus the
+     * keycap gap on each side), so tiles built from it take the shapes' widths and positions.
+     * Keys without a fitted shape are returned as they are; rows, order and angles never change.
+     */
+    public static LayoutSolver.Placed[] effective(LayoutSolver.Placed[] layout, Result fit, double gapMm) {
+        if (fit == null || fit.shapes.isEmpty()) return layout;
+        LayoutSolver.Placed[] out = new LayoutSolver.Placed[layout.length];
+        for (int i = 0; i < layout.length; i++) {
+            LayoutSolver.Placed k = layout[i];
+            double[] shape = fit.shapes.get(k.slot);
+            out[i] = k;
+            if (shape == null || shape.length < 6) continue;
+            int n = shape.length / 2;
+            double[] uv = new double[shape.length];
+            for (int j = 0; j < n; j++) {
+                double[] l = toLocal(k, shape[2 * j], shape[2 * j + 1]);
+                uv[2 * j] = l[0];
+                uv[2 * j + 1] = l[1];
+            }
+            double a = 0, cu = 0, cv = 0, iuu = 0, ivv = 0;
+            for (int j = 0; j < n; j++) {
+                int q = (j + 1) % n;
+                double u0 = uv[2 * j], v0 = uv[2 * j + 1], u1 = uv[2 * q], v1 = uv[2 * q + 1];
+                double cr = u0 * v1 - u1 * v0;
+                a += cr;
+                cu += (u0 + u1) * cr;
+                cv += (v0 + v1) * cr;
+                iuu += (u0 * u0 + u0 * u1 + u1 * u1) * cr;
+                ivv += (v0 * v0 + v0 * v1 + v1 * v1) * cr;
+            }
+            a /= 2;
+            if (Math.abs(a) < 1e-6) continue;
+            cu /= 6 * a;
+            cv /= 6 * a;
+            double varU = iuu / (12 * a) - cu * cu, varV = ivv / (12 * a) - cv * cv;
+            if (!(varU > 0) || !(varV > 0)) continue;
+            double w = Geo.clamp(Math.sqrt(12 * varU) + 2 * gapMm, 0.6 * k.w, 1.8 * k.w);
+            double h = Geo.clamp(Math.sqrt(12 * varV) + 2 * gapMm, 0.7 * k.h, 1.4 * k.h);
+            double[] c = toWorld(k, cu, cv);
+            out[i] = new LayoutSolver.Placed(k.slot, c[0], c[1], k.rot, w, h, k.cluster, k.row, k.gx);
+        }
+        return out;
+    }
+
 
     /** A tap (mm) in the key's own frame: {u along the row, v up}. */
     public static double[] toLocal(LayoutSolver.Placed k, double x, double y) {

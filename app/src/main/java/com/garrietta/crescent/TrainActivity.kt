@@ -305,7 +305,7 @@ class TrainActivity : Activity() {
 
         // what this round would change, decided on purpose and explained
         val preview = engine.previewFit(labeled)
-        val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
+        val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, prefs.splitShared, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
         val lines = ArrayList<String>()
         for (v in verdicts.sortedByDescending { it.moves() }) lines.add("• " + v.why)
         preview?.change?.entries?.sortedByDescending { kotlin.math.abs(it.value) }?.forEach { (slot, ch) ->
@@ -335,8 +335,13 @@ class TrainActivity : Activity() {
             val moves = verdicts.filter { it.moves() }
             if (moves.isNotEmpty()) {
                 val sp = prefs.splitRows
-                for (v in moves) sp[v.row] = v.newSplit
+                val sh = prefs.splitShared
+                for (v in moves) {
+                    sp[v.row] = v.newSplit
+                    sh[v.row] = v.newShared
+                }
                 prefs.splitRows = sp
+                prefs.splitShared = sh
             }
             prefs.bumpErgo()
             // reload what was just saved: the moved keys, a fresh solve if a letter changed pads,
@@ -346,7 +351,11 @@ class TrainActivity : Activity() {
             fit.fit = engine.fitted
             fit.invalidate()
             val done = ArrayList<String>()
-            for (v in moves) done.add("moved ${v.letter} to the ${if (v.to == 0) "left" else "right"} pad")
+            for (v in moves) done.add(when (v.to) {
+                PadChoice.BOTH -> "put ${v.letter} on both pads"
+                PadChoice.LEFT -> "moved ${v.letter} to the left pad"
+                else -> "moved ${v.letter} to the right pad"
+            })
             val reshaped = engine.fitted?.shapes?.size ?: 0
             if (reshaped > 0) done.add("fitted $reshaped key" + (if (reshaped == 1) "" else "s") + " to your taps")
             if (moved > 0) done.add("nudged $moved key" + (if (moved == 1) "" else "s") + " toward where you tap")

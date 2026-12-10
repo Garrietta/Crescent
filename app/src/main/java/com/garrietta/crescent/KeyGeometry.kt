@@ -58,6 +58,8 @@ class KeyGeometry private constructor(
         val labelMm: DoubleArray,
         val centerPx: PointF,
         val labelPx: PointF,
+        /** Room around the label inside a fitted keycap (largest circle there), mm; NaN otherwise. */
+        val labelRoomMm: Double,
         /** Drawn keycap corners, mm: inset rotated rect, BL / BR / TR / TL. */
         val capCornersMm: List<DoubleArray>,
         val capCornersPx: List<PointF>,
@@ -155,6 +157,7 @@ class KeyGeometry private constructor(
             toolbarHeightMm: Double,
             yOffsetMm: Double = 0.0,
             fitted: KeyFit.Result? = null,
+            tileMode: Boolean = false,
         ): KeyGeometry {
             fun toPxX(xMm: Double): Float = (xMm * pxPerMmX).toFloat()
             fun toPxY(yMm: Double): Float =
@@ -187,7 +190,10 @@ class KeyGeometry private constructor(
                     tileMm.take(4)
                 }
                 val tileCornersPx = tileCornersMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
-                val anchorFlat = fitted?.anchors?.get(q.slot) ?: tiles?.anchors?.get(q.slot)
+                // a fitted keycap's label sits where it has room; a tile's at the tile's visual
+                // centre; a plain keycap's in its middle
+                val fitAnchor = fitted?.anchors?.get(q.slot)
+                val anchorFlat = fitAnchor ?: if (tileMode) tiles?.anchors?.get(q.slot) else null
                 val labelMm = if (anchorFlat != null && anchorFlat.size >= 2) {
                     doubleArrayOf(anchorFlat[0], anchorFlat[1])
                 } else {
@@ -213,6 +219,7 @@ class KeyGeometry private constructor(
                     labelMm = labelMm,
                     centerPx = PointF(toPxX(q.x), toPxY(q.y)),
                     labelPx = PointF(toPxX(labelMm[0]), toPxY(labelMm[1])),
+                    labelRoomMm = if (fitAnchor != null && fitAnchor.size >= 3) fitAnchor[2] else Double.NaN,
                     capCornersMm = capMm,
                     capCornersPx = capPx,
                     tilePolygonMm = tileMm,

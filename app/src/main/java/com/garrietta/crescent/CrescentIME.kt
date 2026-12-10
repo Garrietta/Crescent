@@ -249,6 +249,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         later {
             learner.breakWord()
             learnFrom(learner.flush())
+            // shapes follow everyday typing too; the next show pushes them
+            engine.refitShapes(bg) { lastPushedLayout = null }
             engine.save()
         }
         revert = null
@@ -471,19 +473,21 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun neighbours(): Corrector.Neighbours? {
         val lay = engine.layout
         if (lay.isEmpty()) return null
-        val x = DoubleArray(26) { Double.NaN }
-        val y = DoubleArray(26)
-        val half = IntArray(26) { -1 }
+        val ch = ArrayList<Char>()
+        val x = ArrayList<Double>()
+        val y = ArrayList<Double>()
+        val half = ArrayList<Int>()
         for (q in lay) {
             val cap = Pages.letters[q.slot] ?: continue
             if (cap.kind != KeyKind.CHAR || cap.label.length != 1) continue
             val c = cap.label[0].lowercaseChar()
             if (c !in 'a'..'z') continue
-            x[c - 'a'] = q.x
-            y[c - 'a'] = q.y
-            half[c - 'a'] = if (engine.mode == Mode.SPLIT) q.cluster else -1
+            ch.add(c)
+            x.add(q.x)
+            y.add(q.y)
+            half.add(if (engine.mode == Mode.SPLIT) q.cluster else -1)
         }
-        return Corrector.Neighbours.build(x, y, half, engine.params.pitchX)
+        return Corrector.Neighbours.build(ch.toCharArray(), x.toDoubleArray(), y.toDoubleArray(), half.toIntArray(), engine.params.pitchX)
     }
 
     /**

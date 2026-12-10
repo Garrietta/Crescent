@@ -474,7 +474,7 @@ class SettingsActivity : Activity() {
             setTextColor(textMain)
             setPadding(0, dp(14), 0, dp(2))
         })
-        hint(parent, "Blue keys go on the left half, orange on the right. Tap a key near the middle to move it (and anything between it and the gap) to the other side.")
+        hint(parent, "Blue keys go on the left half, orange on the right. Tap a key near the middle to move it (and anything between it and the gap) to the other side. Hold the key at the split to put it on both halves, for either thumb; hold it again to undo.")
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         val left = 0xFF3D6FB6.toInt()
         val right = accent
@@ -485,10 +485,18 @@ class SettingsActivity : Activity() {
             val chips = ArrayList<TextView>()
             fun paint() {
                 val split = prefs.splitRows[r]
+                val shared = prefs.splitShared[r]
                 for ((i, tv) in chips.withIndex()) {
-                    tv.background = GradientDrawable().apply {
-                        setColor(if (i < split) left else right)
-                        cornerRadius = dp(8).toFloat()
+                    tv.background = if (shared && i == split - 1) {
+                        // on both halves: half each colour
+                        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(left, left, right, right)).apply {
+                            cornerRadius = dp(8).toFloat()
+                        }
+                    } else {
+                        GradientDrawable().apply {
+                            setColor(if (i < split) left else right)
+                            cornerRadius = dp(8).toFloat()
+                        }
                     }
                 }
             }
@@ -504,8 +512,35 @@ class SettingsActivity : Activity() {
                         val minLeft = if (r == 2) 1 else 2
                         v[r] = (if (i < v[r]) i else i + 1).coerceIn(minLeft, maxLeft)
                         prefs.splitRows = v
+                        // a moved split point starts unshared
+                        val sh = prefs.splitShared
+                        sh[r] = false
+                        prefs.splitShared = sh
                         prefs.bumpErgo()
                         paint()
+                    }
+                    setOnLongClickListener {
+                        val v = prefs.splitRows
+                        val sh = prefs.splitShared
+                        val maxLeft = rows[r].length - if (r == 2) 1 else 2
+                        when {
+                            // the last left letter: on both halves, or back to the left only
+                            i == v[r] - 1 -> sh[r] = !sh[r]
+                            // the first right letter: becomes the last left one, on both halves
+                            i == v[r] && !sh[r] && v[r] + 1 <= maxLeft -> {
+                                v[r] = v[r] + 1
+                                sh[r] = true
+                            }
+                            else -> {
+                                Toast.makeText(this@SettingsActivity, "Only the key at the split can go on both halves", Toast.LENGTH_SHORT).show()
+                                return@setOnLongClickListener true
+                            }
+                        }
+                        prefs.splitRows = v
+                        prefs.splitShared = sh
+                        prefs.bumpErgo()
+                        paint()
+                        true
                     }
                 }
                 chips.add(tv)

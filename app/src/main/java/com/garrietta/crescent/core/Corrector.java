@@ -71,19 +71,30 @@ public final class Corrector {
          * @param pitch distance between neighbouring key centres (same units as x, y)
          */
         public static Neighbours build(double[] x, double[] y, int[] half, double pitch) {
+            char[] ls = new char[26];
+            for (int i = 0; i < 26; i++) ls[i] = (char) ('a' + i);
+            return build(ls, x, y, half, pitch);
+        }
+
+        /**
+         * From every letter key on screen, one entry per key, so a letter on both halves of a
+         * split keyboard neighbours the letters around either of its keys.
+         */
+        public static Neighbours build(char[] letters, double[] x, double[] y, int[] half, double pitch) {
             Neighbours n = new Neighbours();
-            for (int a = 0; a < 26; a++) {
-                for (int b = 0; b < 26; b++) {
-                    double v = 1.0;
-                    if (a == b) v = 0;
-                    else if (Double.isFinite(x[a]) && Double.isFinite(x[b]) && pitch > 0
-                            && (half[a] < 0 || half[b] < 0 || half[a] == half[b])) {
-                        double d = Math.hypot(x[a] - x[b], y[a] - y[b]) / pitch;
-                        // touching keys are the classic slip; a key further along the same row less so
-                        if (d <= 1.3) v = 0.55;
-                        else if (d <= 1.75) v = 0.8;
-                    }
-                    n.cost[a * 26 + b] = v;
+            java.util.Arrays.fill(n.cost, 1.0);
+            for (int a = 0; a < 26; a++) n.cost[a * 27] = 0;
+            for (int i = 0; i < letters.length; i++) {
+                int a = Character.toLowerCase(letters[i]) - 'a';
+                if (a < 0 || a >= 26 || !Double.isFinite(x[i])) continue;
+                for (int j = 0; j < letters.length; j++) {
+                    int b = Character.toLowerCase(letters[j]) - 'a';
+                    if (b < 0 || b >= 26 || a == b || !Double.isFinite(x[j]) || pitch <= 0) continue;
+                    if (half[i] >= 0 && half[j] >= 0 && half[i] != half[j]) continue;
+                    double d = Math.hypot(x[i] - x[j], y[i] - y[j]) / pitch;
+                    // touching keys are the classic slip; a key further along the same row less so
+                    double v = d <= 1.3 ? 0.55 : d <= 1.75 ? 0.8 : 1.0;
+                    if (v < n.cost[a * 26 + b]) n.cost[a * 26 + b] = v;
                 }
             }
             return n;

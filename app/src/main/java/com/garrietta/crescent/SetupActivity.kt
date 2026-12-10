@@ -279,9 +279,9 @@ class SetupActivity : Activity() {
 
         val mode = ErgoEngine.modeFor(prefs, posture, display)
         val params = ErgoEngine.paramsFor(prefs, display, mode, reserveForPreview())
-        val keys = LayoutSolver.solve(Templates.forMode(mode, prefs.splitRows), mode, l, r, null, null, params, null, null)
+        val keys = LayoutSolver.solve(Templates.forMode(mode, prefs.splitRows, prefs.splitShared), mode, l, r, null, null, params, null, null)
         val freq = HashMap<String, Double>()
-        for (k in Templates.forMode(mode, prefs.splitRows)) freq[k.slot] = k.freq
+        for (k in Templates.forMode(mode, prefs.splitRows, prefs.splitShared)) freq[k.slot] = k.freq
         val cells = try {
             com.garrietta.crescent.core.KeyCells.build(keys, freq, mode == LayoutSolver.Mode.SPLIT, params.pitchX, params.pitchY)
         } catch (_: Exception) {

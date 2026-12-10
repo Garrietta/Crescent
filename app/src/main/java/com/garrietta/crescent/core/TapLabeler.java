@@ -153,7 +153,14 @@ public final class TapLabeler {
             }
             return spaceSlots.length > 0 ? spaceSlots[0] : null;
         }
-        return charSlots.get(lc);
+        String s = charSlots.get(lc);
+        // a letter on both halves of the split: the key on the half the tap landed on
+        LayoutSolver.Placed twin = s == null ? null : keys.get(s + Templates.TWIN);
+        if (twin != null) {
+            LayoutSolver.Placed t = keys.get(tapped);
+            if (t != null && t.cluster == twin.cluster) return s + Templates.TWIN;
+        }
+        return s;
     }
 
     /** How far the point lies outside the key's rectangle, mm (0 inside). */

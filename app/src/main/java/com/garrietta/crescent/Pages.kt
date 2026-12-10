@@ -1,5 +1,7 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.core.Templates
+
 /** What a key does. */
 enum class KeyKind { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, SYMBOLS_MORE, EMOJI }
 
@@ -40,6 +42,13 @@ object Pages {
         m["r3c5"] = KeyCap(KeyKind.ENTER, "↵")
     }
 
+    /** A letter's second key on the other half (Templates.TWIN) shows whatever its first one does. */
+    private fun twins(m: MutableMap<String, KeyCap>) {
+        for ((slot, cap) in m.toList()) {
+            if (slot.length == 4 && slot[0] == 'r' && slot[1] in '0'..'2' && slot[2] == 'c') m[slot + Templates.TWIN] = cap
+        }
+    }
+
     val letters: Map<String, KeyCap> by lazy {
         val m = HashMap<String, KeyCap>()
         m["r0c0"] = ch("q", "1")
@@ -70,6 +79,7 @@ object Pages {
         m["r2c6"] = ch("n", ";", "ñ")
         m["r2c7"] = ch("m", "/")
         common(m, "123")
+        twins(m)
         m
     }
 
@@ -88,6 +98,7 @@ object Pages {
         for (i in r2.indices) m["r2c${i + 1}"] = ch(r2[i], null, *r2alts[i].toTypedArray())
         common(m, "ABC")
         m["r3c2"] = ch(",", null, "/", "\\")
+        twins(m)
         m
     }
 
@@ -101,6 +112,7 @@ object Pages {
         val r2 = listOf("%", "/", "[", "]", "<", ">", "✓")
         for (i in r2.indices) m["r2c${i + 1}"] = ch(r2[i])
         common(m, "ABC")
+        twins(m)
         m
     }
 

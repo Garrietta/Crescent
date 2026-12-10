@@ -153,27 +153,11 @@ class SettingsActivity : Activity() {
         }
 
         splitEditor(fit)
-        choiceRow(fit, "Key style", listOf("caps" to "Keycaps that fan with your thumb", "tiles" to "Tiles that fill the space"),
-            { if (prefs.tileKeys) "tiles" else "caps" }) { prefs.tileKeys = it == "tiles"; prefs.bumpErgo() }
-        switchRow(fit, "Keyboard-shaped background", "Only the keys get a background; taps outside go to the app.", { prefs.shapedBackground }) { prefs.shapedBackground = it }
-        choiceRow(fit, "Split keyboard background", listOf("pads" to "Rounded pads", "flow" to "Flowing to the bottom"),
-            { prefs.backdrop }) { prefs.backdrop = it; prefs.bumpErgo() }
-
-        // Build 15 toggles (Gemini SettingsActivity, ported to the real
-        // switchRow helper — no MaterialSwitch / appcompat in this app).
-        // Each persists via Prefs and bumps the ergo version so the keyboard
-        // reloads; the solver flags themselves are applied in CrescentIME.
-        switchRow(fit, "Baseplate",
-            "OFF: app visible between pads. ON: solid continuous baseplate flush to edges.",
-            { prefs.baseplate }) { prefs.baseplate = it; prefs.bumpErgo() }
-        switchRow(fit, "Converging rows",
-            "OFF: rows stay parallel across keys. ON: rows converge across keys.",
+        switchRow(fit, "Rows fan toward each thumb",
+            "Off: each row runs straight across both halves. On: rows curve around the thumb that types them.",
             { prefs.convergingRows }) { prefs.convergingRows = it; prefs.bumpErgo() }
-        switchRow(fit, "Trapezoid key shape",
-            "OFF: rotated rounded keycaps. ON: tiled trapezoidal cells.",
-            { prefs.trapezoidShape }) { prefs.trapezoidShape = it; prefs.bumpErgo() }
-        switchRow(fit, "Vertical center spacebar",
-            "OFF: one-row space keys on each half. ON: tall vertical centre space keys.",
+        switchRow(fit, "Tall space keys",
+            "Split keyboard: make the space key on each half taller, for an easier thumb press.",
             { prefs.verticalCenterSpace }) { prefs.verticalCenterSpace = it; prefs.bumpErgo() }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -223,11 +207,7 @@ class SettingsActivity : Activity() {
             prefs.clearPersonalWords()
             toast("Personal words cleared")
         })
-        // Build 15 wish list: custom predictive words (Gemini's addCustomWord ==
-        // Prefs.addPersonalWord — the same store autocorrect and suggestions
-        // already read, so a word added here is never autocorrected and is
-        // offered as a suggestion). The live type-test field is the existing
-        // "Try it" EditText at the bottom of this page.
+        // personal words: never autocorrected, and offered as suggestions
         val wordEdit = editRow(typing, "Add a personal word", "A word the keyboard should never autocorrect", false, { "" }) {}
         typing.addView(button("Save personal word") {
             val w = wordEdit.text.toString().trim()
@@ -244,7 +224,7 @@ class SettingsActivity : Activity() {
         // ---------------- voice
         section("Voice & AI dictation")
         val voice = card()
-        hint(voice, "Tap the orange mic (top right of the keyboard) to talk and tap again to finish, or hold it while you speak. Select text first, then speak an instruction (\"make this friendlier\", \"translate to Spanish\") to rewrite it.")
+        hint(voice, "Tap the mic (top right of the keyboard) to talk and tap again to finish, or hold it while you speak. Select text first, then speak an instruction (\"make this friendlier\", \"translate to Spanish\") to rewrite it.")
         choiceRow(voice, "Engine", listOf(
             "gemini" to "Gemini (Flow-style)",
             "whisper" to "Whisper",
@@ -288,6 +268,13 @@ class SettingsActivity : Activity() {
         val look = card()
         choiceRow(look, "Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "System"), { prefs.theme }) { prefs.theme = it }
         choiceRow(look, "Accent", listOf("orange" to "Orange", "dynamic" to "Material You"), { prefs.accent }) { prefs.accent = it }
+        choiceRow(look, "Keys", listOf("caps" to "Keycaps fanned around your thumb", "tiles" to "Tiles that fill the space"),
+            { prefs.keyStyle }) { prefs.keyStyle = it; prefs.bumpErgo() }
+        choiceRow(look, "Background", listOf(
+            "pads" to "Rounded pads - the app shows between them",
+            "flow" to "Pads flowing down to the bottom edge",
+            "solid" to "One solid plate across the screen",
+        ), { prefs.background }) { prefs.background = it; prefs.bumpErgo() }
 
         // ---------------- try it
         section("Try it")

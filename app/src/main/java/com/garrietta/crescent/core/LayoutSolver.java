@@ -22,38 +22,23 @@ import java.util.Map;
  * </ul>
  * Keys are finally rotated to follow their row, so they face the thumb's arc.
  *
- * <p>Build 15, item 5 (merged from Gemini's clean-room Build 15 {@code familyAxes}):
- * rows are parallel across keys by default. The same row on both halves shares one
- * axis angle (a straight shared axis, kind 4 below); the rows converge only past the
- * innermost key edge, which the straight axis realises by simply not fanning inside
- * the key span. The per-half curve family (kind 1) is kept for
- * {@code Params.convergingRows == true} (the Settings toggle), where rows fan toward
- * the thumb pivots inside the keys. In both modes the two halves' row heights are
- * coupled: each row's height parameter is pooled across halves, and each half's own
- * fit may deviate from the pooled value by at most {@link #BILATERAL_MAX_BIAS_MM}
- * (0.55 mm) at the innermost key, so matching rows stay aligned within 0.15 key
- * heights of each other (Gemini's soft bilateral coupling, adapted to the curve
- * family: shared baseline + capped per-thumb bias). A light bilateral spring in
- * {@link Solver#run} and the {@link Solver#alignRows} post-pass hold that alignment
- * against the comfort pull, and the post-pass also enforces >= 96% of key height
- * vertical centre distance between adjacent rows at the innermost key
- * (Gemini's {@code relax()} minimum, 0.96 * keyHeight).
+ * <p>Rows are parallel across keys by default: the same row on both halves shares one
+ * axis angle (a straight shared axis, kind 4 below) and the rows converge only past the
+ * innermost key edge. With {@code Params.convergingRows} the per-half curve family
+ * (kind 1) is kept instead, so rows fan toward the thumb pivots inside the keys. Either
+ * way the halves' row heights are coupled: each row's height is pooled across halves and
+ * each half may deviate by at most {@link #BILATERAL_MAX_BIAS_MM} at the innermost key,
+ * so matching rows stay within 0.15 key heights of each other. A light bilateral spring
+ * in {@link Solver#run} and the {@link Solver#alignRows} post-pass hold that against the
+ * comfort pull; the post-pass also keeps adjacent rows at least 96% of a key height apart
+ * at the innermost key.
  *
- * <p>Build 15, item 8 (solver share): the tall-key special cases are gone. There is
- * no {@code tall()} predicate any more: every key, whatever its {@link KeySpec#h},
- * takes part in bends, row-axis fits and rotation smoothing through the same generic
- * path, and its height flows through {@code hmm} into the repel / clamp / spacing
- * terms. No {@code computeCurvature}/{@code kappa} code ever lived in this file
- * (it is in {@code KeyboardView.kt}, outside this file's scope). Note the tall-key
- * removal in the solver does not by itself remove tall keys from the template:
- * Build 13 {@code Templates} still emits 2-row thumb space keys, and item 1
- * (Templates VERSION 3) is what replaces them with normal-height spaces.
+ * <p>Every key, whatever its {@link KeySpec#h}, takes part in bends, row-axis fits and
+ * rotation smoothing through the same generic path; its height flows through {@code hmm}
+ * into the repel / clamp / spacing terms.
  *
- * <p>Rotation is capped at 20 degrees ({@link #MAX_ROTATION_RAD}), Gemini's
- * {@code MAX_ROTATION_DEG}, in both the axis path and the neighbour fallback of
- * {@link Solver#updateRotations} (Build 13 clamped at ~57 degrees / 0.6 rad in the
- * fallback; measured peaks were already ~20 degrees, so the cap guards the clamp
- * rather than changing typical layouts).
+ * <p>Rotation is capped at {@link #MAX_ROTATION_DEG} degrees in both the axis path and the
+ * neighbour fallback of {@link Solver#updateRotations}.
  */
 public final class LayoutSolver {
 
@@ -71,25 +56,16 @@ public final class LayoutSolver {
         public boolean rowAxis = true;
         public int iterations = 600;
         /**
-         * Build 15 Settings toggle (default OFF = parallel rows): false = the same row
-         * on both halves shares one axis angle and rows stay parallel across the keys,
-         * converging only past the innermost key edge; true = rows fan / converge
-         * toward the thumb pivots inside the key span (the per-half curve family).
-         * Gemini's convergence rate applies only when true; when false the rate is 0.
+         * Settings switch (default off): false = the same row on both halves shares one
+         * axis angle and rows stay parallel across the keys, converging only past the
+         * innermost key edge; true = rows fan toward the thumb pivots inside the keys.
          */
         public boolean convergingRows = false;
         /**
-         * Wish-list toggle (default OFF): tall vertical centre space keys, 1.45x key
-         * height (Gemini). The solver honours it generically: the split space slots
-         * ({@code Templates.SPACE_L} / {@code Templates.SPACE_R}) get {@code hmm}
-         * scaled by {@link #VERTICAL_CENTER_SPACE_HEIGHT} and take part in every
-         * term like any other key — no tall-key branch is restored for it.
-         * Tension with item 8: this reintroduces a taller-than-one-row key when the
-         * toggle is on, which is exactly what item 8 removed for the old 2-row thumb
-         * spaces; the flag defaults to false, so default Build 15 layouts have no
-         * tall keys at all, and the narrower 1.15u widths / centre placement of the
-         * vertical spaces belong to Templates (item 1), not to this solver.
-         * With the flag off, or in non-SPLIT modes, this field changes nothing.
+         * Settings switch (default off): tall space keys on the split keyboard. The split
+         * space slots ({@code Templates.SPACE_L} / {@code SPACE_R}) get {@code hmm} scaled
+         * by {@link #VERTICAL_CENTER_SPACE_HEIGHT} and take part in every term like any
+         * other key. Off, or in other modes, this changes nothing.
          */
         public boolean verticalCenterSpace = false;
     }
@@ -126,28 +102,26 @@ public final class LayoutSolver {
     private static final double K_ORDER = 3.0;
     private static final double K_TARGET = 2.0;
     private static final double K_AXIS = 0.9;
-    /** Soft bilateral coupling between matching rows on the two halves (item 5). */
+    /** Soft bilateral coupling between matching rows on the two halves. */
     private static final double K_BILATERAL = 0.25;
-    /** Bumped when the solver's geometry changes, so stored layouts are solved again.
-     * Build 15: bumped 2 -> 3 — rotation cap 20 deg, shared parallel row axes,
-     * bilateral coupling, tall-key removal. Stored v2 layouts must NOT be reused. */
+    /** Bumped when the solver's geometry changes, so stored layouts are solved again. */
     public static final int VERSION = 3;
     /** Exponent of the curve family: y = yF + b * sqrt(1 - t^AXIS_N), flat outside, bending down toward the middle. */
     public static final double AXIS_N = 3.0;
     /** Cap on the comfort pull per key, so comfort can bend the layout but never tangle it. */
     private static final double MAX_COMFORT_FORCE = 2.4;
-    /** Build 15, item 5: key rotation is capped at 20 degrees (Gemini MAX_ROTATION_DEG). */
+    /** Key rotation cap, degrees. */
     public static final double MAX_ROTATION_DEG = 20.0;
     public static final double MAX_ROTATION_RAD = Math.toRadians(MAX_ROTATION_DEG);
     /**
-     * Build 15, item 5 (Gemini): each half's row-height fit may deviate from the
+     * Each half's row-height fit may deviate from the
      * pooled cross-half value by at most this much (mm) at the innermost key, so
      * the halves differ by at most 2 * 0.55 = 1.1 mm &lt; 0.15 key heights.
      */
     public static final double BILATERAL_MAX_BIAS_MM = 0.55;
-    /** Build 15, item 5 (Gemini relax()): minimum vertical centre distance between adjacent rows, as a fraction of key height. */
+    /** Minimum vertical centre distance between adjacent rows, as a fraction of key height. */
     public static final double MIN_INNER_ROW_SPACING_FRAC = 0.96;
-    /** Wish-list vertical centre space height, as a multiple of key height (Gemini: 1.45x). */
+    /** Tall space key height, as a multiple of key height. */
     public static final double VERTICAL_CENTER_SPACE_HEIGHT = 1.45;
 
     private LayoutSolver() {}
@@ -232,13 +206,13 @@ public final class LayoutSolver {
         final List<int[]> rowPairs = new ArrayList<>();  // left, right neighbours in a row
         final List<int[]> colPairs = new ArrayList<>();  // upper, lower neighbours
         final List<int[]> rowNeighbours = new ArrayList<>(); // per key: left, right (or -1)
-        final List<int[]> bilateralPairs = new ArrayList<>(); // item 5: same row, same rank from the inner edge, across halves
+        final List<int[]> bilateralPairs = new ArrayList<>(); // same row, same rank from the inner edge, across halves
         final int[] above;
         Map<String, double[]> targets;
         /**
          * Smooth row axes. Per key: kind 1 = curve family of a half {1, xo, side, a, yF, b},
          * kind 2 = quadratic {2, c0, c1, c2}, kind 3 = slope only {3, slope},
-         * kind 4 = shared straight axis {4, x0, y0, slope} — item 5, one angle per row
+         * kind 4 = shared straight axis {4, x0, y0, slope} — one angle per row
          * shared by both halves when convergingRows is false; null = none.
          */
         double[][] axis;
@@ -272,7 +246,7 @@ public final class LayoutSolver {
                 KeySpec k = keys[i];
                 wmm[i] = k.w * p.pitchX;
                 hmm[i] = k.h * p.pitchY;
-                // Wish-list vertical centre space: the split space slots grow to 1.45x
+                // tall space keys: the split space slots grow to VERTICAL_CENTER_SPACE_HEIGHT
                 // key height through the generic hmm path (no tall-key branch).
                 if (p.verticalCenterSpace && mode == Mode.SPLIT
                         && (Templates.SPACE_L.equals(k.slot) || Templates.SPACE_R.equals(k.slot))) {
@@ -459,7 +433,7 @@ public final class LayoutSolver {
                         fy[i] += K_AXIS * (axisY(ax, x[i]) - y[i]);
                     }
                 }
-                // item 5: soft bilateral coupling — matching rows across halves pull
+                // soft bilateral coupling: matching rows across halves pull
                 // toward a shared height (the axes are already coupled; this spring
                 // holds the alignment against the per-thumb comfort pull).
                 for (int[] pr2 : bilateralPairs) {
@@ -578,7 +552,7 @@ public final class LayoutSolver {
         }
 
         /**
-         * Item 5 post-pass (Gemini's {@code relax()} adapted to the joint solve):
+         * Row-alignment post-pass:
          * SPLIT only. For each row, shift both halves' rows toward their shared mean
          * height, at most 1.0 mm per half per pass (so a row is never yanked, and
          * per-thumb bias survives in small steps); and for each half, push adjacent
@@ -720,13 +694,13 @@ public final class LayoutSolver {
          * {@link #fitHalfFamily} fits each half's geometry (xo, side, a, yF) and its own
          * b_r; {@link #assignFamilyAxes} then pools each row's b across both halves and
          * clamps each half's b to the pooled value +/- {@link #BILATERAL_MAX_BIAS_MM}
-         * at the innermost key (Gemini's shared baseline + capped per-thumb bias).
+         * at the innermost key (a shared baseline plus a capped per-thumb bias).
          * When {@code convergingRows} is false the assigned axis is a straight line
          * (kind 4) whose slope is the pooled slope of the two halves' fitted curves
          * at the row centre — one angle per row, shared by both halves, parallel
          * across the keys and converging only past the innermost edge. When true the
          * per-half curve family (kind 1) is kept, so rows fan toward the pivots
-         * inside the keys; Gemini's convergence rate
+         * inside the keys; the convergence rate
          * ({@code (rowFromBottom - 1.5) * 0.055 deg/mm}) is the fan the family
          * realises — top rows fan one way, bottom rows the other — rather than a
          * separate parameter, because the real solver's fan lives in the per-row b_r

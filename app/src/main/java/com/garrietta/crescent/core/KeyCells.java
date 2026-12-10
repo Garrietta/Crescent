@@ -301,7 +301,7 @@ public final class KeyCells {
     private static List<Cell> tileRow(List<LayoutSolver.Placed> row, List<double[]> topLine, List<double[]> botLine,
                                       Map<String, Double> freq, double pitchX) {
         int n = row.size();
-        // ONE uniform cut direction for the whole half-row (Build 15 item 4): the
+        // ONE uniform cut direction for the whole half-row: the
         // average of every key's up-vector, so all cuts are parallel. The old
         // per-cut direction (average of the two neighbours' up-vectors) spread
         // upward as the row's rotation grew along it, so every tile came out

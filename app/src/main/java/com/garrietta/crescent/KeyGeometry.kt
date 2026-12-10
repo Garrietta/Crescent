@@ -13,17 +13,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Single authoritative geometry snapshot, built once per layout (Build 15, item 6).
- * One source for draw / hit / labels / swipe / toolbar line / pads — so the key a
- * touch hits is the key that was drawn, not a neighbouring tile.
- *
- * Port of Gemini's KeyGeometry idea onto REAL types only:
- *  - layout is `Array<LayoutSolver.Placed>` (Gemini's SolvedLayout does not exist);
- *  - tiles are the real `KeyCells.Result` (tiles / anchors / corners maps keyed
- *    by slot String — Gemini's `List<Cell>` with capQuad/tilePolygon does not exist);
- *  - reach arcs are the real `ReachArcs` defined in Ergo.kt (Gemini's
- *    `Ergo.ReachArcsResult` / `ThumbProfile` data class / `Ergo` object do not exist).
- * No new dependencies, no Gemini competing types.
+ * Single authoritative geometry snapshot, built once per layout. One source for
+ * draw / hit / labels / swipe / pads, so the key a touch hits is the key that was
+ * drawn, not a neighbouring tile.
  *
  * Coordinates: millimetres are display-frame mm (origin bottom-left, y up — the
  * same frame as LayoutSolver, KeyCells and Geo). Pixels are Android view px
@@ -130,7 +122,7 @@ class KeyGeometry private constructor(
         hitTestMm(pxToMmX(xPx), pxToMmY(yPx), trapezoidMode)
 
     companion object {
-        /** Nearest-key fallback slop, mm (Gemini's value, kept). */
+        /** Nearest-key fallback slop, mm. */
         const val NEAREST_SLOP_MM = 2.2
         /** Keycap gap: 3dp in mm (1dp = 25.4/160 mm), matching KeyboardView.buildCap. */
         const val CAP_GAP_MM = 3.0 * 25.4 / 160.0
@@ -292,9 +284,7 @@ class KeyGeometry private constructor(
 
         /**
          * Clean, uniform rounded polygon path with clamped corner radius, so no
-         * key ever exhibits square-corner glitches or self-intersecting arcs
-         * (Gemini's builder, kept: the real KeyShape rounding lives in the view
-         * and needs a tile + corners; this path is the shared-geometry equivalent).
+         * key ever shows square-corner glitches or self-intersecting arcs.
          */
         private fun buildRoundedPolyPath(pts: List<PointF>, radiusPx: Float): Path = Path().apply {
             val n = pts.size

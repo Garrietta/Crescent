@@ -1,11 +1,11 @@
 package com.garrietta.crescent.core;
 
 /**
- * The pad's valley-side edge: one smooth curve per half (Build 18, after Garrett's verdict on
- * Build 17, Dec 9 08:39: "nice clean radiuses or curvatures", not a shape that follows the keys).
+ * The pad's valley-side edge: one smooth curve per half ("nice clean radiuses or curvatures"),
+ * not a shape that follows the keys.
  *
- * Build 17 passed a Catmull-Rom spline through one anchor per row, so the edge bent at every key
- * and read as rigid and jagged. Now the edge is a single curve that only has to clear the keys,
+ * A spline through one anchor per row bends at every key and reads as rigid and jagged, so the
+ * edge is a single curve that only has to clear the keys,
  * never pass through them: it starts at the top corner where the keyboard meets the screen edge,
  * runs out level along the top, turns down in one clean bend outside the keys, is widest a little
  * below the middle, curves back a little under the space key and meets the bottom of the screen
@@ -16,7 +16,7 @@ package com.garrietta.crescent.core;
  *     |u / a|^3 + |(v - vc) / b|^3 = 1,    b = vc - vT,
  *
  * u measured from the touch point toward the valley, v down the screen, vT the touch point's
- * height. Exponent 3 is the best fit to the two lines Garrett drew over his Build 17 screenshot:
+ * height. Exponent 3 is the best fit to the edge Garrett sketched over a screenshot:
  * a long, nearly level top, one rounded bend, a full side, and a gentle return. (2, an ellipse,
  * bulges too far before it comes back; 4 gives straight sides and an abrupt return.)
  *

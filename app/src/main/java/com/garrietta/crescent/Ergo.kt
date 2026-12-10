@@ -243,10 +243,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return true
     }
 
-    // Build 15: the signature covers the solver toggles and Templates.VERSION for
-    // ALL modes (not only SPLIT — full() also changed with the {5,5,4} split rows),
-    // so a toggle flip or template change forces a fresh solve instead of silently
-    // restoring a layout solved under the old settings.
+    // Covers the layout switches and Templates.VERSION in every mode, so a switch flip
+    // or template change re-solves instead of restoring a layout made for the old one.
     private fun signature(): String = String.format(
         Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d|c%b|v%b",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
@@ -382,23 +380,14 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     /** Top edge of the keys (mm above the display bottom). */
     fun topEdgeMm(): Double = LayoutSolver.topEdge(layout)
 
-    // -------------------------------------------------------------- reach-shaped pads (Build 15, item 2)
+    // -------------------------------------------------------------- reach-shaped pads
     //
-    // Port of Gemini's Ergo.reachArcs / buildScaledReachPad / buildToolbarCurve
-    // into the real ErgoEngine. Gemini's inputs do not exist in the real code
-    // (no SolvedLayout, no Cell list, no Templates.Half / FingerZone), so:
-    //  - layout is the real Array<Placed>; a key's half is Placed.cluster in
-    //    SPLIT mode, else whichever side of the board centre its centre is on.
-    //  - keycap corners come from the Placed slot itself (full w x h rotated
-    //    rect, capCornersMm) — Gemini's Cell.capQuad was the same full-size
-    //    rotated rect, so the pad still encloses the whole slot.
-    //  - INNER_THUMB has no real equivalent: the inner keys are approximated
-    //    per row by the key nearest the board centre on that half.
-    //  - Gemini's layout.toolbarBottomYMm / keyboardHeightMm / options do not
-    //    exist: the toolbar base is LayoutSolver.topEdge(layout) and the
-    //    screen bounds are display.widthMm / display.heightMm.
-    //  - Angles are the real ThumbProfile's LOCAL phi (radians), via
-    //    profile.localPhi / reachRadius / pointAt — no world-angle degrees.
+    //  - a key's half is Placed.cluster in SPLIT mode, else the side of the board
+    //    centre its centre is on;
+    //  - keycap corners come from the full w x h rotated slot, so a pad encloses it;
+    //  - the inner keys are, per row, the key nearest the board centre on that half;
+    //  - the toolbar base is LayoutSolver.topEdge(layout); angles are the profile's
+    //    local phi (radians).
 
     /** Reach-shaped pads for the engine's current layout. */
     fun reachArcs(): ReachArcs = reachArcs(layout, tiles)
@@ -416,8 +405,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     /**
      * Smallest reach-shaped pad around [profile]'s pivot enclosing every key
      * in [halfKeys] — see [buildReachPadGeometry]. The outer edge hugs the
-     * inner-column keys (Build 15 item 2, hug-the-inner-keys decision,
-     * Dec 8): it follows the inner keys' contour at ~4mm instead of leaving
+     * inner-column keys: it follows the inner keys' contour at ~4mm instead of leaving
      * the reach arc 10-20mm outside them, and blends back to the reach arc
      * above the inner column. The inner edge is a smaller concentric hub
      * curve near the pivot, so the pad follows the key curvature with no
@@ -723,9 +711,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             p.yMax = reserveMm + areaH
             p.comfortWeight = prefs.sculpt.toDouble()
             p.strainWeight = 1.0
-            // Build 15: solver toggles from Prefs (convergingRows / verticalCenterSpace).
-            // These MUST be set here (not only on engine.params after the fact) so
-            // signature() sees them and a toggle change invalidates the stored layout.
+            // set here, not only on engine.params later, so signature() sees them
             p.convergingRows = prefs.convergingRows
             p.verticalCenterSpace = prefs.verticalCenterSpace
             return p
@@ -733,12 +719,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     }
 }
 
-// ------------------------------------------------------------------ reach arcs (Build 15, item 2)
-// Public result types for ErgoEngine.reachArcs(). Coordinates are display-frame
-// mm (origin bottom-left, y up), as [x, y] double arrays — the same convention
-// as LayoutSolver.Placed and KeyCells.Result. These replace Gemini's
-// Ergo.PadHull / Ergo.ReachArcsResult, which were built on Gemini's SolvedLayout,
-// Cell and Templates.Half types and cannot be used with the real code.
+// ------------------------------------------------------------------ reach arcs
+// Result types for ErgoEngine.reachArcs(). Coordinates are display-frame mm
+// (origin bottom-left, y up), as [x, y] arrays, like LayoutSolver.Placed.
 
 /** One thumb's reach-shaped pad outline. */
 data class ReachPad(
@@ -756,18 +739,13 @@ data class ReachPad(
     val innerEdgeMaxDistMm: Double,
 )
 
-/**
- * Both reach pads, built once per layout. (Build 16: the C1 wave canopy and the
- * separate toolbar curve are gone — the top of the keyboard is now the toolbar
- * band riding on the top row of keys, see core.TopBand and KeyboardView.)
- */
+/** Both reach pads, built once per layout. */
 data class ReachArcs(
     val leftPad: ReachPad,
     val rightPad: ReachPad,
 )
 
-/** Reach-pad tuning constants (Gemini's values, ported verbatim). Room kept around
- *  the keys by a pad's edge, mm — public because the view's toolbar band lines up with it. */
+/** Room kept around the keys by a pad's edge, mm; public because the view's toolbar band lines up with it. */
 const val REACH_PAD_MARGIN_MM = 1.6
 private const val REACH_PAD_SCALE_MIN = 1.00
 private const val REACH_PAD_SCALE_MAX = 1.20
@@ -779,8 +757,7 @@ private const val PAD_ANGLE_SAMPLES = 28
 private const val REACH_PAD_HUG_FADE_DEGREES = 10.0
 private const val REACH_PAD_ENVELOPE_WINDOW_SPACINGS = 1.5
 
-/** Pure result of [buildReachPadGeometry]: the pad outline plus the two
- *  numbers the item-2 done criteria assert on. */
+/** Pure result of [buildReachPadGeometry]: the pad outline plus the two numbers its tests check. */
 data class ReachPadGeometry(
     /** Unclamped radial scale the reach arc needs (design band 1.00-1.20).
      *  The clamped value is vacuous (always in range by construction), so
@@ -827,10 +804,10 @@ private fun interpolateArcRadius(arc: List<ThumbProfile.ArcPoint>, phi: Double, 
 
 /**
  * Builds one thumb's reach pad outline — the pure geometry behind
- * [ErgoEngine.reachArcs], shared with the JVM item-2 test so the test
- * asserts the real construction instead of a mirror of it.
+ * [ErgoEngine.reachArcs], shared with the JVM test so it checks the real
+ * construction.
  *
- * Hug-the-inner-keys (Garrett's Dec 8 decision): the pad's outer edge
+ * Hug the inner keys: the pad's outer edge
  * follows the inner-column keys' contour at ~4mm instead of leaving the
  * smoothed reach arc 10-20mm outside them. The pad is an annular sector
  * around the pivot, and the inner keys sit mid-annulus, so a pure reach

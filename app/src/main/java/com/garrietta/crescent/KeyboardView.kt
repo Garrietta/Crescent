@@ -48,6 +48,8 @@ import kotlin.math.sqrt
  *   letter fits the word being typed.
  */
 private const val LANGUAGE_WEIGHT = 0.6
+/** How long a key takes to ease back to its resting colour after it's let go. */
+private const val RELEASE_FADE_MS = 140L
 
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
@@ -97,12 +99,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var corners: FloatArray? = null
         /** Outline of the drawn key in view px (tile or keycap), for the toolbar and background. */
         var shape: FloatArray? = null
-        /** Shared-geometry entry for this key (Build 15, item 6); null when the
-         *  caller did not supply reach arcs and no KeyGeometry was built. */
+        /** Shared-geometry entry for this key; null when no KeyGeometry was built. */
         var geo: KeyGeometry.KeyEntry? = null
-        /** KeyShape outline in view px, before the local-frame transform below:
-         *  the upright draw path (item 7) draws the shape without rotating the
-         *  canvas, so it needs the outline in view coordinates. */
+        /** Press state seen by the last frame, and when the key was let go (for the release fade). */
+        var wasPressed = false
+        var releasedAt = 0L
+        /** KeyShape outline in view px, for drawing the shape without rotating the canvas. */
         var outlineView: Path? = null
 
         fun inTile(x: Float, y: Float): Boolean {
@@ -211,18 +213,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Fresher learned aim than the last layout push carried, per slot (see [setTouchModels]). */
     private var touchModels: Map<String, DoubleArray> = emptyMap()
     var lettersPage = true
-    /** Baseplate toggle (Prefs.baseplate, Build 15): when on, one solid plate
-     *  flush to every edge; when off, the app shows between the pads. */
+    /** One solid plate flush to every edge; off, the app shows between the pads. */
     var baseplate = Prefs(context).baseplate
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
-    /** Trapezoid-shape toggle (Prefs.trapezoidShape, Build 15): tile polygons
-     *  when on, separate rounded keycaps when off. */
+    /** Older name for tiles; either switch selects them. */
     var trapezoidShape = Prefs(context).trapezoidShape
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
-    /** Tile polygons or separate keycaps. The legacy tileKeys setting and the
-     *  Build 15 trapezoid toggle mean the same thing; either one selects tiles.
-     *  (Prefs.convergingRows and Prefs.verticalCenterSpace are solver/template
-     *  concerns and have no view behaviour, so the view does not read them.) */
+    /** Tile polygons or separate keycaps. */
     private val useTiles get() = tileKeys || trapezoidShape
 
     // strip content
@@ -301,11 +298,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val shapePath = Path()
     private val pt = FloatArray(2)
 
-    /** Reach arcs for this layout, supplied by the IME (ErgoEngine.reachArcs);
-     *  null when the caller did not pass them — the view then falls back to
-     *  the Build 13 pads and tile hit-testing. */
+    /** Reach arcs for this layout (ErgoEngine.reachArcs); without them the view uses
+     *  its fallback pads and tile hit-testing. */
     private var reachArcs: ReachArcs? = null
-    /** Shared geometry snapshot (Build 15, item 6), built once per layout. */
+    /** Shared geometry snapshot, built once per layout. */
     private var geometry: KeyGeometry? = null
     private var geometryPlaced: Array<Placed>? = null
     private var geometryTiles: com.garrietta.crescent.core.KeyCells.Result? = null
@@ -317,9 +313,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Key shapes fitted to the typing test's taps (keycap mode only); null when there are none. */
     private var fitted: KeyFit.Result? = null
     private var rebuildFitted: KeyFit.Result? = null
-    /** Build 17: inputs of the last rebuild, for the open-path early-out.
-     *  Identity for the object inputs (a new layout array / caps map / theme
-     *  always means a rebuild), value for the scalars. */
+    /** Inputs of the last rebuild, to skip identical rebuilds: identity for objects
+     *  (a new layout array or caps map always rebuilds), value for scalars. */
     private var rebuildPlaced: Array<Placed>? = null
     private var rebuildCaps: Map<String, KeyCap>? = null
     private var rebuildHitOffsets: Map<String, DoubleArray>? = null
@@ -347,8 +342,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    /** Single uniform key outline (Build 15 outline fix): one 1.6px ROUND-join
-     *  stroke on every drawn key, in the theme's hairline colour. */
+    /** One uniform hairline stroke (round joins) on every drawn key. */
     private val keyStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.6f
@@ -482,13 +476,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val d = display ?: return
         if (height == 0) return
         getLocationOnScreen(loc)
-        // Build 17: the open path rebuilds 2–3 times (setLayout, onLayout,
-        // reportGeometry) with identical inputs. Skip the repeat work — the
-        // keys, geometry, tiles, bands, strip and shape are all pure
-        // functions of the inputs below, so an unchanged input set means an
-        // unchanged result. Any real change (a new layout array, a new caps
-        // map, a moved view, a different gap) fails the check and rebuilds.
-        // keys must be non-empty: the first build after a clear always runs.
+        // Opening the keyboard asks for a rebuild 2-3 times with the same inputs. Everything
+        // built here is a pure function of the inputs below, so skip when none changed.
+        // (keys must be non-empty: the first build after a clear always runs)
         if (keys.isNotEmpty() && placed === rebuildPlaced && caps === rebuildCaps &&
             hitOffsets === rebuildHitOffsets && tilesMm === rebuildTiles &&
             reachArcs === rebuildArcs && d === rebuildDisplay &&
@@ -567,11 +557,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * Builds (or reuses) the shared [KeyGeometry] snapshot for the current layout
-     * (Build 15, item 6). The toolbar height is the measured strip height in mm;
-     * [assumedGapMm] is the y-offset, matching the view's own px conversion.
-     * Rebuilt only when an input actually changed; without reach arcs there is
-     * no geometry and every legacy path below is used instead.
+     * Builds (or reuses) the shared [KeyGeometry] for the current layout. The toolbar
+     * height is the measured strip height in mm; [assumedGapMm] is the y-offset.
+     * Without reach arcs there is no geometry and the fallback paths are used.
      */
     private fun refreshGeometry() {
         val arcs = reachArcs
@@ -652,9 +640,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             p.reset()
             val corners = k.corners
             if (corners != null && KeyShape.build(t, corners, dp(1.5f), min(dp(7f), k.h * 0.18f), p)) {
-                // View-coords copy: the upright draw path (item 7) draws the shape
-                // without rotating the canvas, so it needs the outline before the
-                // local-frame transform below.
+                // view-coordinates copy, for drawing without rotating the canvas
                 k.outlineView = Path(p)
                 // into the key's own frame (drawKey translates to the label and rotates)
                 val m = Matrix()
@@ -977,8 +963,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     /**
      * The smooth-curve wedge for one split half (view px, y-down), or null when
-     * there is nothing to wedge (no band, no inner keys). Since Build 19 the half's
-     * background is exactly this wedge (see rebuildShape). The anchors
+     * there is nothing to wedge (no band, no inner keys). The half's background is
+     * exactly this wedge (see rebuildShape). The anchors
      * are the touch point (where the keyboard's top edge meets the screen edge),
      * the corner button's valley-side top corner (clipboard left, mic right),
      * one valley-side top corner per row from the inner keys, and a bottom point
@@ -1065,7 +1051,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * Background. Split: a pad per half hugging its keys (item 2), topped by that half's toolbar
+     * Background. Split: a pad per half hugging its keys, topped by that half's toolbar
      * band, with the valley between left open. Folded / full width: everything below the band,
      * whose top follows the top row. Flat: a plain rounded sheet, or with the baseplate on, one
      * solid plate flush to every edge. Everything else stays transparent.
@@ -1086,10 +1072,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             return
         }
-        // Coordinator fix (Build 16 port): Claude's new name collided with the
-        // pre-existing `far` (a y-coordinate) in the "flow" path below — same
-        // function scope, so kotlinc rejected both declarations. Renamed to
-        // `over`: this one is the horizontal/vertical overshoot for the band.
+        // how far shapes overshoot the view so their edges never show
         val over = outlinePad
         if (mode != Mode.SPLIT) {
             shapePath.reset()
@@ -1111,20 +1094,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val b = bands[g]
                 val wedge = if (b != null) buildPadArcWedge(g) else null
                 if (wedge != null) {
-                    // Build 19: the half IS the wedge. Its edge is one smooth line: from
-                    // the top of the band at the screen edge, along the top of the
-                    // keyboard, over and down past the inner keys, back in a little under
-                    // the space key, and down to the bottom of the screen through the
-                    // nav-bar strip. Build 18 intersected the item-2 pad (which hugs the
-                    // inner keys) with the wedge, so the hug's jagged edge still showed
-                    // wherever it sat inside the curve, and clipping to b.below() cut the
-                    // band's shoulder (which dives onto the pad beside the inner key)
-                    // into the top of the curve as a notch. The curve starts at the band's
-                    // top edge at the screen edge and stays on or below it, so the strip
-                    // above the band stays transparent; the toolbar buttons sit inside.
+                    // The half is the wedge: one smooth edge from the top of the keyboard
+                    // at the screen edge, over and down past the inner keys, back in a
+                    // little under the space key, and down to the bottom of the screen.
+                    // (Intersecting it with the key-hugging pad brought back that pad's
+                    // jagged edge, so the wedge is used alone.)
                     acc.op(polyPath(wedge), Path.Op.UNION)
                 } else if (b != null) {
-                    // no wedge (no inner keys): the item-2 pad under its band, as before
+                    // no wedge (no inner keys): the key-hugging pad under its band
                     pad.op(polyPath(b.below(-over, width + over, height + over)), Path.Op.INTERSECT)
                     acc.op(pad, Path.Op.UNION)
                     acc.op(polyPath(b.outline(dp(4f))), Path.Op.UNION)
@@ -1398,9 +1375,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     /**
      * Where this view should receive touches (view coordinates). Elsewhere touches go to the app.
-     * Everything that can be tapped is included explicitly, whatever is drawn under it: Build 15's
-     * corner buttons and most of its dictation bar lay outside the drawn shape, so taps on them
-     * went straight through to the app.
+     * Everything that can be tapped is included explicitly, whatever is drawn under it, so a
+     * button that pokes outside the drawn shape never lets its taps through to the app.
      */
     fun touchRegion(): Region {
         val clip = Region(0, 0, max(1, width), max(1, height))
@@ -1428,7 +1404,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         canvas.drawPath(shapePath, shapePaint)
         drawStrip(canvas, t)
         if (keysHidden) return
+        frameTime = SystemClock.uptimeMillis()
+        var fading = false
+        for (k in keys) {
+            val pressed = isPressed(k)
+            if (k.wasPressed && !pressed) k.releasedAt = frameTime
+            k.wasPressed = pressed
+            if (!pressed && frameTime - k.releasedAt < RELEASE_FADE_MS) fading = true
+        }
         for (k in keys) drawKey(canvas, k, t)
+        if (fading) postInvalidateOnAnimation()
         drawSideButtons(canvas, t)
         for (p in pointers.values) {
             val k = p.key ?: continue
@@ -1438,14 +1423,35 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
     }
 
+    /** Time of the frame being drawn, for the release fade. */
+    private var frameTime = 0L
+
     private fun keyColor(k: RKey, t: KbTheme, pressed: Boolean): Int {
-        if (pressed) return t.keyPressed
-        return when (k.cap.kind) {
+        val down = if (k.cap.kind == KeyKind.ENTER) mix(t.accent, if (t.dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt(), 0.25f) else t.keyPressed
+        if (pressed) return down
+        val rest = when (k.cap.kind) {
             KeyKind.CHAR, KeyKind.SPACE -> t.key
-            KeyKind.ENTER -> t.enter
+            KeyKind.ENTER -> t.accent
             KeyKind.SHIFT -> if (shift != ShiftState.OFF) t.text else t.keyFn
             else -> t.keyFn
         }
+        // let go: ease back from the pressed colour instead of snapping
+        val age = frameTime - k.releasedAt
+        if (age in 0 until RELEASE_FADE_MS) {
+            val f = age.toFloat() / RELEASE_FADE_MS
+            return mix(down, rest, f * (2 - f))
+        }
+        return rest
+    }
+
+    /** Colour a blended toward b by f (0..1), alpha included. */
+    private fun mix(a: Int, b: Int, f: Float): Int {
+        fun ch(shift: Int): Int {
+            val x = (a ushr shift) and 0xFF
+            val y = (b ushr shift) and 0xFF
+            return ((x + (y - x) * f).roundToInt().coerceIn(0, 255)) shl shift
+        }
+        return ch(24) or ch(16) or ch(8) or ch(0)
     }
 
     private fun isPressed(k: RKey): Boolean {
@@ -1462,9 +1468,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         keyStrokePaint.color = t.divider
         val entry = k.geo
         if (entry != null) {
-            // Shared-geometry path (items 6 + 7): the SHAPE is drawn already
-            // rotated, in view coordinates; the GLYPH stays upright at the
-            // label anchor. One uniform stroke on the shape (outline fix).
+            // the shape is drawn already rotated, in view coordinates; the glyph
+            // stays upright at the label anchor
             if (useTiles) {
                 k.outlineView?.let { c.drawPath(it, keyPaint) }
                 k.outlineView?.let { c.drawPath(it, keyStrokePaint) }
@@ -1478,8 +1483,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawKeyContent(c, k, t, k.labelX, k.labelY)
             return
         }
-        // Legacy path: no shared geometry (the caller did not supply reach
-        // arcs). The key rotates with its row, glyph and all, as in Build 13.
+        // fallback without shared geometry: the key rotates with its row, glyph and all
         c.save()
         c.translate(k.labelX, k.labelY)
         c.rotate(k.rotDeg)
@@ -1490,15 +1494,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * The glyph or icon on a key, always drawn upright (item 7) at (x, y): the
-     * key SHAPE rotates, the letter does not. On the legacy path this runs
-     * inside the rotated frame (x = 0, y = 0), so the glyph rotates with the
-     * key exactly as before; on the shared-geometry path it runs in view
-     * coordinates at the label anchor, so the glyph stays upright.
+     * The glyph or icon on a key at (x, y). With shared geometry this runs in view
+     * coordinates at the label anchor, so the glyph stays upright while the shape
+     * rotates; the fallback path runs it inside the key's rotated frame.
      */
     private fun drawKeyContent(c: Canvas, k: RKey, t: KbTheme, x: Float, y: Float) {
-        val fg = if (k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF) t.panel else t.text
-        val ih = k.h * 0.84f
+        val fg = when {
+            k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF -> t.panel
+            k.cap.kind == KeyKind.ENTER -> t.accentText
+            else -> t.text
+        }
+        // labels follow the key's smaller side, so narrow keys don't crowd their letter
+        val ih = min(k.h * 0.84f, k.w * 0.95f)
         val s = min(k.w * 0.86f, ih)
         icon.color = fg
         icon.strokeWidth = max(dp(1.6f), s * 0.055f)
@@ -1838,8 +1845,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun nearestKey(x: Float, y: Float): RKey? {
         val geo = geometry
         if (geo != null) {
-            // The drawn keycap is the hit key (item 6). Touch x is in view px;
-            // KeyGeometry works in display px, so shift by the view's on-screen x.
+            // the drawn keycap is the hit key; KeyGeometry works in display px
             val entry = geo.hitTestPx(x + loc[0], y, useTiles) ?: return null
             return keysBySlot[entry.slot]
         }

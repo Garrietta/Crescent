@@ -108,23 +108,17 @@ public final class ThumbProfile {
         return m;
     }
 
-    // ------------------------------------------------------------------ reach arc (Build 15, item 2)
+    // ------------------------------------------------------------------ reach arc
     //
-    // Port of Gemini's ThumbProfile.reachArc idea into the real band model.
-    // Gemini sampled its own raw calibration radii (absolute world angles, one
-    // comfortable radius per angle) and smoothed them 0.25/0.50/0.25. The real
-    // profile has no raw radius list: it has a band (rIn/rOut per angle bin).
-    // The analogue of Gemini's comfortable radius is bandOut(phi) — the OUTER
-    // edge of the band, i.e. the comfortable reach. (bandMid is the rest
-    // position; sampling it understated the arc and forced pad scales of
-    // 1.39-1.60. Coordinator correction, Dec 8 — see reachRadius.)
+    // The comfortable reach at each angle is bandOut(phi), the OUTER edge of the
+    // band (bandMid is the rest position, and understates the reach; see reachRadius).
     // Angles here are LOCAL phi (radians, 0 = toward screen middle, PI/2 = up),
     // shared by both thumbs; pointAt() handles the right-thumb mirroring, so
     // callers never convert to world angles. No concentric-circle assumption:
     // the radius varies angle by angle, exactly as the calibration measured.
     // (fit() already smooths rIn/rOut with the same 0.25/0.50/0.25 kernel twice;
     // reachRadius applies one further pass so a defaults() profile, which never
-    // went through fit(), gets the same smoothing Gemini specified.)
+    // went through fit(), gets the same smoothing.)
 
     /** One sampled point of the smoothed reach arc, in display-frame mm (y up). */
     public static final class ArcPoint {
@@ -152,7 +146,7 @@ public final class ThumbProfile {
      * reach), not bandMid (the rest position). The reach pad must enclose the
      * keys, so the arc has to be the reach curve: sampling bandMid understates
      * it and forces pad scales of 1.39-1.60, outside the 1.00-1.20 design band.
-     * (Coordinator correction, Dec 8: measured by the item-2 JVM test.)
+     * (Measured by the reach-pad JVM test.)
      */
     public double reachRadius(double phi) {
         double[] mid = new double[BINS];
@@ -192,7 +186,7 @@ public final class ThumbProfile {
         return out;
     }
 
-    /** {@link #reachArc(int)} with Gemini's default sample count. */
+    /** {@link #reachArc(int)} with the default sample count. */
     public List<ArcPoint> reachArc() {
         return reachArc(28);
     }

@@ -10,7 +10,7 @@ import java.util.Map;
  * Swipe (gesture) typing: turns a finger path across the letter keys into words.
  *
  * Candidates are dictionary words whose first and last letters sit near where the
- * path starts and ends. Each is scored by the Gemini Build 15 cost model
+ * path starts and ends. Each is scored by a cost model
  * (0.45 * shape + 0.30 * start + 0.25 * end, distances in key widths; a word
  * whose first or last key is more than 1.35 key widths from the path's ends is
  * rejected), with the path's letter-visit check kept as a rejection gate and
@@ -21,7 +21,7 @@ public final class SwipeDecoder {
     private static final int N = 40;
 
     /**
-     * Gemini Build 15 swipe cost model (all distances in key widths):
+     * Swipe cost model (all distances in key widths):
      * cost = 0.45 * shape + 0.30 * start + 0.25 * end, and a word's confidence
      * is exp(-1.6 * cost). A word is rejected when its first or last key sits
      * further than MAX_END_DIST key widths from the path's start or end.
@@ -179,7 +179,7 @@ public final class SwipeDecoder {
         }
         if (miss > 1.2) return Double.NaN; // a letter the path never visits: not this word
 
-        // 3. endpoints (Gemini Build 15): how far the path starts/ends from the
+        // 3. endpoints: how far the path starts/ends from the
         //    word's first/last keys, in key widths; too far away rejects the word
         float[] first = keys.get(form.charAt(0));
         float[] last = keys.get(form.charAt(form.length() - 1));
@@ -187,7 +187,7 @@ public final class SwipeDecoder {
         double endDist = Math.hypot(endX - last[0], endY - last[1]) / keyW;
         if (startDist > MAX_END_DIST || endDist > MAX_END_DIST) return Double.NaN;
 
-        // Gemini cost model: 0.45 * shape + 0.30 * start + 0.25 * end. Ranking by
+        // cost: 0.45 * shape + 0.30 * start + 0.25 * end. Ranking by
         // this cost ascending is ranking by confidence = exp(-1.6 * cost)
         // descending; word frequency stays only as a small tiebreak.
         double totalCost = W_SHAPE * loc + W_START * startDist + W_END * endDist;

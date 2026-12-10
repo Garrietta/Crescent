@@ -128,7 +128,7 @@ public final class Templates {
     /**
      * Ergonomic split keyboard (unfolded / landscape), shaped like a split desk
      * keyboard: each half keeps a real keyboard's stagger so muscle memory carries
-     * over. The halves are balanced (VERSION 3, Gemini Build 15 values): the left
+     * over. The halves are balanced (VERSION 3): the left
      * bottom row is 123 / emoji / comma / space and the right bottom row is
      * space / period / Enter, and Backspace sits at the end of the right half's
      * bottom letter row, so no half has an empty block under its top rows.
@@ -157,7 +157,7 @@ public final class Templates {
         for (int c = 0; c < s1; c++) add(k, "r1c" + c, 0, 1, 1.0 + c, 1, 0);
         add(k, "r2c0", 0, 2, 0.75, 1.5, 0);
         for (int c = 0; c < s2; c++) add(k, "r2c" + (c + 1), 0, 2, 2.0 + c, 1, 0);
-        // left bottom row (Gemini widths, key units): 123 1.15, emoji 1.0, comma 1.0, space 1.85
+        // left bottom row (widths in key units): 123 1.15, emoji 1.0, comma 1.0, space 1.85
         add(k, "r3c0", 0, 3, 0.575, 1.15, 0);
         add(k, "r3c1", 0, 3, 1.65, 1.0, 0);
         add(k, "r3c2", 0, 3, 2.65, 1.0, 0);
@@ -168,10 +168,10 @@ public final class Templates {
         for (int c = s0; c < ROW0; c++) add(k, "r0c" + c, 1, 0, 0.5 + c - origin, 1, 1);
         for (int c = s1; c < ROW1; c++) add(k, "r1c" + c, 1, 1, 1.0 + c - origin, 1, 1);
         for (int c = s2; c < ROW2; c++) add(k, "r2c" + (c + 1), 1, 2, 2.0 + c - origin, 1, 1);
-        // Backspace at the end of the right half's bottom letter row (Gemini: 1.25 wide)
+        // Backspace at the end of the right half's bottom letter row (1.25 wide)
         double lastLetterRight = 2.0 + (ROW2 - 1) - origin + 0.5; // right edge of the last bottom-row letter
         add(k, "r2c8", 1, 2, lastLetterRight + 1.25 / 2, 1.25, 1);
-        // right bottom row (Gemini widths): space 1.85, period 1.0, Enter 1.65, from the inner edge
+        // right bottom row (widths in key units): space 1.85, period 1.0, Enter 1.65, from the inner edge
         double inner = 1.5 + s2 - origin;      // left edge of the right half's bottom letter row
         add(k, SPACE_R, 1, 3, inner + 0.925, 1.85, 1);
         add(k, "r3c4", 1, 3, inner + 1.85 + 0.5, 1.0, 1);

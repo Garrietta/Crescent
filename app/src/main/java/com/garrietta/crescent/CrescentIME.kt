@@ -92,9 +92,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
     private var reserveMm = 2.0
     private var bottomGapMm = 0f
-    /** Build 17: what pushLayout last handed to the view, for the open-path
-     *  skip in refreshLayout. A tune replaces the layout array, so it still
-     *  pushes; reset in onCreateInputView (a fresh view needs a full push). */
+    /** What pushLayout last handed to the view, so refreshLayout can skip an identical push.
+     *  A tune replaces the layout array, so it still pushes; a fresh view needs a full push. */
     private var lastPushedLayout: Array<Placed>? = null
     private var lastPushedTaps = -1
     private var micStartedByPress = false
@@ -194,7 +193,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         inlineRow = row
 
         panelOpen = false
-        // Build 17: a fresh view has had nothing pushed to it yet.
+        // a fresh view has had nothing pushed to it yet
         lastPushedLayout = null
         lastPushedTaps = -1
         refreshLayout(force = true)
@@ -211,10 +210,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         bottomGapMm = prefs.bottomGapMm(pid)
         configureForField(info)
         hidePanel()
-        // Build 17: not forced — refreshLayout skips the full push when the
-        // layout, theme and taps are unchanged since the last push, which is
-        // the common re-show; a tune, a theme change or new taps still push.
-        // The view props below are re-applied either way.
+        // not forced: an unchanged layout, theme and taps (the common re-show) skips the
+        // full push; the view props below are re-applied either way
         refreshLayout(force = false)
         applyNavBarColor()
         kv?.let { v ->
@@ -375,12 +372,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun refreshLayout(force: Boolean) {
         val v = kv ?: return
         val changed = engine.refresh(reserveMm)
-        // Build 17: the open path calls refreshLayout on every show; when
-        // nothing actually changed, skip the full push (setLayout rebuilds
-        // the whole view) and only re-apply the cheap props. A tune replaces
-        // the layout array, so it still pushes; a theme change or new taps
-        // (which move the hit offsets) push too. setCaps with the same cached
-        // page map is itself a no-op in the view's rebuild early-out.
+        // Runs on every show. When nothing changed, skip the full push (setLayout rebuilds
+        // the whole view) and only re-apply the cheap props. A tune replaces the layout
+        // array, and a theme change or new taps (fresher aim) push too.
         if (!changed && !force && engine.layout === lastPushedLayout &&
             KbTheme.from(this, prefs) == v.theme &&
             engine.model.totalTaps == lastPushedTaps) {
@@ -402,29 +396,19 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val hits = HashMap<String, DoubleArray>()
         for (q in engine.layout) hits[q.slot] = engine.touchModelMm(q.slot)
         corrector?.setNeighbours(neighbours())
-        // Build 15 solver flags: ErgoEngine.paramsFor() (wave-1 Ergo.kt) does not
-        // read Prefs.convergingRows / verticalCenterSpace yet, so sync them onto
-        // the live Params here. This affects the NEXT solve (tuneIfDue); it cannot
-        // re-solve the stored layout by itself — see syncGeometryFlags().
         syncGeometryFlags()
         v.tileKeys = prefs.tileKeys
         v.backdrop = prefs.backdrop
         v.setLayout(engine.visualLayout(!prefs.tileKeys), Pages.forPage(page), hits, engine.display, engine.topEdgeMm(),
             bottomGapMm, engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles,
-            // Build 15, item 6: hand the reach arcs to the view. The view builds
-            // the shared KeyGeometry once per layout from them (measured strip
-            // height as the toolbar height, assumedGapMm as the y-offset) and
-            // falls back to the Build 13 legacy paths when they are null.
+            // the view builds its shared KeyGeometry from the reach arcs
             try { engine.reachArcs() } catch (_: Exception) { null },
             // key shapes fitted to the typing test's taps (keycap mode)
             engine.fitted)
-        // Build 17: remember what was pushed, so refreshLayout can skip a
-        // repeat push when nothing changed (see refreshLayout).
+        // remembered so refreshLayout can skip a repeat push
         lastPushedLayout = engine.layout
         lastPushedTaps = engine.model.totalTaps
-        // Build 15 view toggles: the view initialises these from Prefs at
-        // construction, but Settings may have changed them while this IME was
-        // alive, so re-apply them on every layout push.
+        // Settings may have changed these while the keyboard was alive
         v.baseplate = prefs.baseplate
         v.trapezoidShape = prefs.trapezoidShape
         v.shift = shift
@@ -435,13 +419,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     }
 
     /**
-     * Build 15: copy the two solver-affecting Settings toggles onto the live
-     * LayoutSolver.Params. ErgoEngine.paramsFor() now also reads both prefs
-     * (coordinator fix, Dec 8), and signature() includes both flags plus
-     * Templates.VERSION for all modes, with LayoutSolver.VERSION bumped 2 -> 3
-     * — so a toggle flip forces a fresh solve instead of silently restoring a
-     * layout solved under the old flag value. This sync is still needed as a
-     * belt-and-braces after every refresh (params is rebuilt by refresh()).
+     * Copies the two layout switches from Settings onto the live solver params (refresh()
+     * rebuilds them). The layout signature includes both, so flipping one re-solves.
      */
     private fun syncGeometryFlags() {
         engine.params.convergingRows = prefs.convergingRows
@@ -826,8 +805,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     /**
      * Auto-capitalisation. Also runs from onUpdateSelection, which the app can send at any time —
      * including between the two taps of a double tap — so it never overrides a tap on shift
-     * (ShiftKey ignores it until something is typed); before Build 16 it did, and caps lock
-     * could not be reached.
+     * (ShiftKey ignores it until something is typed), or caps lock could never be reached.
      */
     private fun updateShiftAuto() {
         if (shiftKey.state() == ShiftKey.State.LOCK) return
@@ -935,10 +913,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         val seq = ++suggestSeq
         val personal = prefs.personalWords()
-        // Build 15 wish list, screen context: words from the field's hint text
-        // (what the app shows on screen — the "screenshot" context), ≥3 chars,
-        // lowercased. Captured here on the main thread; EditorInfo must not be
-        // read from the background thread below.
+        // words from the field's hint text (what the app shows on screen), 3+ letters;
+        // read here because EditorInfo must not be touched from the background thread
         val hintWords = currentInputEditorInfo?.hintText?.toString()
             ?.split(Regex("\\W+"))
             ?.filter { it.length >= 3 }
@@ -949,10 +925,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             val known = d.contains(lower) || personal.contains(lower)
             val auto = if (personal.contains(lower)) null else try { c.autocorrect(word) } catch (_: Exception) { null }
             val comps = d.complete(lower, 3)
-            // Suggestion sources, all filtered by the current prefix, top 3:
-            // personal words first, then hint-text words, then the lexicon.
-            // (Gemini's customDictionaryWords == Prefs.personalWords();
-            // there is no DefaultLexicon — the lexicon is WordDict.)
+            // suggestions matching the prefix, top 3: personal words, then hint-text
+            // words, then the dictionary
             val extra = (personal.filter { it.startsWith(lower) } +
                 hintWords.filter { it.startsWith(lower) })
             main.post {
@@ -1048,12 +1022,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     // ------------------------------------------------------------------ panels
 
     /**
-     * Build 15, item 3: a panel is never taller than the keyboard. The host sits
-     * below the toolbar (topMargin = strip height), so its height is set
-     * explicitly to keyboard height − toolbar height instead of relying on
-     * MATCH_PARENT — the cap then holds even if the root is measured taller
-     * than the keyboard view. Falls back to MATCH_PARENT when the view has not
-     * been laid out yet (panel opened before first measure).
+     * A panel is never taller than the keyboard: it sits below the toolbar and gets
+     * keyboard height minus toolbar height explicitly (MATCH_PARENT before the first
+     * measure), so the cap holds even if the root is measured taller.
      */
     private fun showPanel(view: View) {
         val host = panelHost ?: return
@@ -1084,13 +1055,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun emojiRecents(): List<String> =
         prefs.sp.getString("emojiRecent", "")!!.split(' ').filter { it.isNotEmpty() }
 
-    /**
-     * Build 15 wish list: the emoji picker is a horizontal strip (recents first,
-     * then every category), not the fullscreen EmojiPanel grid. EmojiPanel stays
-     * in the codebase but is no longer used by the IME; removing it is a
-     * Panels.kt cleanup (item 8 dead code), not an IME change. The strip itself
-     * is capped by showPanel (item 3) like every other panel.
-     */
+    /** The emoji picker: a horizontal strip, recents first, then every category. */
     private fun showEmojiPanel() {
         val t = KbTheme.from(this, prefs)
         val dens = resources.displayMetrics.density
@@ -1132,11 +1097,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             return
         }
         val t = KbTheme.from(this, prefs)
-        // Build 15 wish list: a dedicated Paste button above the history list —
-        // tap pastes the current clipboard text, long-press pastes it too. The
-        // history rows themselves already paste on tap (ClipboardPanel); a
-        // row-level long-press would need Panels.kt, which this merge does not
-        // own, so the button is the IME-side long-press surface.
+        // a Paste button above the history: pastes what's on the clipboard now
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val paste = Button(this).apply {
             text = "Paste"
@@ -1247,12 +1208,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 cycleMode()
             }
             KeyboardView.StripAction.CLIPBOARD -> toggleClipboardPanel()
-            KeyboardView.StripAction.MIC -> onMicDown() // fallback only: the view
-            // delivers the mic button via onMicDown/onMicUp (press-and-hold), never
-            // through onStrip, so this arm is normally unreachable. The working
-            // mic path is the existing Dictation (Gemini/Whisper/Google engines);
-            // Gemini's standalone SpeechRecognizer was rejected — it would bypass
-            // the engine choice, dictation context and mic-permission flow.
+            // the view sends the mic through onMicDown/onMicUp; this arm is a fallback
+            KeyboardView.StripAction.MIC -> onMicDown()
             KeyboardView.StripAction.SUGGESTION -> pickSuggestion(index)
             KeyboardView.StripAction.SETTINGS -> openActivity(SettingsActivity::class.java, null)
             KeyboardView.StripAction.HIDE -> requestHideSelf(0)

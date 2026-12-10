@@ -829,7 +829,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // the corner buttons' places whether or not they show (the pad curves clear these)
         place(StripAction.CLIPBOARD, left + bw)
         cornerAnchor[0] = stripRects.remove(StripAction.CLIPBOARD)
-        place(StripAction.MIC, w - dp(2f) - 3 * bw)
+        place(StripAction.MIC, w - dp(2f) - 2 * bw)
         cornerAnchor[1] = stripRects.remove(StripAction.MIC)
         val dictating = micState == MicState.LISTENING || micState == MicState.WORKING
         if (dictating) {
@@ -842,16 +842,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             leftGroupRight = left + 2 * bw
         }
         val right = w - dp(2f)
-        place(StripAction.HIDE, right - bw)
+        // no hide button: the system's own hide-keyboard chevron below does the same (Garrett, Dec 10)
         if (dictating) {
             // the same places as the mic and settings, so nothing moves when dictation starts
-            place(StripAction.DICT_DONE, right - 2 * bw)
-            place(StripAction.DICT_CANCEL, right - 3 * bw)
+            place(StripAction.DICT_DONE, right - bw)
+            place(StripAction.DICT_CANCEL, right - 2 * bw)
         } else {
-            place(StripAction.SETTINGS, right - 2 * bw)
-            place(StripAction.MIC, right - 3 * bw)
+            place(StripAction.SETTINGS, right - bw)
+            place(StripAction.MIC, right - 2 * bw)
         }
-        rightGroupLeft = right - 3 * bw
+        rightGroupLeft = right - 2 * bw
         leftPill.set(0f, 0f, leftGroupRight, stripH)
         rightPill.set(rightGroupLeft, 0f, w, stripH)
         layoutCenterPill()
@@ -1603,40 +1603,30 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * The dictation bar, shown only while dictation runs: across the top between the button
-     * groups (on the split keyboard it bridges the valley; folded it is a stretch of the band and
-     * follows the curve of the keys). Mic, live waveform, and the words so far — the latest kept.
-     * Tapping it finishes, like the ✓ next to it.
-     */
-    /**
-     * Dictation (Garrett, Dec 9): no bar. The mic and the words sit at the start of the toolbar
-     * space, and the wave fills the rest of it, from the top of the keyboard down to the curved
-     * top of the keys (see drawWave). On the split keyboard nothing crosses the split: the words
-     * stay on the left half and the wave fades out at each half's inner edge.
+     * Dictation (Garrett, Dec 9-10): no bar and no label. While listening (and while the words are
+     * worked out) the wave is the whole toolbar space from the left edge up to ✕ / ✓, from the top
+     * of the keyboard down to the curved top of the keys (see drawWave); on the split keyboard it
+     * never crosses the split. A message left over afterwards (an error) shows as words on the
+     * toolbar row. Tapping the space finishes, like the ✓.
      */
     private fun drawDictation(c: Canvas, t: KbTheme) {
         val r = centerPill
         if (r.isEmpty) return
-        val banded = bands.isNotEmpty()
-        val x0 = r.left + dp(4f)
-        val micX = x0 + dp(10f)
-        // the mic and the words sit on the toolbar row, level with ✕ / ✓ beside them
-        val rowY = if (banded) topRowCy else r.centerY()
-        icon.color = t.accent
-        Icons.mic(c, micX, rowY, dp(17f), icon, false)
-        icon.color = t.text
-        val tx = x0 + dp(26f)
-        // the words may run to the end of the left half (split) or about 40% of the way (full)
-        val limit = if (mode == Mode.SPLIT && bands.size > 1) rowEnd[0] - dp(10f) else r.left + 0.42f * r.width()
+        val live = micState == MicState.LISTENING || micState == MicState.WORKING
+        if (live) {
+            // no label (Garrett, Dec 10): the wave is the whole toolbar space up to ✕ / ✓
+            drawWave(c, t, r.left + dp(6f), r.right)
+            return
+        }
+        // a message left over after dictation (an error, say): the words on the toolbar row
+        val words = dictText ?: return
+        val rowY = if (bands.isNotEmpty()) topRowCy else r.centerY()
         text.color = t.text
         text.textSize = dp(14.5f)
         text.typeface = Typeface.DEFAULT
         text.textAlign = Paint.Align.LEFT
-        val words = ellipsizeStart(dictText ?: "", max(0f, limit - tx))
-        val tw = if (words.isEmpty()) 0f else text.measureText(words)
-        if (tw > 0f) c.drawText(words, tx, rowY + centredBaseline(), text)
+        c.drawText(ellipsize(words, r.width() - dp(16f)), r.left + dp(8f), rowY + centredBaseline(), text)
         text.textAlign = Paint.Align.CENTER
-        drawWave(c, t, tx + tw + dp(14f), r.right)
     }
 
     /**
@@ -1692,7 +1682,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val l0 = waveLevels[(waveHead - 1 - i0 + n * 4) % n]
             val l1 = waveLevels[(waveHead - 1 - i1 + n * 4) % n]
             val lvl = if (listening) (l0 + (l1 - l0) * f).coerceIn(0f, 1f) else 0f
-            val fill = if (working) 0.12f else 0.1f + 0.9f * lvl
+            // the voice drives how much of the space it fills: a whisper ripples, a normal voice
+            // swings across most of it, and the space itself (taller where the keys dip) sets the
+            // size, so the peaks are biggest where there is the most room
+            val fill = if (working) 0.12f else (0.1f + 1.5f * lvl).coerceAtMost(1f)
             val amp = half * fill * taper
             val speed = if (working) 1.2f else 3.2f + lvl * 4f
             val phase = k * x - secs * speed

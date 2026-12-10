@@ -65,6 +65,8 @@ public final class WordLearner {
     private final ArrayList<Tap> word = new ArrayList<>();
     private Tap deleted;
     private long deletedAt;
+    /** Backspaces since the last letter: only a single one is a slip being fixed. */
+    private int deletesInRow;
     private List<Sample> pending = Collections.emptyList();
 
     /**
@@ -72,14 +74,16 @@ public final class WordLearner {
      * (empty if there are none).
      */
     public List<Sample> letter(Tap t) {
-        if (deleted != null && t.time - deletedAt <= RETYPE_MS && deleted.ch != t.ch) t.replaced = deleted;
+        if (deleted != null && deletesInRow == 1 && t.time - deletedAt <= RETYPE_MS && deleted.ch != t.ch) t.replaced = deleted;
         deleted = null;
+        deletesInRow = 0;
         word.add(t);
         return flush();
     }
 
     /** Backspace: the last letter of the word is gone. */
     public void delete(long time) {
+        deletesInRow++;
         if (word.isEmpty()) {
             deleted = null;
             return;
@@ -92,6 +96,7 @@ public final class WordLearner {
     public void breakWord() {
         word.clear();
         deleted = null;
+        deletesInRow = 0;
     }
 
     /** The last word's autocorrect was undone: what it implied was wrong. */

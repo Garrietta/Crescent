@@ -116,6 +116,20 @@ public final class WordLearnerTest {
     }
 
     @Test
+    public void rewritingSeveralLettersIsNotASlip() {
+        WordLearner l = new WordLearner();
+        type(l, "teh");
+        l.delete(now + 100);
+        l.delete(now + 200);
+        now += 200;
+        type(l, "he");
+        l.commit("the", "the", true);
+        List<WordLearner.Sample> s = l.flush();
+        assertEquals(3, s.size());
+        for (WordLearner.Sample x : s) assertFalse(x.miss);
+    }
+
+    @Test
     public void tapsThatDontMatchTheTextAreDropped() {
         WordLearner l = new WordLearner();
         type(l, "lo");

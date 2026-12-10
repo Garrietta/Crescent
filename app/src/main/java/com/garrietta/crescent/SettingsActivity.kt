@@ -137,7 +137,7 @@ class SettingsActivity : Activity() {
         }
 
         switchRow(fit, "Keep learning as I type",
-            "Touch targets adjust immediately; visible keys move a fraction of a millimetre between typing sessions, toward where your thumbs actually land and away from strain.",
+            "Touch targets adjust after every word you finish; visible keys move a fraction of a millimetre between typing sessions, toward where your thumbs actually land and away from strain.",
             { prefs.learning }) { prefs.learning = it }
         switchRow(fit, "Freeze layout", "Keep learning touch targets, but never move the keys you see.", { prefs.freeze }) { prefs.freeze = it }
 
@@ -217,7 +217,7 @@ class SettingsActivity : Activity() {
         switchRow(typing, "Suggestions", "Uses your phone's spell checker.", { prefs.suggestions }) { prefs.suggestions = it }
         switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it and remembers the word.", { prefs.autocorrect }) { prefs.autocorrect = it }
         switchRow(typing, "Swipe typing", "Slide across the letters to type a word; other matches show above the keys, and backspace removes the whole word.", { prefs.swipeTyping }) { prefs.swipeTyping = it }
-        switchRow(typing, "Smart touch", "Taps between two letters go to the one that makes sense after what you just typed.", { prefs.smartTouch }) { prefs.smartTouch = it }
+        switchRow(typing, "Smart touch", "Taps near the border between two letters go to the one that fits the word you're typing.", { prefs.smartTouch }) { prefs.smartTouch = it }
         switchRow(typing, "Clipboard history", "Keeps things you copy (not passwords) for the clipboard button.", { prefs.clipboardHistory }) { prefs.clipboardHistory = it }
         typing.addView(button("Forget learned words") {
             prefs.clearPersonalWords()

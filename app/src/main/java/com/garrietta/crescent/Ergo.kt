@@ -13,6 +13,7 @@ import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbClassifier
 import com.garrietta.crescent.core.ThumbProfile
+import com.garrietta.crescent.core.WordLearner
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -23,11 +24,22 @@ import kotlin.math.min
 typealias Placed = LayoutSolver.Placed
 typealias Mode = LayoutSolver.Mode
 
-/** One JSON file per posture: thumb profiles, layouts and learned typing data. */
+/**
+ * One JSON file per posture: thumb profiles, layouts and learned typing data.
+ *
+ * The keyboard saves its learning in the background ([saveModeLater]) so hiding it never
+ * waits on the disk; every other read or write first lets queued saves finish, so
+ * nothing reads a file that is about to change or overwrites a save still in flight.
+ */
 class ErgoStore(private val context: Context) {
     private fun file(postureId: String) = File(context.filesDir, "ergo_$postureId.json")
 
-    fun load(postureId: String): JSONObject = try {
+    fun load(postureId: String): JSONObject {
+        awaitWrites()
+        return loadNow(postureId)
+    }
+
+    private fun loadNow(postureId: String): JSONObject = try {
         val f = file(postureId)
         if (f.exists()) JSONObject(f.readText()) else JSONObject()
     } catch (e: Exception) {
@@ -35,6 +47,22 @@ class ErgoStore(private val context: Context) {
     }
 
     fun save(postureId: String, o: JSONObject) {
+        awaitWrites()
+        saveNow(postureId, o)
+    }
+
+    /** Replaces one keyboard mode's data in the background; the rest of the file is kept. */
+    fun saveModeLater(postureId: String, mode: String, data: JSONObject) {
+        writer.execute {
+            val o = loadNow(postureId)
+            val modes = o.optJSONObject("modes") ?: JSONObject()
+            modes.put(mode, data)
+            o.put("modes", modes)
+            saveNow(postureId, o)
+        }
+    }
+
+    private fun saveNow(postureId: String, o: JSONObject) {
         try {
             val f = file(postureId)
             val tmp = File(f.path + ".tmp")
@@ -71,6 +99,7 @@ class ErgoStore(private val context: Context) {
     }
 
     fun forgetCalibration(postureId: String) {
+        awaitWrites()
         file(postureId).delete()
     }
 
@@ -100,6 +129,20 @@ class ErgoStore(private val context: Context) {
     }
 
     companion object {
+        @Volatile private var writerThread: Thread? = null
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "crescent-fit-writer").also { writerThread = it }
+        }
+
+        /** Waits (briefly) for queued background saves; a no-op on the writer itself. */
+        private fun awaitWrites() {
+            if (Thread.currentThread() === writerThread) return
+            try {
+                writer.submit(Runnable {}).get(2, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            }
+        }
+
         fun fromDoubles(a: DoubleArray): JSONArray {
             val j = JSONArray()
             for (v in a) if (v.isNaN() || v.isInfinite()) j.put(JSONObject.NULL) else j.put(v)
@@ -397,42 +440,43 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return ReachPad(right, profile.pivotX, profile.pivotY, geo.scaleFactor, geo.outlineMm, geo.innerEdgeMaxDistMm)
     }
 
-    fun hitOffsetMm(slot: String): DoubleArray = model.hitOffset(slot, params.pitchX, params.pitchY)
+    /** Where taps on this key centre and how they spread: {offX, offY, varXX, varYY, varXY, n} (mm). */
+    fun touchModelMm(slot: String): DoubleArray = model.touchModel(slot, params.pitchX, params.pitchY)
 
     // -------------------------------------------------------------- learning
-
-    private data class Tap(val slot: String, val x: Double, val y: Double, val time: Long)
-    private var lastTap: Tap? = null
-    private var deletedTap: Tap? = null
+    //
+    // Letters are learned a word at a time (WordLearner decides what each tap was
+    // meant for); other keys - space, enter, punctuation - straight away.
 
     /**
-     * A character key was pressed. [ownerPrior]: 0 left half, 1 right half, -1 unknown.
-     * [strainRaw] comes from the motion sensors (NaN if unavailable).
+     * Feeds a tap to the thumb classifier (in order, every tap) and returns the
+     * probability the right thumb made it.
      */
-    fun recordTap(slot: String, x: Double, y: Double, orientation: Double, timeMs: Long, strainRaw: Double, isLetter: Boolean) {
+    fun observe(slot: String, x: Double, y: Double, orientation: Double, timeMs: Long): Double =
+        classify(slot, x, y, orientation, timeMs)
+
+    /** A tap on a key that isn't a letter: it was meant for the key it hit. */
+    fun learnKey(slot: String, x: Double, y: Double, pRight: Double, strainRaw: Double) {
         if (!prefs.learning) return
         val k = bySlot[slot] ?: return
-        val owner = when (mode) {
-            Mode.SPLIT -> k.cluster
-            Mode.ONE_LEFT -> 0
-            Mode.ONE_RIGHT -> 1
-            Mode.FULL -> -1
-        }
-        val pR = classify(slot, x, y, orientation, timeMs)
-        model.recordTap(slot, x, y, k.x, k.y, params.pitchX, params.pitchY, strainRaw, pR, left, right)
-        if (isLetter) {
-            val d = deletedTap
-            if (d != null && timeMs - d.time < 3000 && d.slot != slot) {
-                val dk = bySlot[d.slot]
-                if (dk != null && hypot(dk.x - k.x, dk.y - k.y) <= 1.7 * params.pitchX) {
-                    // they meant THIS key when they hit the other one
-                    model.recordMiss(slot, d.x, d.y, k.x, k.y, params.pitchX, params.pitchY)
-                }
+        model.recordTap(slot, x, y, k.x, k.y, params.pitchX, params.pitchY, strainRaw, pRight, left, right)
+    }
+
+    /** Labelled letter taps from finished words. */
+    fun learnWords(samples: List<WordLearner.Sample>) {
+        if (!prefs.learning || samples.isEmpty()) return
+        for (s in samples) {
+            val t = s.tap
+            val hit = bySlot[t.slot] ?: continue
+            if (!s.miss) {
+                model.recordTap(t.slot, t.x, t.y, hit.x, hit.y, params.pitchX, params.pitchY, t.strain, t.pRight, left, right, s.weight)
+                continue
             }
-            deletedTap = null
-            lastTap = Tap(slot, x, y, timeMs)
-        } else {
-            lastTap = null
+            val meant = slotForChar(s.intended, t.x)?.let { bySlot[it] } ?: continue
+            // a tap that landed far from the key it was for is a slip, not evidence of aim
+            if (hypot(meant.x - t.x, meant.y - t.y) > 1.7 * params.pitchX) continue
+            if (hypot(meant.x - hit.x, meant.y - hit.y) > 1.7 * params.pitchX) continue
+            model.recordMiss(meant.slot, t.x, t.y, meant.x, meant.y, params.pitchX, params.pitchY, s.weight)
         }
     }
 
@@ -546,16 +590,6 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return moved
     }
 
-    /** Backspace pressed: the previous letter was probably a miss. */
-    fun noteDelete(timeMs: Long) {
-        val l = lastTap
-        if (l != null && timeMs - l.time < 2500) {
-            model.undoLast(l.slot)
-            deletedTap = l.copy(time = timeMs)
-        }
-        lastTap = null
-    }
-
     /** Tunes the visible layout if enough evidence piled up. Returns how many keys moved. */
     fun tuneIfDue(force: Boolean = false): Int {
         if (!prefs.learning || prefs.freeze || layout.isEmpty()) return 0
@@ -620,8 +654,6 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     }
 
     private fun saveUnchecked() {
-        val o = store.load(posture.id)
-        val modes = o.optJSONObject("modes") ?: JSONObject()
         val md = JSONObject()
         md.put("sig", signature())
         md.put("cur", ErgoStore.placedToJson(layout))
@@ -643,9 +675,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             fit.put(k, ErgoStore.fromDoubles(a))
         }
         md.put("fit", fit)
-        modes.put(mode.name, md)
-        o.put("modes", modes)
-        store.save(posture.id, o)
+        store.saveModeLater(posture.id, mode.name, md)
     }
 
     companion object {

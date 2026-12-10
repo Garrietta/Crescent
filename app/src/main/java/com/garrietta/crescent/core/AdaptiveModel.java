@@ -27,11 +27,12 @@ public final class AdaptiveModel {
         public double strainSum, strainN; // strain samples
         public double nL, nR;             // thumb attribution
         public double uses;               // presses, for personal key frequency
+        public double vn, sxx, syy, sxy;  // weight and summed second moments of the offsets, for spread
         double lastDx, lastDy, lastW, lastStrain;
         boolean hasLast;
 
         public double[] toArray() {
-            return new double[]{n, sx, sy, strainSum, strainN, nL, nR, uses};
+            return new double[]{n, sx, sy, strainSum, strainN, nL, nR, uses, vn, sxx, syy, sxy};
         }
 
         public static KeyStat fromArray(double[] a) {
@@ -39,7 +40,20 @@ public final class AdaptiveModel {
             if (a == null || a.length < 8) return k;
             k.n = a[0]; k.sx = a[1]; k.sy = a[2]; k.strainSum = a[3]; k.strainN = a[4];
             k.nL = a[5]; k.nR = a[6]; k.uses = a[7];
+            if (a.length >= 12) {
+                k.vn = a[8]; k.sxx = a[9]; k.syy = a[10]; k.sxy = a[11];
+            }
             return k;
+        }
+
+        void addAim(double dx, double dy, double w) {
+            n += w;
+            sx += dx * w;
+            sy += dy * w;
+            vn += w;
+            sxx += dx * dx * w;
+            syy += dy * dy * w;
+            sxy += dx * dy * w;
         }
     }
 
@@ -83,14 +97,20 @@ public final class AdaptiveModel {
     public double recordTap(String slot, double tx, double ty, double kx, double ky,
                             double pitchX, double pitchY, double sensorStrain, double pRight,
                             ThumbProfile left, ThumbProfile right) {
+        return recordTap(slot, tx, ty, kx, ky, pitchX, pitchY, sensorStrain, pRight, left, right, 1.0);
+    }
+
+    /** As above, with how much this tap counts (taps in unrecognised words count less). */
+    public double recordTap(String slot, double tx, double ty, double kx, double ky,
+                            double pitchX, double pitchY, double sensorStrain, double pRight,
+                            ThumbProfile left, ThumbProfile right, double weight) {
         double dx = Geo.clamp(tx - kx, -0.7 * pitchX, 0.7 * pitchX);
         double dy = Geo.clamp(ty - ky, -0.7 * pitchY, 0.7 * pitchY);
+        double w = Geo.clamp(weight, 0, 1);
         KeyStat k = stat(slot);
-        k.n += 1;
-        k.sx += dx;
-        k.sy += dy;
-        k.nR += pRight;
-        k.nL += 1 - pRight;
+        k.addAim(dx, dy, w);
+        k.nR += pRight * w;
+        k.nL += (1 - pRight) * w;
         k.uses += 1;
 
         // Normalise the sensor metric against this user's typical motion.
@@ -110,12 +130,12 @@ public final class AdaptiveModel {
         k.strainN += 1;
         k.lastDx = dx;
         k.lastDy = dy;
-        k.lastW = 1;
+        k.lastW = w;
         k.lastStrain = strain;
         k.hasLast = true;
 
-        if (pRight > 0.02) fieldR.add(right.localPhi(kx, ky), right.radius(kx, ky), strain, pRight);
-        if (pRight < 0.98) fieldL.add(left.localPhi(kx, ky), left.radius(kx, ky), strain, 1 - pRight);
+        if (pRight > 0.02) fieldR.add(right.localPhi(kx, ky), right.radius(kx, ky), strain, pRight * w);
+        if (pRight < 0.98) fieldL.add(left.localPhi(kx, ky), left.radius(kx, ky), strain, (1 - pRight) * w);
         tapsSinceTune++;
         totalTaps++;
         return strain;
@@ -128,6 +148,10 @@ public final class AdaptiveModel {
         k.n = Math.max(0, k.n - k.lastW);
         k.sx -= k.lastDx * k.lastW;
         k.sy -= k.lastDy * k.lastW;
+        k.vn = Math.max(0, k.vn - k.lastW);
+        k.sxx = Math.max(0, k.sxx - k.lastDx * k.lastDx * k.lastW);
+        k.syy = Math.max(0, k.syy - k.lastDy * k.lastDy * k.lastW);
+        k.sxy -= k.lastDx * k.lastDy * k.lastW;
         k.strainSum -= k.lastStrain;
         k.strainN = Math.max(0, k.strainN - 1);
         k.uses = Math.max(0, k.uses - 1);
@@ -139,15 +163,34 @@ public final class AdaptiveModel {
      * and typed this one). Teaches where the user's aim for this key really lands.
      */
     public void recordMiss(String slot, double tx, double ty, double kx, double ky, double pitchX, double pitchY) {
+        recordMiss(slot, tx, ty, kx, ky, pitchX, pitchY, 0.7);
+    }
+
+    /** As above, with how much this miss counts. */
+    public void recordMiss(String slot, double tx, double ty, double kx, double ky, double pitchX, double pitchY, double weight) {
         double dx = Geo.clamp(tx - kx, -0.9 * pitchX, 0.9 * pitchX);
         double dy = Geo.clamp(ty - ky, -0.9 * pitchY, 0.9 * pitchY);
         KeyStat k = stat(slot);
-        double w = 0.7;
-        k.n += w;
-        k.sx += dx * w;
-        k.sy += dy * w;
+        k.addAim(dx, dy, Geo.clamp(weight, 0, 1));
         k.strainSum += 1.3; // a miss is a sign of difficulty
         k.strainN += 1;
+    }
+
+    /**
+     * What the touch decoder needs to know about this key: where taps on it centre,
+     * relative to the drawn key, and how they spread.
+     *
+     * @return {offX, offY, varXX, varYY, varXY, n}; variances are NaN until there is enough data
+     */
+    public double[] touchModel(String slot, double pitchX, double pitchY) {
+        double[] off = hitOffset(slot, pitchX, pitchY);
+        KeyStat k = stats.get(slot);
+        if (k == null || k.n <= 0 || k.vn < 3) return new double[]{off[0], off[1], Double.NaN, Double.NaN, Double.NaN, 0};
+        double mx = k.sx / k.n, my = k.sy / k.n;
+        double vxx = Math.max(0, k.sxx / k.vn - mx * mx);
+        double vyy = Math.max(0, k.syy / k.vn - my * my);
+        double vxy = k.sxy / k.vn - mx * my;
+        return new double[]{off[0], off[1], vxx, vyy, vxy, k.vn};
     }
 
     /** Where to centre this key's invisible touch target, relative to the drawn key (mm). */
@@ -246,14 +289,20 @@ public final class AdaptiveModel {
                 KeyStat k = stats.get(q.slot);
                 if (k != null) {
                     // touches did not move, the key did: offsets are now relative to the new centre
-                    k.sx -= k.n * (q.x - o.x);
-                    k.sy -= k.n * (q.y - o.y);
+                    double mx = q.x - o.x, my = q.y - o.y;
+                    double ax = k.n > 0 ? k.sx / k.n : 0, ay = k.n > 0 ? k.sy / k.n : 0;
+                    k.sxx = Math.max(0, k.sxx - 2 * mx * ax * k.vn + k.vn * mx * mx);
+                    k.syy = Math.max(0, k.syy - 2 * my * ay * k.vn + k.vn * my * my);
+                    k.sxy += -mx * ay * k.vn - my * ax * k.vn + k.vn * mx * my;
+                    k.sx -= k.n * mx;
+                    k.sy -= k.n * my;
                 }
             }
             out[i] = q;
         }
         for (KeyStat k : stats.values()) {
             k.n *= 0.6; k.sx *= 0.6; k.sy *= 0.6;
+            k.vn *= 0.6; k.sxx *= 0.6; k.syy *= 0.6; k.sxy *= 0.6;
             k.strainSum *= 0.8; k.strainN *= 0.8;
             k.hasLast = false;
         }

@@ -21,6 +21,7 @@ import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.LetterModel
 import com.garrietta.crescent.core.PadArc
 import com.garrietta.crescent.core.TopBand
+import com.garrietta.crescent.core.TouchDecoder
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -36,25 +37,18 @@ import kotlin.math.sqrt
  *
  * - Keys come from the solver in display millimetres and are converted to pixels
  *   using this view's real position on screen.
- * - Each key is bent along its row's curve (an annular sector), not just rotated.
+ * - One shared [KeyGeometry] per layout (built when the IME supplies reach arcs)
+ *   is the single source for keycaps or tiles, label anchors and the split pads.
+ *   Key shapes rotate with their row; glyphs stay upright.
  * - The background hugs the keys; everything else is transparent and lets
- *   touches through (see [touchRegion]).
- * - Build 16: the top of the keyboard is a toolbar band riding on the top row
- *   of keys ([TopBand]): on the split keyboard each pad's top follows its own
- *   top row and curves down into the pad's inner edge (the valley stays open);
- *   folded, the top follows the curve of the row. The toolbar buttons sit in
- *   the band, so everything tappable is on the keyboard and inside the
- *   touchable region. Dictation shows as a bar across the top only while it
- *   runs (bridging the valley on the split keyboard).
- * - Taps that land between letters are settled with a letter model of English.
- *
- * Build 15: when the IME supplies reach arcs ([setLayout]'s [reachArcs]), one
- * shared [KeyGeometry] snapshot is built per layout (item 6) and is the single
- * source for drawing the keycaps/tiles, hit-testing, label anchors, the
- * reach-shaped pads (item 2). The key SHAPE rotates; the glyph on it stays
- * upright (item 7). Without reach arcs the view falls back to the Build 13
- * pads and tile hit-testing (the toolbar band is the same either way).
+ *   touches through (see [touchRegion]). The toolbar row sits at the top of the
+ *   keyboard; dictation draws a level wave across it.
+ * - Taps go through [TouchDecoder]: deep inside a key they type it, nearer a
+ *   border they weigh where this person really hits each letter against which
+ *   letter fits the word being typed.
  */
+private const val LANGUAGE_WEIGHT = 0.6
+
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
 
@@ -70,6 +64,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onStrip(action: StripAction, index: Int)
         fun onGeometryChanged(bottomGapMm: Float, navInsetMm: Float)
         fun textBeforeCursor(): String
+        /** Log-probability of each next letter (NextLetter order) given the word so far, or null. */
+        fun letterPrior(): DoubleArray?
         /** A finger swiped across the letters: [path] in view px, [keys] letter -> key centre. */
         fun onSwipe(path: FloatArray, keys: Map<Char, FloatArray>, keyW: Float)
     }
@@ -207,7 +203,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var letterModel: LetterModel? = null
     /** Swipe across the letters to type a word. */
     var swipeTyping = true
+    /** Taps near a border go to the letter that fits the word being typed. */
     var smartTouch = true
+    /** Every key as the touch decoder sees it (learned aim and spread included), rebuilt with the layout. */
+    private var decoderKeys: Array<TouchDecoder.Key> = emptyArray()
+    private val decoderIndex = HashMap<String, Int>()
+    /** Fresher learned aim than the last layout push carried, per slot (see [setTouchModels]). */
+    private var touchModels: Map<String, DoubleArray> = emptyMap()
     var lettersPage = true
     /** Baseplate toggle (Prefs.baseplate, Build 15): when on, one solid plate
      *  flush to every edge; when off, the app shows between the pads. */
@@ -382,6 +384,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         this.tilesMm = tiles
         this.caps = caps
         this.hitOffsets = hitOffsets
+        touchModels = emptyMap()
         this.display = display
         this.topEdgeMm = topEdgeMm
         this.assumedGapMm = gapMm
@@ -534,12 +537,33 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         keysBySlot.clear()
         for (k in keys) keysBySlot[k.slot] = k
+        buildDecoder()
         refreshGeometry()
         buildTiles(d)
         buildBands()
         layoutStrip()
         layoutSideButtons()
         rebuildShape()
+    }
+
+    /** The touch decoder's view of every key: drawn centre and size plus where this person really hits it. */
+    private fun buildDecoder() {
+        val list = ArrayList<TouchDecoder.Key>(placed.size)
+        decoderIndex.clear()
+        for (q in placed) {
+            val cap = caps[q.slot] ?: continue
+            val label = cap.label
+            val ch = if (cap.kind == KeyKind.CHAR && label.length == 1 && (label[0].isLetter() || label[0] == '\'')) label[0].lowercaseChar() else '\u0000'
+            decoderIndex[q.slot] = list.size
+            list.add(TouchDecoder.Key(q.slot, ch, q.x, q.y, q.rot, q.w / 2, q.h / 2, touchModels[q.slot] ?: hitOffsets[q.slot]))
+        }
+        decoderKeys = list.toTypedArray()
+    }
+
+    /** New learned aim for some keys, applied to the next tap without rebuilding the layout. */
+    fun setTouchModels(models: Map<String, DoubleArray>) {
+        touchModels = models
+        buildDecoder()
     }
 
     /**
@@ -1848,11 +1872,30 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * The key a tap means. Clear hits are taken as they are; taps near a border
-     * between letters are settled by how likely each letter is after what was
-     * just typed, weighed against how close the tap is to each key.
+     * The key a tap means. A tap well inside a drawn key types that key. Nearer a border,
+     * the touch decoder weighs where this person really hits each nearby letter against
+     * which letter fits the word being typed.
      */
     private fun decideKey(x: Float, y: Float): RKey? {
+        val geo = geometry ?: return legacyDecide(x, y)
+        val mx = geo.pxToMmX(x + loc[0])
+        val my = geo.pxToMmY(y)
+        val entry = geo.hitTestMm(mx, my, useTiles) ?: return null
+        val literal = keysBySlot[entry.slot] ?: return null
+        val dk = decoderKeys
+        val li = decoderIndex[entry.slot] ?: return literal
+        if (!lettersPage || shift == ShiftState.LOCK || li >= dk.size || dk[li].ch == '\u0000') return literal
+        val poly = if (useTiles) entry.tilePolygonMm else entry.capCornersMm
+        val flat = DoubleArray(poly.size * 2) { if (it % 2 == 0) poly[it / 2][0] else poly[it / 2][1] }
+        val depth = TouchDecoder.depth(flat, mx, my, min(entry.placed.w, entry.placed.h) / 2)
+        if (depth >= TouchDecoder.CORE) return literal
+        val prior = if (smartTouch) listener.letterPrior() else null
+        val pick = TouchDecoder.decide(dk, li, depth, mx, my, prior, if (prior != null) LANGUAGE_WEIGHT else 0.0)
+        return keysBySlot[dk[pick].slot] ?: literal
+    }
+
+    /** Without shared geometry: nearest key, border taps settled by letter trigrams. */
+    private fun legacyDecide(x: Float, y: Float): RKey? {
         val nearest = nearestKey(x, y) ?: return null
         val lm = letterModel
         if (!smartTouch || lm == null || !lettersPage || !isLetterKey(nearest) || shift == ShiftState.LOCK) return nearest

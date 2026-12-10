@@ -39,13 +39,18 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.core.LetterModel
+import com.garrietta.crescent.core.NextLetter
 import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.core.SwipeDecoder
 import com.garrietta.crescent.core.WordDict
+import com.garrietta.crescent.core.WordLearner
 import com.garrietta.crescent.dictation.Dictation
 import com.garrietta.crescent.dictation.DictationContext
 import java.util.concurrent.Executors
 import kotlin.math.abs
+
+/** How long after an event learning looks at it: long enough to catch the phone's motion around a tap. */
+private const val LEARN_DELAY_MS = 130L
 
 /**
  * The keyboard service. Connects the fitted layout (ErgoEngine), the view,
@@ -70,6 +75,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     // language data (loaded in the background)
     @Volatile private var dict: WordDict? = null
     @Volatile private var corrector: Corrector? = null
+    @Volatile private var nextLetter: NextLetter? = null
+    /** Labels everyday letter taps by the word they ended up in (main thread only). */
+    private val learner = WordLearner()
     @Volatile private var letterModel: LetterModel? = null
     @Volatile private var swipeDecoder: SwipeDecoder? = null
 
@@ -136,7 +144,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 val d = WordDict.parse(assets.open("words.txt").use { it.readBytes().toString(Charsets.UTF_8) })
                 letterModel = lm
                 dict = d
-                corrector = Corrector(d)
+                nextLetter = NextLetter(d, lm)
+                corrector = Corrector(d).also { c -> main.post { c.setNeighbours(neighbours()) } }
                 swipeDecoder = SwipeDecoder(d)
                 main.post { kv?.letterModel = lm }
             } catch (_: Exception) {
@@ -240,7 +249,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         // Between typing sessions is the only time the visible layout may move.
         val moved = try { engine.tuneIfDue() } catch (_: Exception) { 0 }
         if (moved > 0) pendingNotice = "Fit tuned: $moved keys nudged · tap to undo"
-        engine.save()
+        later {
+            learner.breakWord()
+            learnFrom(learner.flush())
+            engine.save()
+        }
         revert = null
     }
 
@@ -276,6 +289,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         }
         shiftKey.reset()
         rejected.clear()
+        later { learner.breakWord() }
         autoSpace = false
         revert = null
         cachedWord = ""
@@ -386,7 +400,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun pushLayout() {
         val v = kv ?: return
         val hits = HashMap<String, DoubleArray>()
-        for (q in engine.layout) hits[q.slot] = engine.hitOffsetMm(q.slot)
+        for (q in engine.layout) hits[q.slot] = engine.touchModelMm(q.slot)
+        corrector?.setNeighbours(neighbours())
         // Build 15 solver flags: ErgoEngine.paramsFor() (wave-1 Ergo.kt) does not
         // read Prefs.convergingRows / verticalCenterSpace yet, so sync them onto
         // the live Params here. This affects the NEXT solve (tuneIfDue); it cannot
@@ -463,6 +478,65 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     override fun textBeforeCursor(): String =
         currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
 
+    override fun letterPrior(): DoubleArray? {
+        val nl = nextLetter ?: return null
+        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString() ?: return null
+        var i = before.length
+        while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'' || before[i - 1] == '\u2019')) i--
+        val c2 = if (before.isNotEmpty()) before[before.length - 1] else ' '
+        val c1 = if (before.length >= 2) before[before.length - 2] else ' '
+        return try { nl.logProbs(before.substring(i), c1, c2) } catch (_: Exception) { null }
+    }
+
+    /** Which letters neighbour which on the keyboard as it is now, for autocorrect. */
+    private fun neighbours(): Corrector.Neighbours? {
+        val lay = engine.layout
+        if (lay.isEmpty()) return null
+        val x = DoubleArray(26) { Double.NaN }
+        val y = DoubleArray(26)
+        val half = IntArray(26) { -1 }
+        for (q in lay) {
+            val cap = Pages.letters[q.slot] ?: continue
+            if (cap.kind != KeyKind.CHAR || cap.label.length != 1) continue
+            val c = cap.label[0].lowercaseChar()
+            if (c !in 'a'..'z') continue
+            x[c - 'a'] = q.x
+            y[c - 'a'] = q.y
+            half[c - 'a'] = if (engine.mode == Mode.SPLIT) q.cluster else -1
+        }
+        return Corrector.Neighbours.build(x, y, half, engine.params.pitchX)
+    }
+
+    /**
+     * Learning runs a moment after each event, so the phone's motion around a tap is
+     * captured; everything learning-related goes through here to stay in order.
+     */
+    private fun later(step: () -> Unit) {
+        main.postDelayed({ try { step() } catch (_: Exception) { } }, LEARN_DELAY_MS)
+    }
+
+    /** Teaches the engine from finished words and hands the keyboard the updated aim. */
+    private fun learnFrom(samples: List<WordLearner.Sample>) {
+        if (samples.isEmpty()) return
+        engine.learnWords(samples)
+        val models = HashMap<String, DoubleArray>()
+        for (s in samples) {
+            for (slot in listOf(s.tap.slot, engine.slotForChar(s.intended, s.tap.x))) {
+                if (slot != null && !models.containsKey(slot)) models[slot] = engine.touchModelMm(slot)
+            }
+        }
+        kv?.setTouchModels(models)
+    }
+
+    /** A word just ended: [typed] as it was before any correction, [result] what's in the text now. */
+    private fun wordDone(typed: String, result: String) {
+        if (training || isPassword || typed.isEmpty()) return
+        val d = dict
+        val lower = result.lowercase()
+        val known = d?.contains(lower) == true || prefs.personalWords().contains(lower)
+        later { learner.commit(typed, result, known) }
+    }
+
     // ------------------------------------------------------------------ keys
 
     private fun feedback(kind: KeyKind) {
@@ -492,16 +566,18 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val tapNs = SystemClock.elapsedRealtimeNanos() - (SystemClock.uptimeMillis() - time) * 1_000_000L
         val slot = key.slot
         val inTest = training && TrainingBus.listener != null
+        val secret = isPassword
         // wait a moment so the phone's reaction to the reach is captured too
-        main.postDelayed({
+        later {
             val strain = sensors.strainAt(tapNs)
-            if (inTest) {
-                val pR = engine.classify(slot, mm[0], mm[1], orientation, time)
-                TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, slot, typed, mm[0], mm[1], strain, pR, time))
-            } else {
-                engine.recordTap(slot, mm[0], mm[1], orientation, time, strain, isLetter)
+            val pR = engine.observe(slot, mm[0], mm[1], orientation, time)
+            when {
+                inTest -> TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, slot, typed, mm[0], mm[1], strain, pR, time))
+                isLetter && !secret -> learnFrom(learner.letter(WordLearner.Tap(slot, typed, mm[0], mm[1], strain, pR, time)))
+                isLetter -> {} // nothing typed in a password field is kept, not even which word it was
+                else -> engine.learnKey(slot, mm[0], mm[1], pR, strain)
             }
-        }, 130)
+        }
     }
 
     override fun onKeyCommit(key: KeyboardView.RKey, touch: KeyboardView.Touch) {
@@ -556,18 +632,22 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 val bx = mm?.get(0) ?: Double.NaN
                 val by = mm?.get(1) ?: Double.NaN
                 // same delay as taps, so the test sees events in the order they happened
-                main.postDelayed({ TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "r2c8", '\b', bx, by, 0.0, 0.5, now)) }, 130)
+                later { TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "r2c8", '\b', bx, by, 0.0, 0.5, now)) }
             } else {
-                engine.noteDelete(now)
+                later { learner.delete(now) }
             }
         }
-        if (repeat) feedback(KeyKind.DELETE)
+        if (repeat) {
+            feedback(KeyKind.DELETE)
+            later { learner.breakWord() } // held down: too much gone to follow letter by letter
+        }
         val sw = swiped
         swiped = null
         if (!repeat && sw != null) {
             val before = ic.getTextBeforeCursor(sw.word.length, 0)?.toString()
             if (before == sw.word) {
                 ic.deleteSurroundingText(sw.word.length, 0)
+                later { learner.breakWord() }
                 autoSpace = false
                 revert = null
                 afterEdit()
@@ -586,6 +666,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 ic.deleteSurroundingText(expected.length, 0)
                 ic.commitText(r.original, 1)
                 ic.endBatchEdit()
+                later { learner.revert() }
                 rejected.add(r.original.lowercase())
                 prefs.addPersonalWord(r.original)
                 afterEdit()
@@ -635,6 +716,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         autoSpace = false
         revert = null
         swiped = Swiped(word, options)
+        later { learner.breakWord() }
         shiftKey.typed()
         kv?.shift = shift
         feedback(KeyKind.CHAR)
@@ -644,6 +726,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     override fun onCursor(steps: Int) {
         val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         repeat(abs(steps)) { sendDownUpKeyEvents(code) }
+        later { learner.breakWord() }
         if (prefs.haptics) kv?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
@@ -777,28 +860,36 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         return try { c.autocorrect(word) } catch (_: Exception) { null }
     }
 
+    /** The word before the cursor is finished: correct it if it should be, and learn from it. */
     private fun maybeAutocorrect(ic: InputConnection, separator: String) {
         revert = null
-        if (!prefs.autocorrect || !allowSuggestions || page != Page.LETTERS) return
+        if (page != Page.LETTERS) return
         val word = currentWord(ic)
         if (word.isEmpty()) return
+        val result = if (prefs.autocorrect && allowSuggestions) correctWord(ic, word, separator) else word
+        wordDone(word, result)
+    }
+
+    /** Replaces [word] (just before the cursor) if autocorrect should; returns the word now in the text. */
+    private fun correctWord(ic: InputConnection, word: String, separator: String): String {
         val lower = word.lowercase()
-        if (rejected.contains(lower) || prefs.personalWords().contains(lower)) return
+        if (rejected.contains(lower) || prefs.personalWords().contains(lower)) return word
         val best = autocorrectFor(word)
         if (best == null) {
             noteUnknown(lower)
-            return
+            return word
         }
         // Capitalised mid-sentence words are probably names: leave them alone.
         if (word[0].isUpperCase() && best.cost > 0.15) {
             val beforeWord = (ic.getTextBeforeCursor(word.length + 3, 0)?.toString() ?: "").dropLast(word.length).trimEnd()
-            if (beforeWord.isNotEmpty() && beforeWord.last() !in ".!?\n") return
+            if (beforeWord.isNotEmpty() && beforeWord.last() !in ".!?\n") return word
         }
         val fixed = matchCase(best.word, word)
-        if (fixed == word) return
+        if (fixed == word) return word
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fixed, 1)
         revert = Revert(word, fixed, separator + if (autoSpace && separator != " " && separator.isNotEmpty()) " " else "")
+        return fixed
     }
 
     /** A word the dictionary doesn't know, typed on purpose twice, becomes a personal word. */
@@ -911,6 +1002,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         val choice = shown.getOrNull(index)?.removeSurrounding("\"") ?: return
         val word = currentWord(ic)
         if (shownIsSwipe) {
+            later { learner.breakWord() }
             ic.beginBatchEdit()
             if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
             ic.commitText(choice, 1)
@@ -923,6 +1015,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             rejected.add(choice.lowercase())
             prefs.addPersonalWord(choice)
         }
+        wordDone(word, choice)
         ic.beginBatchEdit()
         if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$choice ", 1)

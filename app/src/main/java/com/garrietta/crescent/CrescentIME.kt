@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Region
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -22,11 +23,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -40,6 +41,7 @@ import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.core.LetterModel
 import com.garrietta.crescent.core.Emails
+import com.garrietta.crescent.core.EmojiSearch
 import com.garrietta.crescent.core.NextLetter
 import com.garrietta.crescent.core.Phrases
 import com.garrietta.crescent.core.ShiftKey
@@ -55,6 +57,8 @@ import kotlin.math.abs
 private const val LEARN_DELAY_MS = 130L
 /** This person's learned next words and shortcuts, and imports waiting to be taken in. */
 private const val PHRASES_FILE = "phrases.txt"
+/** Height of an autofill chip on the toolbar. */
+private const val INLINE_CHIP_DP = 38f
 const val PHRASES_IMPORT_FILE = "phrases_import.txt"
 
 /**
@@ -73,6 +77,18 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private var panelHost: FrameLayout? = null
     private var inlineScroll: HorizontalScrollView? = null
     private var inlineRow: LinearLayout? = null
+    @Volatile private var emojiData: EmojiSearch? = null
+    /** Emoji search: the words typed so far, or null when not searching. */
+    private var emojiQuery: StringBuilder? = null
+    private var emojiBar: LinearLayout? = null
+    private var emojiBarQuery: TextView? = null
+    private var emojiBarResults: LinearLayout? = null
+    private var emojiBarScroll: HorizontalScrollView? = null
+    private var emojiFirst: String? = null
+    /** Bumped on each new answer or clear, so chips still inflating for an old one are dropped. */
+    private var inlineSeq = 0
+    /** An answer that came before the keyboard's views were made. */
+    private var inlinePending: List<InlineSuggestion>? = null
     private var panelOpen = false
     private val main = Handler(Looper.getMainLooper())
     private val bg = Executors.newSingleThreadExecutor()
@@ -172,6 +188,20 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             } catch (_: Exception) {
             }
         }
+        bg.execute { loadEmoji() }
+    }
+
+    /** The emoji set, without any this phone's font can't draw. */
+    private fun loadEmoji(): EmojiSearch? {
+        emojiData?.let { return it }
+        return try {
+            val paint = android.graphics.Paint()
+            val e = EmojiSearch.parse(assets.open("emoji.tsv").use { it.readBytes().toString(Charsets.UTF_8) }) { paint.hasGlyph(it) }
+            emojiData = e
+            e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun onDestroy() {
@@ -213,6 +243,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         })
         inlineScroll = scroll
         inlineRow = row
+        emojiBar = buildEmojiBar(v).also { bar ->
+            root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, v.stripH.toInt(), Gravity.TOP))
+        }
+        inlinePending?.let { list ->
+            inlinePending = null
+            main.post { showInline(list, inlineSeq) }
+        }
 
         panelOpen = false
         // a fresh view has had nothing pushed to it yet
@@ -231,6 +268,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         reserveMm = prefs.reserveMm(pid).toDouble()
         bottomGapMm = prefs.bottomGapMm(pid)
         configureForField(info)
+        endEmojiSearch(backToPanel = false)
         hidePanel()
         // not forced: an unchanged layout, theme and taps (the common re-show) skips the
         // full push; the view props below are re-applied either way
@@ -260,6 +298,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         requestSuggestions()
     }
 
+    override fun onFinishInput() {
+        super.onFinishInput()
+        clearInline()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         currentInputConnection?.let { rememberEmail(it) }
@@ -267,7 +310,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         dictation.cancel()
         sensors.stop()
         kv?.cancelAllPointers()
-        clearInline()
+        endEmojiSearch(backToPanel = false)
+        // hidden, not moving on: the chips go with the keyboard (Android sends them again when
+        // it comes back); moving to another field clears them in onFinishInput
+        if (!finishingInput) clearInline()
         // Between typing sessions is the only time the visible layout may move.
         val moved = try { engine.tuneIfDue() } catch (_: Exception) { 0 }
         if (moved > 0) pendingNotice = "Fit tuned: $moved keys nudged · tap to undo"
@@ -389,7 +435,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         v.getLocationInWindow(loc)
         val region = v.touchRegion()
         region.translate(loc[0], loc[1])
-        inlineScroll?.let { s ->
+        for (s in listOfNotNull(inlineScroll, emojiBar)) {
             if (s.visibility == View.VISIBLE) {
                 val l = IntArray(2)
                 s.getLocationInWindow(l)
@@ -727,6 +773,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onKeyCommit(key: KeyboardView.RKey, touch: KeyboardView.Touch) {
         val cap = key.cap
+        // (Backspace comes through onDelete too, so it's left to that)
+        if (cap.kind != KeyKind.DELETE && emojiSearchKey(cap.kind, cap.label)) return
         when (cap.kind) {
             KeyKind.CHAR -> {
                 learn(key, touch, page == Page.LETTERS && cap.label.length == 1 && cap.label[0].isLetter(), cap.label[0])
@@ -762,11 +810,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     }
 
     override fun onAltCommit(key: KeyboardView.RKey, text: String, touch: KeyboardView.Touch) {
+        if (emojiSearchKey(KeyKind.CHAR, text)) return
         learn(key, touch, false, text.firstOrNull() ?: ' ')
         typeText(text, fromShiftable = true)
     }
 
     override fun onDelete(touch: KeyboardView.Touch?, repeat: Boolean) {
+        if (emojiSearchKey(KeyKind.DELETE, null)) return
         val ic = currentInputConnection ?: return
         if (!repeat) {
             val now = touch?.eventTime ?: SystemClock.uptimeMillis()
@@ -1257,40 +1307,160 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private fun emojiRecents(): List<String> =
         prefs.sp.getString("emojiRecent", "")!!.split(' ').filter { it.isNotEmpty() }
 
-    /** The emoji picker: a horizontal strip, recents first, then every category. */
+    /** The emoji picker in place of the keys: every kind of emoji in one grid, with search. */
     private fun showEmojiPanel() {
+        endEmojiSearch(backToPanel = false)
+        val data = loadEmoji() ?: return
         val t = KbTheme.from(this, prefs)
+        showPanel(EmojiPanel(this, t, data, emojiRecents(),
+            onEmoji = { e -> typeEmoji(e) },
+            onBack = { hidePanel() },
+            onDelete = { onDelete(null, false) },
+            onSpace = { currentInputConnection?.commitText(" ", 1) },
+            onSearch = { startEmojiSearch() },
+        ))
+    }
+
+    private fun typeEmoji(e: String) {
+        currentInputConnection?.commitText(e, 1)
+        val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
+        prefs.sp.edit().putString("emojiRecent", list.joinToString(" ")).apply()
+        feedback(KeyKind.CHAR)
+    }
+
+    /**
+     * The bar over the toolbar while searching emoji: ✕ (back to the picker), the words typed so
+     * far, and the matches, best first, to tap. The keys type into it.
+     */
+    private fun buildEmojiBar(v: KeyboardView): LinearLayout {
         val dens = resources.displayMetrics.density
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row = LinearLayout(this).apply {
+        fun px(f: Float) = (f * dens).toInt()
+        val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((8 * dens).toInt(), 0, (8 * dens).toInt(), 0)
+            visibility = View.GONE
+            setPadding(px(4f), px(3f), px(4f), px(3f))
+            isClickable = true // nothing under it gets the taps
         }
-        fun chip(text: String, sizeSp: Float, click: () -> Unit): TextView = TextView(this).apply {
-            this.text = text
-            textSize = sizeSp
-            setTextColor(t.text)
-            val p = (10 * dens).toInt()
-            setPadding(p, p, p, p)
-            setOnClickListener { click() }
+        val close = TextView(this).apply {
+            text = "✕"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setOnClickListener { endEmojiSearch(backToPanel = true) }
         }
-        row.addView(chip("✕", 18f) { hidePanel() })
-        // The old grid panel had space / delete on its bottom bar; the keys are
-        // hidden while a panel is open, so the strip keeps both as chips.
-        row.addView(chip("space", 15f) { currentInputConnection?.commitText(" ", 1) })
-        row.addView(chip("⌫", 18f) { onDelete(null, true) })
-        val items = (emojiRecents() + Emoji.categories.flatMap { it.items }).distinct().take(64)
-        for (e in items) {
-            row.addView(chip(e, 26f) {
-                currentInputConnection?.commitText(e, 1)
-                val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
-                prefs.sp.edit().putString("emojiRecent", list.joinToString(" ")).apply()
-                feedback(KeyKind.CHAR)
+        bar.addView(close, LinearLayout.LayoutParams((v.stripH * 0.9f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+        val query = TextView(this).apply {
+            textSize = 15f
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.START
+            setPadding(px(12f), 0, px(12f), 0)
+        }
+        bar.addView(query, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f))
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val results = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        scroll.addView(results, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bar.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f).apply { leftMargin = px(4f) })
+        emojiBarQuery = query
+        emojiBarResults = results
+        emojiBarScroll = scroll
+        return bar
+    }
+
+    private fun startEmojiSearch() {
+        val bar = emojiBar ?: return
+        if (loadEmoji() == null) return
+        hidePanel()
+        emojiQuery = StringBuilder()
+        if (page != Page.LETTERS) {
+            page = Page.LETTERS
+            kv?.setCaps(Pages.forPage(page))
+            kv?.lettersPage = true
+        }
+        kv?.swipeTyping = false
+        // the bar sits over the toolbar; autofill chips (drawn above everything) step aside
+        inlineScroll?.visibility = View.GONE
+        val t = KbTheme.from(this, prefs)
+        val dens = resources.displayMetrics.density
+        bar.background = GradientDrawable().apply {
+            setColor(t.panel)
+            cornerRadius = 14 * dens
+        }
+        (bar.getChildAt(0) as? TextView)?.setTextColor(t.text)
+        emojiBarQuery?.background = GradientDrawable().apply {
+            setColor(t.key)
+            cornerRadius = 12 * dens
+        }
+        bar.visibility = View.VISIBLE
+        updateEmojiSearch()
+        kv?.requestLayout()
+    }
+
+    private fun updateEmojiSearch() {
+        val q = emojiQuery ?: return
+        val data = emojiData ?: return
+        val t = KbTheme.from(this, prefs)
+        val words = q.toString()
+        emojiBarQuery?.apply {
+            text = if (words.isEmpty()) "🔍 Search emoji" else "$words▏"
+            setTextColor(if (words.isEmpty()) t.textDim else t.text)
+        }
+        val found = if (words.isBlank()) emojiRecents().take(24) else data.search(words, 48)
+        emojiFirst = found.firstOrNull()
+        val row = emojiBarResults ?: return
+        row.removeAllViews()
+        val dens = resources.displayMetrics.density
+        if (found.isEmpty()) {
+            row.addView(TextView(this).apply {
+                text = if (words.isBlank()) "Type to search" else "No emoji for \u201c${words.trim()}\u201d"
+                textSize = 13.5f
+                setTextColor(t.textDim)
+                setPadding((8 * dens).toInt(), 0, 0, 0)
             })
         }
-        scroll.addView(row)
-        showPanel(scroll)
+        for (e in found) {
+            row.addView(TextView(this).apply {
+                text = e
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setPadding((7 * dens).toInt(), 0, (7 * dens).toInt(), 0)
+                setOnClickListener { typeEmoji(e) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        emojiBarScroll?.scrollTo(0, 0)
+    }
+
+    /** Leaves emoji search: back to the picker, or (the field changed, say) just away. */
+    private fun endEmojiSearch(backToPanel: Boolean) {
+        if (emojiQuery == null) return
+        emojiQuery = null
+        emojiFirst = null
+        emojiBar?.visibility = View.GONE
+        kv?.swipeTyping = prefs.swipeTyping && !isPassword
+        if ((inlineRow?.childCount ?: 0) > 0) inlineScroll?.visibility = View.VISIBLE
+        kv?.requestLayout()
+        if (backToPanel) showEmojiPanel()
+    }
+
+    /** A key while searching emoji: letters type the words; true when it was used. */
+    private fun emojiSearchKey(kind: KeyKind, text: String?): Boolean {
+        val q = emojiQuery ?: return false
+        when (kind) {
+            KeyKind.CHAR -> q.append((text ?: "").lowercase())
+            KeyKind.SPACE -> if (q.isNotEmpty() && q.last() != ' ') q.append(' ')
+            KeyKind.ENTER -> emojiFirst?.let { typeEmoji(it) }
+            KeyKind.EMOJI -> {
+                endEmojiSearch(backToPanel = true)
+                return true
+            }
+            KeyKind.DELETE -> if (q.isNotEmpty()) q.setLength(q.length - 1)
+            else -> return false
+        }
+        updateEmojiSearch()
+        return true
     }
 
     private fun toggleClipboardPanel() {
@@ -1298,22 +1468,18 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             hidePanel()
             return
         }
+        endEmojiSearch(backToPanel = false)
         val t = KbTheme.from(this, prefs)
-        // a Paste button above the history: pastes what's on the clipboard now
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val paste = Button(this).apply {
-            text = "Paste"
-            isAllCaps = false
-            setTextColor(t.text)
-            setOnClickListener { if (pasteClipboardNow()) hidePanel() }
-            setOnLongClickListener { if (pasteClipboardNow()) hidePanel(); true }
-        }
-        wrap.addView(paste, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        wrap.addView(ClipboardPanel(this, t, clips, { text ->
-            currentInputConnection?.commitText(text, 1)
-            hidePanel()
-        }, { hidePanel() }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        showPanel(wrap)
+        // pastes what's on the clipboard now (not offered in a password field)
+        val pasteNow: (() -> Unit)? = if (isPassword) null else fun() { if (pasteClipboardNow()) hidePanel() }
+        showPanel(ClipboardPanel(this, t, clips,
+            onPick = { text ->
+                currentInputConnection?.commitText(text, 1)
+                hidePanel()
+            },
+            onPasteNow = pasteNow,
+            onBack = { hidePanel() },
+        ))
     }
 
     /**
@@ -1343,7 +1509,16 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     // ------------------------------------------------------------------ autofill (passwords, addresses…)
 
+    /**
+     * Android asks this when a field the autofill service (a password manager) can fill gets
+     * focus: the size and look of the chips it should send for the toolbar. Null (the setting
+     * off) tells it the keyboard shows none, so Android shows its own pop-up under the field.
+     */
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        if (!prefs.inlineAutofill) {
+            noteAutofill("autofill field · chips off in Settings, so Android's pop-up is used")
+            return null
+        }
         val t = KbTheme.from(this, prefs)
         val dens = resources.displayMetrics.density
         fun px(v: Float) = (v * dens).toInt()
@@ -1359,54 +1534,106 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
                 .setEndIconStyle(ImageViewStyle.Builder().setLayoutMargin(0, 0, 0, 0).build())
                 .build()
             val styles = UiVersions.newStylesBuilder().addStyle(style).build()
-            val h = px(38f)
-            val spec = InlinePresentationSpec.Builder(Size(px(60f), h), Size(px(400f), h)).setStyle(styles).build()
-            InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
-        } catch (_: Exception) {
+            val h = px(INLINE_CHIP_DP)
+            val spec = InlinePresentationSpec.Builder(Size(px(48f), h), Size(px(420f), h)).setStyle(styles).build()
+            val req = InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
+            noteAutofill("autofill field · chips requested, no answer from the service")
+            req
+        } catch (e: Exception) {
+            noteAutofill("autofill field · couldn't set up the chips (${e.javaClass.simpleName})")
             null
         }
     }
 
+    /**
+     * The autofill service's answer. Every chip is drawn by the service; they are all inflated
+     * first and then shown together, in the order sent (saved logins first, the service's own
+     * pinned button last). An answer that arrives before the keyboard's views exist waits for them.
+     */
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
-        val row = inlineRow ?: return false
-        val scroll = inlineScroll ?: return false
         val list = response.inlineSuggestions
-        row.removeAllViews()
         if (list.isEmpty()) {
             clearInline()
             return true
         }
-        val h = (38 * resources.displayMetrics.density).toInt()
-        // the saved logins first; pinned chips (a password manager's own button) at the end
-        val ordered = list.filter { !it.info.isPinned } + list.filter { it.info.isPinned }
-        val views = arrayOfNulls<View>(ordered.size)
-        for ((i, s) in ordered.withIndex()) {
-            s.inflate(this, Size(ViewGroup.LayoutParams.WRAP_CONTENT, h), mainExecutor) { view ->
-                if (view != null) {
-                    views[i] = view
-                    // keep the order asked for, whatever order they finish inflating in
-                    row.removeAllViews()
-                    for (v in views) {
-                        if (v == null) continue
-                        row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
-                            val m = (3 * resources.displayMetrics.density).toInt()
-                            setMargins(m, 0, m, 0)
-                        })
-                    }
-                }
-            }
+        val seq = ++inlineSeq
+        val pinned = list.count { it.info.isPinned }
+        val n = list.size - pinned
+        val what = if (n == 0) "only its own button" else "$n suggestion${if (n == 1) "" else "s"}"
+        noteAutofill("autofill field · the service sent $what", replace = true)
+        if (inlineRow == null) {
+            inlinePending = list
+            return true
         }
-        scroll.visibility = View.VISIBLE
-        kv?.setSuggestions(emptyList(), -1)
-        kv?.requestLayout()
+        showInline(list, seq)
         return true
     }
 
+    private fun showInline(list: List<InlineSuggestion>, seq: Int) {
+        val row = inlineRow ?: return
+        val scroll = inlineScroll ?: return
+        val h = (INLINE_CHIP_DP * resources.displayMetrics.density).toInt()
+        val ordered = list.filter { !it.info.isPinned } + list.filter { it.info.isPinned }
+        val views = arrayOfNulls<View>(ordered.size)
+        var waiting = ordered.size
+        var done = false
+        fun attach() {
+            if (done || seq != inlineSeq) return
+            done = true
+            row.removeAllViews()
+            val m = (3 * resources.displayMetrics.density).toInt()
+            val shown = views.filterNotNull()
+            for (v in shown) {
+                row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { setMargins(m, 0, m, 0) })
+            }
+            if (shown.isEmpty()) {
+                noteAutofill("autofill field · the service sent ${ordered.size}, but none could be drawn", replace = true)
+                scroll.visibility = View.GONE
+                return
+            }
+            scroll.scrollTo(0, 0)
+            scroll.visibility = View.VISIBLE
+            kv?.setSuggestions(emptyList(), -1)
+            kv?.requestLayout()
+        }
+        for ((i, s) in ordered.withIndex()) {
+            try {
+                s.inflate(this, Size(ViewGroup.LayoutParams.WRAP_CONTENT, h), mainExecutor) { view ->
+                    views[i] = view
+                    if (--waiting <= 0) attach()
+                }
+            } catch (_: Exception) {
+                if (--waiting <= 0) attach()
+            }
+        }
+        // a chip the service never draws doesn't hold up the others
+        main.postDelayed({ attach() }, 1500)
+    }
+
     private fun clearInline() {
+        inlineSeq++
+        inlinePending = null
         inlineRow?.removeAllViews()
         if (inlineScroll?.visibility == View.VISIBLE) {
             inlineScroll?.visibility = View.GONE
             kv?.requestLayout()
+        }
+    }
+
+    /** One line in Settings' autofill check: when, which app, what happened. */
+    private fun noteAutofill(what: String, replace: Boolean = false) {
+        try {
+            val pkg = currentInputEditorInfo?.packageName
+            val app = pkg?.let {
+                try {
+                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString()
+                } catch (_: Exception) {
+                    it
+                }
+            } ?: "an app"
+            val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+            prefs.noteAutofill("$time · $app · $what", replace)
+        } catch (_: Exception) {
         }
     }
 

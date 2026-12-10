@@ -221,7 +221,7 @@ class SettingsActivity : Activity() {
                 toast("Type a word first")
             }
         })
-        hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · top-left buttons switch layout and open the clipboard · the smiley key opens emoji.")
+        hint(typing, "Tips: slide along the space bar to move the cursor · hold space to switch keyboards · top-left buttons switch layout and open the clipboard · the smiley key opens emoji (🔍 there searches them by name).")
 
         // ---------------- words, phrases and sign-in
         section("Words, phrases & sign-in")
@@ -248,8 +248,37 @@ class SettingsActivity : Activity() {
             prefs.forgetEmails()
             toast("Saved addresses forgotten")
         })
-        hint(words, "Gboard's personal dictionary brings your words, shortcuts (\"omw\" for \"on my way\") and phrases; what Gboard learned on its own stays inside Gboard. Saved passwords: Crescent shows your password manager's sign-ins above the keys - choose Google or Bitwarden as the autofill service in Android's settings. Google's saved accounts fill with one tap; Bitwarden's appear while its vault is unlocked, with Inline turned on in Bitwarden's autofill settings.")
-        hint(words, "Next-word data: Google Books Ngram frequency lists by orgtre (CC BY 3.0).")
+        hint(words, "Gboard's personal dictionary brings your words, shortcuts (\"omw\" for \"on my way\") and phrases; what Gboard learned on its own stays inside Gboard.")
+        hint(words, "Next-word data: Google Books Ngram frequency lists by orgtre (CC BY 3.0). Emoji names for search: gemoji by GitHub (MIT).")
+
+        // ---------------- passwords and autofill
+        section("Passwords & autofill")
+        val fill = card()
+        switchRow(fill, "Sign-ins on the keyboard toolbar",
+            "Your password manager's saved logins show as chips above the keys. Off: Android shows them in a pop-up under the field instead.",
+            { prefs.inlineAutofill }, { prefs.inlineAutofill = it })
+        val fillStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(textDim)
+            setPadding(0, dp(6), 0, dp(6))
+            setLineSpacing(0f, 1.15f)
+        }
+        fill.addView(fillStatus)
+        refreshers.add { fillStatus.text = AutofillCheck.summary(this, prefs) }
+        fill.addView(button("Choose the autofill service") {
+            val tries = listOf(
+                Intent("android.settings.CREDENTIAL_PROVIDER"),
+                Intent(android.provider.Settings.ACTION_SETTINGS),
+            )
+            for (i in tries) {
+                try {
+                    startActivity(i)
+                    break
+                } catch (_: Exception) {
+                }
+            }
+        })
+        hint(fill, "If a field shows nothing, the list above says whether the service answered. Changing the setting takes effect at the next field you tap.")
 
         // ---------------- voice
         section("Voice & AI dictation")

@@ -5,13 +5,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Needed on Android 11+ to see speech recognisers and other keyboards (voice-typing hand-off). -->
+    <!-- Needed on Android 11+ to see speech recognisers and other keyboards (voice-typing hand-off)
+         and autofill services. -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>
             <action android:name="android.view.InputMethod" />
+        </intent>
+        <!-- Settings names the autofill service and checks it can show logins in the keyboard. -->
+        <intent>
+            <action android:name="android.service.autofill.AutofillService" />
         </intent>
     </queries>
 

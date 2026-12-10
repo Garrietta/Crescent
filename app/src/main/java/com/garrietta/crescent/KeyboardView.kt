@@ -189,6 +189,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 waveRing.fill(0f)
                 waveSerial = 0L
                 waveGain = 1f
+                waveFloor = 0f
             }
             field = v
             layoutStrip()
@@ -257,6 +258,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var wavePeriod = 40f
     /** Shown height per unit of level: eases toward making the loudest visible point fill the space. */
     private var waveGain = 1f
+    private var waveFloor = 0f
     private val wavePath = Path()
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -285,6 +287,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val rightPill = RectF()
     /** The toolbar band of each group (0 = left half or the whole keyboard, 1 = right half). */
     private val bands = HashMap<Int, TopBand>()
+    /** The flat keyboard's key tops (it has no bands); the dictation space ends on them. */
+    private var keyTops: TopBand? = null
     /** Split: x where each half's top row ends on the valley side (left half: right edge, right: left). */
     private val rowEnd = FloatArray(2)
     /**
@@ -804,7 +808,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      */
     private fun buildBands() {
         bands.clear()
-        if (flat || keys.isEmpty() || width == 0) return
+        keyTops = null
+        if (keys.isEmpty() || width == 0) return
+        if (flat) {
+            keyTops = flatKeyTops()
+            return
+        }
         val d = display ?: return
         val split = mode == Mode.SPLIT
         val bandH = stripH - dp(6f)
@@ -861,6 +870,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /** The band under x (the half it is on, on the split keyboard). */
+    /**
+     * The flat keyboard's top row of keys as a smooth line (no toolbar band is drawn over it):
+     * the dictation wave fills the space above it. Gaps between keys are bridged and the steps
+     * smoothed, like a band's, so the space follows the arc of the keys.
+     */
+    private fun flatKeyTops(): TopBand? {
+        val topRow = keys.minOf { it.row }
+        val row = keys.filter { it.row == topRow }
+        val polys = row.mapNotNull { it.shape ?: it.corners }
+        if (polys.isEmpty()) return null
+        val kw = row.map { it.w }.sorted()[row.size / 2]
+        return TopBand.of(polys, -outlinePad, width + outlinePad, dp(3f), 0.35f * kw, 0.6f * kw,
+            0f, stripH, 0f, 0f, false, false)
+    }
+
     private fun bandAt(x: Float): TopBand? =
         if (bands.size <= 1) bands[0] ?: bands[1] else if (x < width / 2f) bands[0] else bands[1]
 
@@ -925,7 +949,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun spaceTop(): Float = dp(5f)
 
     private fun spaceBottom(x: Float): Float {
-        val b = bandAt(x) ?: return centerPill.bottom
+        val b = bandAt(x) ?: keyTops ?: return centerPill.bottom
         return max(spaceTop() + dp(12f), b.keyTopAt(x) - dp(5f))
     }
 
@@ -963,7 +987,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
             }
             else -> {
-                if (centerContent() == 1 && !flat && bands.isNotEmpty()) {
+                if (centerContent() == 1 && (bands.isNotEmpty() || keyTops != null)) {
                     // dictation: the whole toolbar space between the button groups, from the top of
                     // the keyboard down to the (curved) top of the keys; the wave fills it
                     var bottom = spaceTop() + dp(12f)
@@ -1725,7 +1749,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * as the level was loud - so each syllable shows as its own peaks and valleys. Each point's
      * height is averaged with its neighbours (one each side) and the trace is drawn as a smooth
      * curve through the points, so nothing is jagged but nothing is lost either. Heights are
-     * measured against the loudest point on screen (auto-gain), so speech fills the space; the
+     * measured from the quieter stretches on screen up to the loudest point (auto-gain) and eased,
+     * so the loudest syllables reach the edges and softer ones stay smaller. On every keyboard,
+     * folded too, the space runs down to the arc of the keys. The
      * same -1..1 swing is scaled to the room at every point, small over a high key, big where the
      * keys dip. The newest sound enters at the start and the trace flows along smoothly. While the
      * words are worked out it settles into a calm shimmer. It draws itself in from the left, fades
@@ -1740,25 +1766,36 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // draw-in: eased from the start over half a second
         val p = ((now - waveStart) / 520f).coerceIn(0f, 1f)
         val drawn = from + span * (1f - (1f - p) * (1f - p) * (1f - p))
-        val banded = bands.isNotEmpty()
+        val banded = bands.isNotEmpty() || keyTops != null
         val top = if (banded) spaceTop() else centerPill.top
         val spacing = dp(6f)
         val count = min(WAVE_RING - 4, (span / spacing).toInt() + 3)
         // where the newest point has got to since it arrived (scrolls smoothly between levels)
         val frac = if (listening) ((now - waveLastAt) / wavePeriod).coerceIn(0f, 1f) else 0f
-        // each point: level averaged with its neighbours, then alternately up and down
-        val vals = FloatArray(count + 2)
+        // each point: level averaged with its neighbours
+        val mags = FloatArray(count + 2)
         var loudest = 0f
         for (j in 0 until count + 2) {
             val sIdx = waveSerial - j
-            val l = levelAt(sIdx)
-            val sm = 0.25f * levelAt(sIdx + 1) + 0.5f * l + 0.25f * levelAt(sIdx - 1)
+            val sm = 0.25f * levelAt(sIdx + 1) + 0.5f * levelAt(sIdx) + 0.25f * levelAt(sIdx - 1)
+            mags[j] = sm
             if (j < count) loudest = max(loudest, sm)
-            vals[j] = if (sIdx % 2 == 0L) sm else -sm
         }
+        // the floor: the quieter stretches on screen (breath, the room) sit low, so each
+        // syllable stands out from the ones around it instead of every wave reaching the edges
+        val floorNow = if (count > 6) mags.copyOf(count).also { it.sort() }[count / 5] else 0f
+        waveFloor += (floorNow - waveFloor) * 0.08f
+        val floor = min(waveFloor, loudest * 0.7f)
         // auto-gain: quick to make room for a louder voice, slow to grow back after it
-        val target = 0.96f / max(loudest, 0.3f)
+        val target = 0.98f / max(loudest - floor, 0.22f)
         waveGain += (target - waveGain) * (if (target < waveGain) 0.35f else 0.05f)
+        // then alternately up and down, the loud parts kept tall and the quiet ones eased down
+        val vals = FloatArray(count + 2)
+        for (j in 0 until count + 2) {
+            val n = (max(0f, mags[j] - floor) * waveGain).coerceAtMost(1.15f)
+            val shaped = n * sqrt(n)
+            vals[j] = if ((waveSerial - j) % 2 == 0L) shaped else -shaped
+        }
         val secs = (now - waveStart) / 1000f
         val split = mode == Mode.SPLIT && bands.size > 1
         val gapL = if (split) rowEnd[0] + dp(4f) else Float.MAX_VALUE
@@ -1788,7 +1825,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             } else {
                 // the trace at x: a smooth curve through the points either side
                 val u = (x - from) / spacing - frac
-                if (u < -1f) 0f else catmull(vals, u.coerceAtLeast(0f)) * waveGain
+                if (u < -1f) 0f else catmull(vals, u.coerceAtLeast(0f))
             }
             val y = mid - half * v.coerceIn(-1f, 1f) * taper
             if (!pen) {

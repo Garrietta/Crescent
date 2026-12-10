@@ -174,6 +174,23 @@ class Prefs(context: Context) {
         sp.edit().remove("emails").apply()
     }
 
+    /**
+     * Logins from the autofill service (a password manager) as chips on the toolbar. Off: the
+     * keyboard asks for none, and Android shows its own pop-up under the field instead.
+     */
+    var inlineAutofill: Boolean get() = bool("inlineAutofill", true); set(v) = setBool("inlineAutofill", v)
+
+    /** What happened at the last few sign-in fields (newest first), shown in Settings. */
+    fun autofillEvents(): List<String> =
+        (sp.getString("autofillLog", "") ?: "").split('\n').filter { it.isNotBlank() }
+
+    /** [replace]: the newest line is the same field's request, now answered. */
+    fun noteAutofill(event: String, replace: Boolean = false) {
+        val old = autofillEvents().let { if (replace && it.isNotEmpty()) it.drop(1) else it }
+        val list = (listOf(event) + old).take(6)
+        sp.edit().putString("autofillLog", list.joinToString("\n")).apply()
+    }
+
     /** Set in Settings; the keyboard forgets its learned next words when it next opens. */
     var forgetPhrases: Boolean get() = bool("forgetPhrases", false); set(v) = setBool("forgetPhrases", v)
 }

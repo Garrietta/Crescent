@@ -23,6 +23,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.garrietta.crescent.core.KeyCells
 import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.TapLabeler
@@ -308,17 +309,22 @@ class TrainActivity : Activity() {
         val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, prefs.splitShared, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
         val lines = ArrayList<String>()
         for (v in verdicts.sortedByDescending { it.moves() }) lines.add("• " + v.why)
+        var small = 0
         preview?.change?.entries?.sortedByDescending { kotlin.math.abs(it.value) }?.forEach { (slot, ch) ->
             val pct = kotlin.math.abs(ch * 100).roundToInt()
-            if (pct >= 1) {
+            if (pct >= 3) {
                 lines.add("• " + keyName(slot) + (if (ch > 0) " grows $pct% over where your taps for it land" else " gives up $pct% to a neighbour your taps land on"))
+            } else if (pct >= 1) {
+                small++
             }
         }
+        if (small > 0) lines.add("• $small more key" + (if (small == 1) "" else "s") + " shift by 1-2%")
         if (lines.isEmpty()) lines.add("• Nothing to reshape yet: your taps land on their keys. Another round adds evidence.")
         root.addView(text("What this round changes", 16f, 0xFFF2F2F5.toInt(), true).apply { setPadding(0, dp(4), 0, dp(4)) })
         root.addView(text(lines.joinToString("\n"), 14f, 0xFFD0D0D8.toInt()).apply { setPadding(0, 0, 0, dp(10)) })
 
         val fit = FitView(this, engine)
+        fit.style = prefs.keyStyle
         fit.taps = labeled
         fit.fit = preview
         root.addView(fit, LinearLayout.LayoutParams(-1, dp(300)))
@@ -390,7 +396,10 @@ class TrainActivity : Activity() {
         var taps: List<TapLabeler.Sample> = emptyList()
         var before: Array<Placed>? = null
         var fit: KeyFit.Result? = null
+        /** Prefs.keyStyle: freeform shows the fitted outlines, the others the keys cut from tiles. */
+        var style = "caps"
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rounded = android.graphics.CornerPathEffect(10f)
         private val rect = RectF()
         private val path = android.graphics.Path()
 
@@ -412,13 +421,22 @@ class TrainActivity : Activity() {
             fun py(y: Double) = (height - ((y - minY + pad) * sc)).toFloat()
 
             paint.textAlign = Paint.Align.CENTER
+            // tidy keycaps and tiles: cut from tiles that follow the fit, as on the keyboard
+            val tiles = if (style == "free") null else try {
+                val gap = min(KeyGeometry.CAP_GAP_MM, 0.06 * engine.params.pitchY)
+                KeyCells.compute(KeyFit.effective(keys, fit, gap), engine.relativeFreq(), engine.mode == Mode.SPLIT,
+                    engine.params.pitchX, engine.params.pitchY)
+            } catch (_: Exception) {
+                null
+            }
+            val letterH = keys.map { (min(it.h, it.w) * sc).toFloat() }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
             fun label(k: Placed, h: Float) {
                 val l = Pages.letters[k.slot]?.label
                 if (l != null && l.length == 1) {
                     paint.style = Paint.Style.FILL
                     paint.color = 0xFFF2F2F5.toInt()
-                    paint.textSize = h * 0.42f
-                    val a = fit?.anchors?.get(k.slot)
+                    paint.textSize = letterH * 0.42f
+                    val a = tiles?.anchors?.get(k.slot) ?: fit?.anchors?.get(k.slot)
                     val lx = if (a != null) px(a[0]) else px(k.x)
                     val ly = if (a != null) py(a[1]) else py(k.y)
                     c.drawText(l, lx, ly + paint.textSize * 0.35f, paint)
@@ -427,7 +445,8 @@ class TrainActivity : Activity() {
             fun drawKeys(list: Array<Placed>, fill: Int, stroke: Int, labels: Boolean, shapes: Map<String, DoubleArray>?) {
                 for (k in list) {
                     val h = (k.h * sc).toFloat() - 4
-                    val shape = shapes?.get(k.slot)
+                    val tileCorners = if (shapes != null) tiles?.corners?.get(k.slot) else null
+                    val shape = if (tileCorners != null) KeyCells.inset(tileCorners, min(KeyGeometry.CAP_GAP_MM, 0.06 * k.h)) else shapes?.get(k.slot)
                     if (shape != null && shape.size >= 6) {
                         // fitted to the taps: its own outline
                         path.reset()
@@ -438,15 +457,20 @@ class TrainActivity : Activity() {
                             i += 2
                         }
                         path.close()
+                        paint.pathEffect = if (tileCorners != null) rounded else null
                         if (fill != 0) {
                             paint.style = Paint.Style.FILL
                             paint.color = fill
                             c.drawPath(path, paint)
                         }
-                        paint.style = Paint.Style.STROKE
-                        paint.strokeWidth = 2f
-                        paint.color = if (stroke != 0) stroke else 0xFFF26B3A.toInt()
-                        c.drawPath(path, paint)
+                        // orange outline: a key the fit reshaped
+                        if (stroke != 0 || shapes?.containsKey(k.slot) == true) {
+                            paint.style = Paint.Style.STROKE
+                            paint.strokeWidth = 2f
+                            paint.color = if (stroke != 0) stroke else 0xFFF26B3A.toInt()
+                            c.drawPath(path, paint)
+                        }
+                        paint.pathEffect = null
                     } else {
                         c.save()
                         c.translate(px(k.x), py(k.y))
@@ -470,7 +494,7 @@ class TrainActivity : Activity() {
                 }
             }
             before?.let { drawKeys(it, 0, 0x88A0A0AA.toInt(), false, null) }
-            drawKeys(keys, 0xFF3A3A40.toInt(), 0, true, fit?.shapes)
+            drawKeys(keys, 0xFF3A3A40.toInt(), 0, true, fit?.shapes ?: emptyMap())
             paint.style = Paint.Style.FILL
             val bySlot = keys.associateBy { it.slot }
             for (t in taps) {

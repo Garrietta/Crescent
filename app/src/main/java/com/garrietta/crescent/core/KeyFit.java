@@ -26,9 +26,10 @@ import java.util.Map;
  * rest. The middle of every key (its core) always stays its own, so no key is ever squeezed
  * to nothing and its label always has room.
  *
- * Only keys whose shape really changes get a new outline; the rest keep their rectangles. On
- * a half where anything changed, every key also gets a hit cell (its share near it), so a tap
- * in a gap goes to the key it was most likely meant for, consistent with the drawn shapes.
+ * A half where no key's share really changed keeps its rectangles. On a half where anything
+ * changed, every key gets an outline from the same smoothing (so the half looks like one family
+ * of shapes) and a hit cell (its share near it), so a tap in a gap goes to the key it was most
+ * likely meant for, consistent with the drawn shapes.
  *
  * Pure geometry on a raster (0.2 mm) in display millimetres, y up; outlines come from marching
  * squares on exact distance fields, so they are smooth, not stair-stepped.
@@ -48,8 +49,6 @@ public final class KeyFit {
     public static final double CLOUD = 1.8;
     /** A shape that differs from the rectangle by less than this (fraction of its area) is left alone. */
     public static final double CHANGE = 0.02;
-    /** Once a half has a reshaped key, a neighbour changed by at least this much is redrawn too. */
-    public static final double NEIGHBOUR = 0.01;
     /** Usage weighting: share ∝ frequency^this (mild, so no key bullies its neighbours). */
     public static final double PRIOR_POWER = 0.5;
     /**
@@ -283,9 +282,10 @@ public final class KeyFit {
             pending.add(new Object[]{i, x0, y0, ww, wh, diff / (double) rectArea, rectArea});
         }
         if (changedAny) {
-            // the keys that get a new outline (the rest keep their exact rectangles)
+            // every key on a reshaped half gets its outline from the same smoothing, so the half
+            // reads as one family of shapes rather than pebbles among plain rectangles
             boolean[] redraw = new boolean[nk];
-            for (Object[] pd : pending) if ((Double) pd[5] >= NEIGHBOUR) redraw[(Integer) pd[0]] = true;
+            for (Object[] pd : pending) redraw[(Integer) pd[0]] = true;
             int[] shown = smoothOwners(own, W, H, redraw, nk, minX, minY, ms);
             for (Object[] pd : pending) {
                 int i = (Integer) pd[0];

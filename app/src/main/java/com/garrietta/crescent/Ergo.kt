@@ -348,7 +348,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    private fun relativeFreq(): Map<String, Double> {
+    fun relativeFreq(): Map<String, Double> {
         val freq = HashMap<String, Double>()
         var total = 0.0
         for (k in specs) total += k.freq

@@ -195,8 +195,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var showHints = true
     var shaped = true
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
-    /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
+    /** Keys as tiles that fill the space (true) or as separate keycaps (false). */
     var tileKeys = true
+        set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
+    /** Keycaps drawn as the freeform shapes fitted to the taps, instead of tidy keycaps. */
+    var freeform = false
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
     /** "pads": a rounded pad per half like a split desk keyboard; "flow": runs down to the navigation bar. */
     var backdrop = "pads"
@@ -221,8 +224,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Older name for tiles; either switch selects them. */
     var trapezoidShape = Prefs(context).trapezoidShape
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
-    /** Tile polygons or separate keycaps. */
-    private val useTiles get() = tileKeys || trapezoidShape
+    /** Tiles that fill the space (with hairline gaps). */
+    private val tileStyle get() = tileKeys || trapezoidShape
+    /**
+     * Keys drawn from the tiles: tiles themselves, or tidy keycaps cut from them (the tiles
+     * follow the fit, so tidy keycaps take each key's fitted size and place in neat rows).
+     * Only freeform keycaps are drawn from their own outlines.
+     */
+    private val useTiles get() = tileStyle || !freeform
+    /** Letter size shared by every key, so labels line up whatever each key's size. */
+    private var labelBase = 0f
 
     // strip content
     private var suggestions: List<String> = emptyList()
@@ -337,6 +348,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var rebuildKeysHidden = false
     private var rebuildBaseplate = false
     private var rebuildTileKeys = false
+    private var rebuildFreeform = false
     private var rebuildTrapezoid = false
     private var rebuildBackdrop: String? = null
     private var rebuildNavInset = 0
@@ -490,7 +502,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             calibrated == rebuildCalibrated && width == rebuildW && height == rebuildH &&
             loc.contentEquals(rebuildLoc) && micState == rebuildMic &&
             shaped == rebuildShaped && keysHidden == rebuildKeysHidden &&
-            baseplate == rebuildBaseplate && tileKeys == rebuildTileKeys &&
+            baseplate == rebuildBaseplate && tileKeys == rebuildTileKeys && freeform == rebuildFreeform &&
             trapezoidShape == rebuildTrapezoid && backdrop == rebuildBackdrop &&
             navInsetPx == rebuildNavInset && fitted === rebuildFitted) return
         rebuildPlaced = placed
@@ -512,6 +524,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         rebuildKeysHidden = keysHidden
         rebuildBaseplate = baseplate
         rebuildTileKeys = tileKeys
+        rebuildFreeform = freeform
         rebuildTrapezoid = trapezoidShape
         rebuildBackdrop = backdrop
         rebuildNavInset = navInsetPx
@@ -530,6 +543,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         keysBySlot.clear()
         for (k in keys) keysBySlot[k.slot] = k
+        val sizes = keys.filter { it.cap.kind == KeyKind.CHAR && it.cap.label.length == 1 }.map { min(it.h * 0.84f, it.w * 0.95f) }.sorted()
+        labelBase = if (sizes.isEmpty()) 0f else sizes[sizes.size / 2]
         buildDecoder()
         refreshGeometry()
         buildTiles(d)
@@ -573,8 +588,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             geometryArcs = null
             return
         }
-        // fitted shapes only replace keycaps; tiles keep their own look
-        val fit = if (useTiles) null else fitted
+        // freeform: the fitted outlines are the keys; tidy keycaps: only the fitted hit cells
+        // are used (taps still go where the fit says); tiles: neither
+        val fit = if (tileStyle) null else fitted
         if (geometry != null && placed === geometryPlaced && tilesMm === geometryTiles && arcs === geometryArcs &&
             width == geometryW && height == geometryH && assumedGapMm == geometryGap && fit === geometryFitted &&
             useTiles == geometryTileMode) return
@@ -585,6 +601,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             (stripH / d.pxPerMmY).toDouble(), assumedGapMm.toDouble(),
             fit,
             useTiles,
+            !useTiles,
         )
         geometryFitted = fit
         geometryTileMode = useTiles
@@ -645,7 +662,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val p = k.outline
             p.reset()
             val corners = k.corners
-            if (corners != null && KeyShape.build(t, corners, dp(1.5f), min(dp(7f), k.h * 0.18f), p)) {
+            // tiles keep a hairline gap; tidy keycaps a keycap's gap and rounder corners
+            val inset = if (tileStyle) dp(1.5f) else min(dp(3f), k.h * 0.06f)
+            val radius = if (tileStyle) min(dp(7f), k.h * 0.18f) else min(dp(8f), k.h * 0.22f)
+            if (corners != null && KeyShape.build(t, corners, inset, radius, p)) {
                 // view-coordinates copy, for drawing without rotating the canvas
                 k.outlineView = Path(p)
                 // into the key's own frame (drawKey translates to the label and rotates)
@@ -659,7 +679,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 // keeps >= 4 points so it always returns true) — but a degenerate
                 // tile must never render as a sharp raw polygon, so fall back to
                 // a uniformly rounded quad from the tile corners instead.
-                val fallback = fallbackTilePath(t, corners, min(dp(7f), k.h * 0.18f))
+                val fallback = fallbackTilePath(t, corners, radius)
                 k.outlineView = Path(fallback)
                 p.set(fallback)
                 val m = Matrix()
@@ -1515,7 +1535,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // labels follow the key's smaller side, so narrow keys don't crowd their letter; in a
         // fitted shape they also fit the room around the label point
         val room = k.labelRoom
-        val ih = if (room.isFinite()) min(min(k.h * 0.84f, k.w * 0.95f), room * 2.4f) else min(k.h * 0.84f, k.w * 0.95f)
+        // one size for every key (the median letter key's), smaller only where a key has no room for it
+        val own = min(k.h * 0.84f, k.w * 0.95f)
+        val base = if (labelBase > 0f) min(labelBase, min(k.h * 0.95f, k.w * 1.1f)) else own
+        val ih = if (room.isFinite()) min(base, room * 2.4f) else base
         val s = if (room.isFinite()) min(min(k.w * 0.86f, ih), room * 2.6f) else min(k.w * 0.86f, ih)
         icon.color = fg
         icon.strokeWidth = max(dp(1.6f), s * 0.055f)
@@ -1530,9 +1553,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 if (showHints && hint != null) {
                     text.color = t.textDim
                     text.textSize = ih * 0.2f
+                    val cs = k.corners
                     if (room.isFinite()) {
                         // up and right of the label, inside the circle that fits there
                         c.drawText(hint, x + room * 0.62f, y - room * 0.62f + text.textSize * 0.35f, text)
+                    } else if (cs != null && cs.size >= 4 && k.geo != null) {
+                        // the same spot in every key: a third of the way from its top-right corner to the label
+                        val hx = cs[2] + (x - cs[2]) * 0.36f
+                        val hy = cs[3] + (y - cs[3]) * 0.36f
+                        c.drawText(hint, hx, hy + text.textSize * 0.35f, text)
                     } else {
                         c.drawText(hint, x + k.w * 0.3f, y - k.h * 0.26f + text.textSize * 0.35f, text)
                     }

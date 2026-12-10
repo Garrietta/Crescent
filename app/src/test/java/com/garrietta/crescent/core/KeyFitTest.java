@@ -82,9 +82,10 @@ public final class KeyFitTest {
         assertTrue(inside(r.shapes.get("per"), keys[1].x, keys[1].y));
         assertNotNull(r.anchors.get("per"));
         assertTrue(inside(r.shapes.get("per"), r.anchors.get("per")[0], r.anchors.get("per")[1]));
-        // Enter and the letters were not touched
-        assertFalse(r.shapes.containsKey("ent"));
-        assertFalse(r.shapes.containsKey("b"));
+        // Enter and the letters keep their ground: drawn in the same style, but no bigger or smaller
+        for (String k : new String[]{"ent", "b"}) {
+            if (r.change.containsKey(k)) assertEquals(k + " changed", 0, r.change.get(k), 0.02);
+        }
     }
 
     @Test

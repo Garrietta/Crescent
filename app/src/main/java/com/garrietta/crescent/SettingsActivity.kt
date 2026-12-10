@@ -268,8 +268,11 @@ class SettingsActivity : Activity() {
         val look = card()
         choiceRow(look, "Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "System"), { prefs.theme }) { prefs.theme = it }
         choiceRow(look, "Accent", listOf("orange" to "Orange", "dynamic" to "Material You"), { prefs.accent }) { prefs.accent = it }
-        choiceRow(look, "Keys", listOf("caps" to "Keycaps fanned around your thumb", "tiles" to "Tiles that fill the space"),
-            { prefs.keyStyle }) { prefs.keyStyle = it; prefs.bumpErgo() }
+        choiceRow(look, "Keys", listOf(
+            "caps" to "Keycaps sized and placed by your fit",
+            "free" to "Freeform shapes from your taps",
+            "tiles" to "Tiles that fill the space",
+        ), { prefs.keyStyle }) { prefs.keyStyle = it; prefs.bumpErgo() }
         choiceRow(look, "Background", listOf(
             "pads" to "Rounded pads - the app shows between them",
             "flow" to "Pads flowing down to the bottom edge",

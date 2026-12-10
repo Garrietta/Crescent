@@ -288,7 +288,7 @@ class SetupActivity : Activity() {
             emptyMap<String, DoubleArray>()
         }
         val shown = keys
-        view.preview = CalibrationView.Preview(l, r, shown, if (prefs.tileKeys) cells else emptyMap())
+        view.preview = CalibrationView.Preview(l, r, shown, if (prefs.keyStyle != "free") cells else emptyMap())
         view.mode = CalibrationView.NONE
         view.guideRight = null
 

@@ -158,6 +158,7 @@ class KeyGeometry private constructor(
             yOffsetMm: Double = 0.0,
             fitted: KeyFit.Result? = null,
             tileMode: Boolean = false,
+            fitShapes: Boolean = true,
         ): KeyGeometry {
             fun toPxX(xMm: Double): Float = (xMm * pxPerMmX).toFloat()
             fun toPxY(yMm: Double): Float =
@@ -166,7 +167,9 @@ class KeyGeometry private constructor(
             val entries = layout.map { q ->
                 // a key fitted to the typing test's taps is drawn (and hit first) by its fitted
                 // outline; every other key by its rectangle, as before
-                val fitShape = fitted?.shapes?.get(q.slot)
+                // freeform keys are drawn by their fitted outline; with tidy keycaps the fit only
+                // decides where taps go (its hit cells), not what is drawn
+                val fitShape = if (fitShapes) fitted?.shapes?.get(q.slot) else null
                 val capMm = if (fitShape != null && fitShape.size >= 6) {
                     (0 until fitShape.size / 2).map { i -> doubleArrayOf(fitShape[2 * i], fitShape[2 * i + 1]) }
                 } else {
@@ -192,7 +195,7 @@ class KeyGeometry private constructor(
                 val tileCornersPx = tileCornersMm.map { PointF(toPxX(it[0]), toPxY(it[1])) }
                 // a fitted keycap's label sits where it has room; a tile's at the tile's visual
                 // centre; a plain keycap's in its middle
-                val fitAnchor = fitted?.anchors?.get(q.slot)
+                val fitAnchor = if (fitShapes) fitted?.anchors?.get(q.slot) else null
                 val anchorFlat = fitAnchor ?: if (tileMode) tiles?.anchors?.get(q.slot) else null
                 val labelMm = if (anchorFlat != null && anchorFlat.size >= 2) {
                     doubleArrayOf(anchorFlat[0], anchorFlat[1])

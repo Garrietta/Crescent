@@ -73,12 +73,23 @@ class Prefs(context: Context) {
     /** Vertical centre space bar. */
     var verticalCenterSpace: Boolean get() = bool("verticalCenterSpace", false); set(v) = setBool("verticalCenterSpace", v)
 
-    /** "caps" (separate keycaps fanned around the thumb) or "tiles"; the old trapezoid switch was the same as tiles. */
+    /** Keys drawn as the freeform shapes fitted to the taps (only with keycaps, not tiles). */
+    var freeform: Boolean get() = bool("freeform", false); set(v) = setBool("freeform", v)
+
+    /**
+     * "caps": tidy keycaps whose size and place follow the fit; "free": the freeform shapes
+     * fitted to the taps; "tiles": tiles that fill the space. The old trapezoid switch was tiles.
+     */
     var keyStyle: String
-        get() = if (tileKeys || trapezoidShape) "tiles" else "caps"
+        get() = when {
+            tileKeys || trapezoidShape -> "tiles"
+            freeform -> "free"
+            else -> "caps"
+        }
         set(v) {
             tileKeys = v == "tiles"
             trapezoidShape = false
+            freeform = v == "free"
         }
 
     /**

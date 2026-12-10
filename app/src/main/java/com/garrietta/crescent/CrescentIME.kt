@@ -221,6 +221,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             v.shaped = prefs.shapedBackground
             v.swipeTyping = prefs.swipeTyping && !isPassword
             v.tileKeys = prefs.tileKeys
+            v.freeform = prefs.freeform
             v.backdrop = prefs.backdrop
             v.lettersPage = page == Page.LETTERS
             v.micState = if (isPassword) KeyboardView.MicState.DISABLED else KeyboardView.MicState.IDLE
@@ -382,6 +383,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             engine.model.totalTaps == lastPushedTaps) {
             v.setCaps(Pages.forPage(page))
             v.tileKeys = prefs.tileKeys
+            v.freeform = prefs.freeform
             v.backdrop = prefs.backdrop
             v.baseplate = prefs.baseplate
             v.trapezoidShape = prefs.trapezoidShape
@@ -400,6 +402,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         corrector?.setNeighbours(neighbours())
         syncGeometryFlags()
         v.tileKeys = prefs.tileKeys
+        v.freeform = prefs.freeform
         v.backdrop = prefs.backdrop
         v.setLayout(engine.visualLayout(!prefs.tileKeys), Pages.forPage(page), hits, engine.display, engine.topEdgeMm(),
             bottomGapMm, engine.mode, KbTheme.from(this, prefs), engine.calibrated, engine.tiles,

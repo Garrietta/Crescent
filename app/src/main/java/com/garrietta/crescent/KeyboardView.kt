@@ -50,6 +50,8 @@ import kotlin.math.sqrt
 private const val LANGUAGE_WEIGHT = 0.6
 /** How long a key takes to ease back to its resting colour after it's let go. */
 private const val RELEASE_FADE_MS = 140L
+/** Voice levels kept for the dictation wave (several seconds at ~30 a second). */
+private const val WAVE_RING = 256
 
 @SuppressLint("ViewConstructor")
 class KeyboardView(context: Context, private val listener: Listener) : View(context) {
@@ -184,8 +186,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             // the wave over the top draws itself in each time listening starts
             if (v == MicState.LISTENING && field != MicState.LISTENING) {
                 waveStart = SystemClock.uptimeMillis()
-                waveLevels.fill(0f)
-                wavePeak = 0f
+                waveRing.fill(0f)
+                waveSerial = 0L
+                waveGain = 1f
             }
             field = v
             layoutStrip()
@@ -244,17 +247,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var level = 0f
     private val levels = FloatArray(16)
     private var levelHead = 0
-    /** Dictation wave: when it started drawing in, and the last ~2.4 s of levels (newest at waveHead - 1). */
+    /** Dictation wave: when it started drawing in. */
     private var waveStart = 0L
-    private val waveLevels = FloatArray(48)
-    private var waveHead = 0
-    /** Loudest recent level, slowly letting go: whatever it is fills the whole space (auto-gain). */
-    private var wavePeak = 0f
-    /** The levels smoothed in time, newest first (worked out each frame). */
-    private val waveEnv = FloatArray(48)
+    /** Recent voice levels, one per sample (ring); [waveSerial] counts them, so the newest is at waveSerial. */
+    private val waveRing = FloatArray(WAVE_RING)
+    private var waveSerial = 0L
+    /** When the newest level arrived, and the usual time between levels (ms), for smooth scrolling. */
+    private var waveLastAt = 0L
+    private var wavePeriod = 40f
+    /** Shown height per unit of level: eases toward making the loudest visible point fill the space. */
+    private var waveGain = 1f
     private val wavePath = Path()
-    private val wavePath2 = Path()
-    private val wavePath3 = Path()
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -438,9 +441,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         level = lvl
         levels[levelHead] = lvl
         levelHead = (levelHead + 1) % levels.size
-        waveLevels[waveHead] = lvl
-        waveHead = (waveHead + 1) % waveLevels.size
-        wavePeak = max(lvl, wavePeak * 0.97f)
+        val now = SystemClock.uptimeMillis()
+        if (waveSerial > 0) wavePeriod = 0.9f * wavePeriod + 0.1f * (now - waveLastAt).coerceIn(8L, 200L).toFloat()
+        waveSerial++
+        waveRing[(waveSerial % WAVE_RING).toInt()] = lvl.coerceIn(0f, 1f)
+        waveLastAt = now
         layoutCenterPill()
         invalidate()
     }
@@ -1713,15 +1718,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     /**
-     * The dictation wave: smooth sine waves across the toolbar space, between the top of the
-     * keyboard and the top of the keys at each point. The same swing, from -1 to 1, is scaled to
-     * the room at every point, so it is small over a high key (q) and big where the keys dip
-     * (t, y), and always fills its space the same way. How loud you are is measured against how
-     * loud you have been in the last few seconds (auto-gain), so a normal voice fills the space;
-     * the levels are smoothed in time and the wave's size eases along it, so nothing is jagged.
-     * A main line and two fainter companions at other wavelengths flow along together; the
-     * newest sound enters at the start. It draws itself in from the left, fades at its ends and,
-     * on the split keyboard, at each side of the split, which it never crosses.
+     * The dictation wave: a live, detailed trace of the voice across the toolbar space, between
+     * the top of the keyboard and the top of the keys at each point.
+     *
+     * Every voice level is one point of the trace, alternately above and below the middle, as tall
+     * as the level was loud - so each syllable shows as its own peaks and valleys. Each point's
+     * height is averaged with its neighbours (one each side) and the trace is drawn as a smooth
+     * curve through the points, so nothing is jagged but nothing is lost either. Heights are
+     * measured against the loudest point on screen (auto-gain), so speech fills the space; the
+     * same -1..1 swing is scaled to the room at every point, small over a high key, big where the
+     * keys dip. The newest sound enters at the start and the trace flows along smoothly. While the
+     * words are worked out it settles into a calm shimmer. It draws itself in from the left, fades
+     * at its ends and, on the split keyboard, at each side of the split, which it never crosses.
      */
     private fun drawWave(c: Canvas, t: KbTheme, from: Float, to: Float) {
         val listening = micState == MicState.LISTENING
@@ -1734,34 +1742,33 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val drawn = from + span * (1f - (1f - p) * (1f - p) * (1f - p))
         val banded = bands.isNotEmpty()
         val top = if (banded) spaceTop() else centerPill.top
-        val secs = now / 1000f
-        val k = (2 * Math.PI / dp(72f)).toFloat()
-        val n = waveLevels.size
-        // the levels, newest first, smoothed over a few samples each way
-        val sigma = 2.5f
-        for (i in 0 until n) {
-            var sum = 0f
-            var wsum = 0f
-            for (j in -6..6) {
-                val q = i + j
-                if (q < 0 || q >= n) continue
-                val w = kotlin.math.exp(-0.5f * j * j / (sigma * sigma))
-                sum += w * waveLevels[(waveHead - 1 - q + n * 4) % n]
-                wsum += w
-            }
-            waveEnv[i] = if (wsum > 0f) sum / wsum else 0f
+        val spacing = dp(6f)
+        val count = min(WAVE_RING - 4, (span / spacing).toInt() + 3)
+        // where the newest point has got to since it arrived (scrolls smoothly between levels)
+        val frac = if (listening) ((now - waveLastAt) / wavePeriod).coerceIn(0f, 1f) else 0f
+        // each point: level averaged with its neighbours, then alternately up and down
+        val vals = FloatArray(count + 2)
+        var loudest = 0f
+        for (j in 0 until count + 2) {
+            val sIdx = waveSerial - j
+            val l = levelAt(sIdx)
+            val sm = 0.25f * levelAt(sIdx + 1) + 0.5f * l + 0.25f * levelAt(sIdx - 1)
+            if (j < count) loudest = max(loudest, sm)
+            vals[j] = if (sIdx % 2 == 0L) sm else -sm
         }
-        val gain = 1f / max(wavePeak, 0.06f)
-        val step = dp(2f)
+        // auto-gain: quick to make room for a louder voice, slow to grow back after it
+        val target = 0.96f / max(loudest, 0.3f)
+        waveGain += (target - waveGain) * (if (target < waveGain) 0.35f else 0.05f)
+        val secs = (now - waveStart) / 1000f
         val split = mode == Mode.SPLIT && bands.size > 1
         val gapL = if (split) rowEnd[0] + dp(4f) else Float.MAX_VALUE
         val gapR = if (split) rowEnd[1] - dp(4f) else Float.MAX_VALUE
         val edge = dp(28f)
+        val calmK = (2 * Math.PI / dp(56f)).toFloat()
         wavePath.reset()
-        wavePath2.reset()
-        wavePath3.reset()
         var pen = false
         var x = from
+        val step = dp(1.5f)
         while (x <= drawn) {
             if (split && x > gapL && x < gapR) {
                 pen = false
@@ -1775,26 +1782,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             taper = taper * taper * (3f - 2f * taper)
             val bottom = if (banded) spaceBottom(x) else centerPill.bottom
             val mid = (top + bottom) / 2
-            val half = (bottom - top) / 2 - dp(2f)
-            // the smoothed level that reached this point, eased between samples
-            val e = if (listening) smoothAt(waveEnv, ((x - from) / span) * (n - 1)) else 0f
-            val norm = (e * gain).coerceIn(0f, 1f)
-            val fill = if (working) 0.14f else 0.07f + 0.9f * norm * norm * (3f - 2f * norm)
-            val amp = max(0f, half) * fill * taper
-            val speed = if (working) 1.4f else 3.0f + norm * 2.5f
-            val phase = k * x - secs * speed
-            val y1 = mid - amp * kotlin.math.sin(phase)
-            val y2 = mid - amp * 0.62f * kotlin.math.sin(0.63f * phase + 1.9f + secs * 0.7f)
-            val y3 = mid - amp * 0.38f * kotlin.math.sin(1.47f * phase - 0.7f - secs * 0.45f)
+            val half = max(0f, (bottom - top) / 2)
+            val v = if (working) {
+                0.12f * kotlin.math.sin(calmK * x - secs * 2.2f)
+            } else {
+                // the trace at x: a smooth curve through the points either side
+                val u = (x - from) / spacing - frac
+                if (u < -1f) 0f else catmull(vals, u.coerceAtLeast(0f)) * waveGain
+            }
+            val y = mid - half * v.coerceIn(-1f, 1f) * taper
             if (!pen) {
-                wavePath.moveTo(x, y1)
-                wavePath2.moveTo(x, y2)
-                wavePath3.moveTo(x, y3)
+                wavePath.moveTo(x, y)
                 pen = true
             } else {
-                wavePath.lineTo(x, y1)
-                wavePath2.lineTo(x, y2)
-                wavePath3.lineTo(x, y3)
+                wavePath.lineTo(x, y)
             }
             x += step
         }
@@ -1803,27 +1804,26 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             c.save()
             c.clipPath(shapePath)
         }
+        // a soft glow under a crisp line
         wavePaint.color = t.accent
-        // two faint companions behind
-        wavePaint.alpha = (0.22f * alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(1.4f)
-        c.drawPath(wavePath3, wavePaint)
-        wavePaint.alpha = (0.38f * alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(1.7f)
-        c.drawPath(wavePath2, wavePaint)
-        // the main line: a soft glow under a crisp stroke
         wavePaint.alpha = (0.16f * alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(7f)
+        wavePaint.strokeWidth = dp(6f)
         c.drawPath(wavePath, wavePaint)
         wavePaint.alpha = (alpha * 255).toInt()
-        wavePaint.strokeWidth = dp(2.4f)
+        wavePaint.strokeWidth = dp(2.2f)
         c.drawPath(wavePath, wavePaint)
         if (split) c.restore()
         postInvalidateOnAnimation()
     }
 
-    /** Catmull-Rom between samples of [a] at fractional index [t], never below zero. */
-    private fun smoothAt(a: FloatArray, t: Float): Float {
+    /** The level with serial [s] (0 for none yet, or one already overwritten). */
+    private fun levelAt(s: Long): Float {
+        if (s <= 0L || s > waveSerial || waveSerial - s >= WAVE_RING - 1) return 0f
+        return waveRing[(s % WAVE_RING).toInt()]
+    }
+
+    /** Catmull-Rom through the values of [a] at fractional index [t]. */
+    private fun catmull(a: FloatArray, t: Float): Float {
         val n = a.size
         val i = t.toInt().coerceIn(0, n - 1)
         val f = (t - i).coerceIn(0f, 1f)
@@ -1831,8 +1831,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val p1 = a[i]
         val p2 = a[(i + 1).coerceIn(0, n - 1)]
         val p3 = a[(i + 2).coerceIn(0, n - 1)]
-        val v = 0.5f * (2f * p1 + (-p0 + p2) * f + (2f * p0 - 5f * p1 + 4f * p2 - p3) * f * f + (-p0 + 3f * p1 - 3f * p2 + p3) * f * f * f)
-        return max(0f, v)
+        return 0.5f * (2f * p1 + (-p0 + p2) * f + (2f * p0 - 5f * p1 + 4f * p2 - p3) * f * f + (-p0 + 3f * p1 - 3f * p2 + p3) * f * f * f)
     }
 
     private fun drawSideButtons(c: Canvas, t: KbTheme) {

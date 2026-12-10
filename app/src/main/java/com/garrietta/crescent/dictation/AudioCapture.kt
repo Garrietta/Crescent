@@ -78,10 +78,14 @@ class AudioCapture(
             if (n <= 0) continue
             bytes.clear()
             var sum = 0.0
+            // the meter gets two readings per buffer (~30 a second), so the wave shows each syllable
+            var sumA = 0.0
+            val halfN = n / 2
             for (i in 0 until n) {
                 bytes.putShort(buf[i])
                 val v = buf[i] / 32768.0
                 sum += v * v
+                if (i < halfN) sumA += v * v
             }
             synchronized(pcm) { pcm.write(bytes.array(), 0, n * 2) }
             val rms = sqrt(sum / n).toFloat()
@@ -93,11 +97,17 @@ class AudioCapture(
                 heardSpeech = true
                 lastVoice = now
             }
-            smooth = 0.6f * smooth + 0.4f * min(1f, rms * 9f)
-            if (now - lastPost > 50) {
+            val rmsA = if (halfN > 0) sqrt(sumA / halfN).toFloat() else rms
+            val rmsB = if (n - halfN > 0) sqrt((sum - sumA) / (n - halfN)).toFloat() else rms
+            // lightly smoothed: the wave does its own smoothing and wants the detail
+            val la = 0.3f * smooth + 0.7f * min(1f, rmsA * 9f)
+            smooth = 0.3f * la + 0.7f * min(1f, rmsB * 9f)
+            val lb = smooth
+            if (now - lastPost > 20) {
                 lastPost = now
-                val lv = smooth
-                main.post { onLevel(lv) }
+                // half a buffer apart, as they were heard, so the wave scrolls evenly
+                main.post { onLevel(la) }
+                main.postDelayed({ onLevel(lb) }, (halfN * 1000L / RATE).coerceAtLeast(1L))
             }
             if (autoStopAfterSilence && heardSpeech && now - lastVoice > 1800) {
                 main.post { onSilence() }

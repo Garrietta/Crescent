@@ -129,12 +129,56 @@ public final class ReachFit {
             return new double[]{dx + rad * ux + tan * tx, dy + rad * uy + tan * ty};
         }
 
-        /** The correction without the shares that followed the keys last time (see {@link #learnFrom}). */
-        public ThumbFit kept() {
-            ThumbFit t = scaled(keep(followShape));
-            t.dx = dx * keep(followX);
-            t.dy = dy * keep(followY);
+        /**
+         * The correction without the shares that followed the keys last time (see
+         * {@link #learnFrom}) - but only up to what the touch targets can absorb
+         * ({@link #heldCap}): an offset bigger than that lands taps on the neighbouring key
+         * whatever its cause, so the keys must move for the rest of it.
+         */
+        public ThumbFit kept(double pitchX) {
+            double cap = heldCap(pitchX);
+            double[] hs = heldShift(pitchX);
+            // the shape (reach, turn, spread) may hold back what the shift left of the budget,
+            // at the keys it moves most: together never more than cap at any key
+            double budget = Math.max(0, cap - Math.hypot(hs[0], hs[1]));
+            double reach = shapeReach();
+            double hold = 1 - keep(followShape);
+            if (reach > 1e-9 && hold * reach > budget) hold = budget / reach;
+            ThumbFit t = scaled(1 - hold);
+            t.dx = dx - hs[0];
+            t.dy = dy - hs[1];
             return t;
+        }
+
+        /** The shift held back as aim that follows the keys {x, y} mm: at most {@link #heldCap} in all. */
+        public double[] heldShift(double pitchX) {
+            double cap = heldCap(pitchX);
+            double hx = dx * (1 - keep(followX)), hy = dy * (1 - keep(followY));
+            double h = Math.hypot(hx, hy);
+            if (h > cap) { hx *= cap / h; hy *= cap / h; }
+            return new double[]{hx, hy};
+        }
+
+        /** The most the reach, turn and spread terms move any key (mm), over the corners of the keys' band. */
+        public double shapeReach() {
+            double most = 0;
+            for (double r : new double[]{rMin, rMax}) {
+                for (double phi : new double[]{phiMin, phiMax}) {
+                    double tan = (rot + stretch * (Geo.clamp(phi, phiMin, phiMax) - phiRef)) * r;
+                    most = Math.max(most, Math.hypot(radial(r, phi), tan));
+                }
+            }
+            return most;
+        }
+
+        /** The part of the sideways shift held back as aim that follows the keys (mm, capped). */
+        public double heldX(double pitchX) {
+            return heldShift(pitchX)[0];
+        }
+
+        /** The part of the up/down shift held back as aim that follows the keys (mm, capped). */
+        public double heldY(double pitchX) {
+            return heldShift(pitchX)[1];
         }
 
         /**
@@ -296,8 +340,8 @@ public final class ReachFit {
         /** The damped, clamped correction one test applies. */
         public Result damped(double pitchX) {
             Result r = new Result();
-            if (left != null) { r.left = left.kept().scaled(DAMPING); r.left.clamp(pitchX); }
-            if (right != null) { r.right = right.kept().scaled(DAMPING); r.right.clamp(pitchX); }
+            if (left != null) { r.left = left.kept(pitchX).scaled(DAMPING); r.left.clamp(pitchX); }
+            if (right != null) { r.right = right.kept(pitchX).scaled(DAMPING); r.right.clamp(pitchX); }
             // size follows the same evidence as the reach and spread terms
             double keep = 0, w = 0;
             for (ThumbFit t : new ThumbFit[]{left, right}) {
@@ -355,6 +399,16 @@ public final class ReachFit {
 
     // ------------------------------------------------------------------ between tests
 
+    /** A correction that only moves one thumb's keys (and its pivot) by (dx, dy) mm, e.g. an AI review's shift. */
+    public static ThumbFit shiftOnly(boolean right, double dx, double dy) {
+        ThumbFit f = new ThumbFit(right);
+        f.dx = dx;
+        f.dy = dy;
+        f.rMin = f.rMax = f.rRef = 40;
+        f.phiMin = f.phiMax = f.phiRef = f.phiNear = f.phiFar = 0;
+        return f;
+    }
+
     /** A reach move this big (mm, RMS over the keys) makes the reach terms' own comparison trustworthy. */
     public static final double EVIDENCE_MOVE = 0.8;
     /** Evidence (mm² of past moves) a share keeps at most, so it can still adapt. */
@@ -371,6 +425,18 @@ public final class ReachFit {
     }
     /** When the taps land clearly differently than last time, the held-back share is multiplied by this... */
     public static final double FOLLOW_FADE = 0.4;
+    /**
+     * Aim that follows the keys is held back only up to this (mm): a typical "fingers land a
+     * little low" offset. The touch targets can take about that much (a learned offset is capped at
+     * 0.35 of a key, and a tap deep inside a drawn key always types it); anything bigger is not
+     * aim but where the thumb goes, and lands on the neighbouring key until the keys move.
+     */
+    public static final double VISUAL_MAX_MM = 2.0;
+
+    /** What may be held back as aim that follows the keys, mm, for keys this wide. */
+    public static double heldCap(double pitchX) {
+        return Math.min(VISUAL_MAX_MM, 0.25 * pitchX);
+    }
     /** ...and its evidence by this. */
     public static final double EVIDENCE_LAPSE = 0.25;
 
@@ -451,6 +517,27 @@ public final class ReachFit {
                 a[j] = px[i]; a[j + 1] = py[i]; a[j + 2] = ox[i]; a[j + 3] = oy[i]; a[j + 4] = mx[i]; a[j + 5] = my[i];
             }
             return a;
+        }
+
+        /**
+         * This memory with its planned move replaced by what really happened: the keys of this
+         * thumb moved by (ax, ay) on average between the two tests (other changes in between
+         * included, a move undone excluded). The rest of the planned move counts in proportion.
+         */
+        public Memory realized(double ax, double ay) {
+            double mm = mdx * mdx + mdy * mdy;
+            double r = mm >= 0.16 ? Geo.clamp((ax * mdx + ay * mdy) / mm, 0, 1) : 1;
+            Memory m = fromArray(toArray());
+            if (m == null) return this;
+            for (int i = 0; i < m.px.length; i++) {
+                m.px[i] += (ax - mdx) - (1 - r) * mx[i];
+                m.py[i] += (ay - mdy) - (1 - r) * my[i];
+                m.mx[i] *= r;
+                m.my[i] *= r;
+            }
+            m.mdx = ax;
+            m.mdy = ay;
+            return m;
         }
 
         public static Memory fromArray(double[] a) {

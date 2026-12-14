@@ -320,7 +320,7 @@ class TrainActivity : Activity() {
         else emptyList<PadChoice.Verdict>()
         val splitTests = if (engine.mode == Mode.SPLIT) TestHistory.recent(engine.testHistory(), "SPLIT", TestHistory.WINDOW).size else 0
         // the whole hand first: where each thumb's taps land as a group (shift, reach, turn, size)
-        val reach = try { engine.reachFit(labeled) } catch (_: Exception) { null }
+        val reach = try { engine.reachFit(labeled, record.time) } catch (_: Exception) { null }
         val reachLines = reach?.let { engine.describeReach(it) } ?: emptyList()
         val lines = ArrayList<String>()
         for (l in reachLines) lines.add("• " + l)
@@ -465,6 +465,8 @@ class TrainActivity : Activity() {
                            fit: FitView, note: TextView) {
         val lines = ArrayList<String>()
         lines.add(advice.summary.ifBlank { "No changes needed." })
+        val split = engine.mode == Mode.SPLIT
+        for ((h, d) in advice.shifts) if (split || h == 0) lines.add("• " + AiTuner.describeShift(h, d, split))
         for ((slot, d) in advice.moves) lines.add("• " + AiTuner.describeMove(snap.key(slot)?.label ?: '?', d))
         for ((k, v) in advice.settings) lines.add("• " + k + ": " + String.format(java.util.Locale.US, "%.2f", v))
         advice.splitRows?.let { lines.add("• Left thumb types " + it.joinToString(" / ") + " letters per row") }
@@ -477,6 +479,8 @@ class TrainActivity : Activity() {
             text = "Apply the AI's suggestions"
             setOnClickListener {
                 val before = engine.layout.map { it.copy() }.toTypedArray()
+                // whole halves first, then the per-key moves on top
+                val shifted = advice.shifts.isNotEmpty() && try { engine.applyShift(advice.shifts) } catch (_: Exception) { false }
                 val moved = if (advice.moves.isNotEmpty()) try { engine.applyAdvice(advice.moves) } catch (_: Exception) { 0 } else 0
                 if (advice.settings.isNotEmpty() || advice.splitRows != null) {
                     AiTuner.applySettings(prefs, AiTuner.decodeSettings(AiTuner.encodeSettings(advice, Posture.current(this@TrainActivity).id)),
@@ -488,8 +492,8 @@ class TrainActivity : Activity() {
                 fit.after = null
                 fit.fit = engine.fitted
                 fit.invalidate()
-                note.text = "Applied the AI's suggestions" + (if (moved > 0) " (moved $moved keys)" else "") +
-                    ". Outlines show where keys were."
+                note.text = "Applied the AI's suggestions" + (if (shifted) " (shifted the keyboard" + (if (moved > 0) ", moved $moved keys)" else ")")
+                    else if (moved > 0) " (moved $moved keys)" else "") + ". Outlines show where keys were."
                 isEnabled = false
             }
         })

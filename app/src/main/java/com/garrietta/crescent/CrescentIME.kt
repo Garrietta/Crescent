@@ -487,7 +487,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             main.post {
                 prefs.aiLastRun = System.currentTimeMillis()
                 prefs.setAiTapsAt(key, taps)
-                if (advice.settings.isNotEmpty() || advice.splitRows != null) prefs.aiPendingSettings = AiTuner.encodeSettings(advice, Posture.current(this).id)
+                // size, shape, split and whole-half shifts wait in Settings for a tap
+                if (advice.settings.isNotEmpty() || advice.splitRows != null || advice.shifts.isNotEmpty())
+                    prefs.aiPendingSettings = AiTuner.encodeSettings(advice, Posture.current(this).id)
                 val when_ = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                     .format(java.util.Date())
                 val summary = advice.summary.ifBlank { "no changes needed" }

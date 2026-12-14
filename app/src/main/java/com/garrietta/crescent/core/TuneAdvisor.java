@@ -28,6 +28,8 @@ public final class TuneAdvisor {
     public static final int MAX_MOVES = 10;
     /** Largest move per key per review, mm (also capped at 15% of the key pitch). */
     public static final double MAX_MOVE_MM = 1.2;
+    /** Largest whole-half shift per review, mm (also capped at 0.75 of the key pitch). */
+    public static final double MAX_SHIFT_MM = 5.0;
     /** Largest change per review of keyScale / keyHeight, and of sculpt. */
     public static final double MAX_SCALE_STEP = 0.10, MAX_SCULPT_STEP = 0.30;
 
@@ -67,6 +69,9 @@ public final class TuneAdvisor {
         public final List<KeyInfo> keys = new ArrayList<>();
         /** One line per recent typing test on this screen, oldest first. */
         public final List<String> tests = new ArrayList<>();
+        /** Mean test offset of each half's letter taps from their keys {dx, dy, taps} ([0] left, [1] right;
+         *  one-thumb and full-width layouts use [0] for the whole keyboard), or null. */
+        public final double[][] halfOffset = new double[2][];
 
         public KeyInfo letter(char c) {
             for (KeyInfo k : keys) if (Character.toLowerCase(k.label) == Character.toLowerCase(c)) return k;
@@ -88,11 +93,13 @@ public final class TuneAdvisor {
         public final Map<String, Double> settings = new LinkedHashMap<>();
         /** New letters-per-row for the left thumb (split), or null. */
         public int[] splitRows;
+        /** Whole-half shifts {dx, dy} mm, already clamped: 0 left thumb's keys, 1 right thumb's. */
+        public final Map<Integer, double[]> shifts = new LinkedHashMap<>();
         /** Lines that were not understood or not allowed (for the log). */
         public final List<String> dropped = new ArrayList<>();
 
         public boolean isEmpty() {
-            return moves.isEmpty() && settings.isEmpty() && splitRows == null;
+            return moves.isEmpty() && settings.isEmpty() && splitRows == null && shifts.isEmpty();
         }
     }
 
@@ -109,10 +116,14 @@ public final class TuneAdvisor {
                 + "instead; strain above 1 means the spot is harder than average for that thumb.\n"
                 + "The test_* columns come from the person's typing tests on this screen (they type known phrases, "
                 + "so every tap's intended key is known - the most reliable evidence): test_taps, test_dx/test_dy "
-                + "(mean offset from where the key was during the test), test_spread, test_miss%, test_missed_to. "
-                + "Keys may already have moved toward earlier test offsets, so weigh recent tests and everyday aim "
-                + "together. habit_L/habit_R count the presses for a split letter that landed on each half: that is "
+                + "(mean offset of the test taps from where the key is now - moves since the tests are already "
+                + "taken off), test_spread, test_miss%, test_missed_to. habit_L/habit_R count the presses for a "
+                + "split letter that landed on each half: that is "
                 + "the thumb the person types it with.\n"
+                + "The 'test offset by half' line is the mean offset of all of a half's letter taps from their keys. "
+                + "When most keys of a half share an offset (more than about 1.5 mm), the half sits in the wrong place: "
+                + "SHIFT that half by most of the offset instead of moving keys one by one, and use MOVE only for what "
+                + "still differs per key after the shift.\n"
                 + "Guidance: move a key toward a consistent aim offset; move it away from a neighbour it is "
                 + "often confused with; leave keys with few taps or small offsets alone; prefer moving few keys. "
                 + "Only suggest a size or shape setting when the whole layout clearly needs it. Never move a split "
@@ -121,6 +132,8 @@ public final class TuneAdvisor {
                 + "SUMMARY <one or two plain sentences for the person>\n"
                 + "MOVE <slot> <dx_mm> <dy_mm>   (at most " + MAX_MOVES + " lines; |move| <= "
                 + MAX_MOVE_MM + " mm; only keys with at least " + (int) MIN_TAPS + " taps or test_taps)\n"
+                + "SHIFT <L|R|ALL> <dx_mm> <dy_mm>   (optional; moves a whole half - L or R on a split keyboard - or ALL keys; "
+                + "|shift| <= " + MAX_SHIFT_MM + " mm)\n"
                 + "SET keyScale <0.80-1.30>   (optional; changes key size)\n"
                 + "SET keyHeight <0.85-1.25>  (optional; changes row height)\n"
                 + "SET keyWidth <0.85-1.25>   (optional; changes key width only)\n"
@@ -141,6 +154,16 @@ public final class TuneAdvisor {
         b.append('\n');
         b.append(String.format(Locale.US, "recent letters=%.0f accuracy=%s swipes=%.0f swipe_first_choice=%s%n",
                 s.letters, pct(s.accuracy), s.swipes, pct(s.swipeAccuracy)));
+        boolean split = "SPLIT".equals(s.mode);
+        if (s.halfOffset[0] != null || s.halfOffset[1] != null) {
+            b.append("test offset by half:");
+            for (int h = 0; h < 2; h++) {
+                double[] o = s.halfOffset[h];
+                if (o == null) continue;
+                b.append(String.format(Locale.US, " %s dx=%+.2f dy=%+.2f (n=%.0f);", split ? (h == 0 ? "L" : "R") : "ALL", o[0], o[1], o[2]));
+            }
+            b.append('\n');
+        }
         if (!s.tests.isEmpty()) {
             b.append("typing tests on this screen (oldest first):\n");
             for (String t : s.tests) b.append("  ").append(t).append('\n');
@@ -241,6 +264,22 @@ public final class TuneAdvisor {
                         double nv = Math.max(lo, Math.min(hi, Math.max(cur - step, Math.min(cur + step, v))));
                         nv = Math.round(nv * 100) / 100.0;
                         if (Math.abs(nv - cur) >= 0.01) a.settings.put(name, nv);
+                        break;
+                    }
+                    case "SHIFT": {
+                        if (p.length < 4) { a.dropped.add(line); break; }
+                        String which = p[1].toUpperCase(Locale.US);
+                        double dx = num(p[2]), dy = num(p[3]);
+                        boolean split = "SPLIT".equals(s.mode);
+                        int[] halves = which.equals("L") && split ? new int[]{0}
+                                : which.equals("R") && split ? new int[]{1}
+                                : which.equals("ALL") ? new int[]{0, 1} : null;
+                        if (halves == null || Double.isNaN(dx) || Double.isNaN(dy)) { a.dropped.add(line); break; }
+                        double cap = Math.min(MAX_SHIFT_MM, s.pitchX > 0 ? 0.75 * s.pitchX : MAX_SHIFT_MM);
+                        double m = Math.hypot(dx, dy);
+                        if (m < 0.1) break;
+                        if (m > cap) { dx *= cap / m; dy *= cap / m; }
+                        for (int h : halves) if (!a.shifts.containsKey(h)) a.shifts.put(h, new double[]{dx, dy});
                         break;
                     }
                     case "SPLIT": {

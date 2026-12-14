@@ -611,11 +611,24 @@ class SettingsActivity : Activity() {
             actions.removeAllViews()
             val lines = ArrayList<String>()
             lines.add(advice.summary.ifBlank { "No changes needed." })
+            val split = snap.mode == "SPLIT"
+            for ((h, d) in advice.shifts) if (split || h == 0) lines.add("• " + AiTuner.describeShift(h, d, split))
             for ((slot, d) in advice.moves) lines.add("• " + AiTuner.describeMove(snap.key(slot)?.label ?: '?', d))
             for ((k, v) in advice.settings) lines.add("• " + settingLabel(k) + ": " + String.format(Locale.US, "%.2f", v))
             advice.splitRows?.let { lines.add("• Left thumb types " + it.joinToString(" / ") + " letters per row") }
             result.text = lines.joinToString("\n")
             result.visibility = View.VISIBLE
+            if (advice.shifts.isNotEmpty()) {
+                actions.addView(button(if (snap.mode == "SPLIT" && advice.shifts.size == 1) "Shift that half" else "Shift the keyboard") {
+                    val ok = try { engineHere().applyShift(advice.shifts) } catch (_: Exception) { false }
+                    prefs.bumpErgo()
+                    prefs.aiLastResult = "Reviewed and shifted the keyboard"
+                    toast(if (ok) "Shifted - 'Reset reach & position' under Fit puts it back" else
+                        if (prefs.freeze) "The layout is frozen (Freeze layout)" else "Nothing moved")
+                    actions.removeAllViews()
+                    refreshers.forEach { it() }
+                })
+            }
             if (advice.moves.isNotEmpty()) {
                 actions.addView(button("Move ${advice.moves.size} keys") {
                     val moved = try { engineHere().applyAdvice(advice.moves) } catch (_: Exception) { 0 }
@@ -680,10 +693,14 @@ class SettingsActivity : Activity() {
             pending.removeAllViews()
             val ideas = AiTuner.decodeSettings(prefs.aiPendingSettings)
             if (ideas.isNotEmpty()) {
-                hint(pending, "Suggested by the last review: " + ideas.entries.filter { it.key != "posture" }.joinToString(", ") { settingLabel(it.key) + " " + it.value } +
+                hint(pending, "Suggested by the last review: " + ideas.entries.filter { it.key != "posture" }.joinToString(", ") { settingLabel(it.key) + " " + it.value.replace(",", " / ") } +
                     (ideas["posture"]?.let { id -> Posture.fromId(id)?.let { " (" + it.label + ")" } } ?: ""))
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 row.addView(smallButton("Apply") {
+                    val shifts = AiTuner.shiftsOf(ideas)
+                    if (shifts.isNotEmpty() && (ideas["posture"] ?: Posture.current(this).id) == Posture.current(this).id) {
+                        try { engineHere().applyShift(shifts) } catch (_: Exception) {}
+                    }
                     AiTuner.applySettings(prefs, ideas, Posture.current(this).id)
                     prefs.aiPendingSettings = ""
                     toast("Applied - the keyboard re-fits its layout")
@@ -723,6 +740,8 @@ class SettingsActivity : Activity() {
         "keyWidth" -> "Key width"
         "sculpt" -> "Shape"
         "splitRows" -> "Split rows"
+        "shift0" -> "Move left half (mm, right / up)"
+        "shift1" -> "Move right half (mm, right / up)"
         else -> k
     }
 

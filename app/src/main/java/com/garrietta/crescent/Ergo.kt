@@ -233,13 +233,13 @@ class ErgoStore(private val context: Context) {
         o.remove("rightSetup")
         o.remove("reachSummary")
         o.remove("reachRev")
-        o.remove("reachMemory")
+        o.remove("reachMemory2")
         save(postureId, o)
     }
 
     /** What the last applied typing test measured and moved, per thumb, for this keyboard mode. */
     fun reachMemory(postureId: String, mode: String): Pair<ReachFit.Memory?, ReachFit.Memory?> {
-        val m = load(postureId).optJSONObject("reachMemory")?.optJSONObject(mode) ?: return null to null
+        val m = load(postureId).optJSONObject("reachMemory2")?.optJSONObject(mode) ?: return null to null
         return ReachFit.Memory.fromArray(toDoubles(m.optJSONArray("left"))) to
             ReachFit.Memory.fromArray(toDoubles(m.optJSONArray("right")))
     }
@@ -247,12 +247,12 @@ class ErgoStore(private val context: Context) {
     /** A thumb without a new memory (nothing to correct this time) keeps its last one. */
     fun saveReachMemory(postureId: String, mode: String, left: ReachFit.Memory?, right: ReachFit.Memory?) {
         val o = load(postureId)
-        val all = o.optJSONObject("reachMemory") ?: JSONObject()
+        val all = o.optJSONObject("reachMemory2") ?: JSONObject()
         val m = all.optJSONObject(mode) ?: JSONObject()
         left?.let { m.put("left", fromDoubles(it.toArray())) }
         right?.let { m.put("right", fromDoubles(it.toArray())) }
         all.put(mode, m)
-        o.put("reachMemory", all)
+        o.put("reachMemory2", all)
         save(postureId, o)
     }
 
@@ -292,7 +292,7 @@ class ErgoStore(private val context: Context) {
         o.remove("leftSetup")
         o.remove("rightSetup")
         o.remove("reachSummary")
-        o.remove("reachMemory")
+        o.remove("reachMemory2")
         o.put("reachRev", o.optInt("reachRev", 0) + 1)
         save(postureId, o)
         return true
@@ -1053,7 +1053,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
      * What a typing test's taps say about the whole hand (see [ReachFit]): each thumb's shift,
      * reach and turn, and key width / row height. Uses the aimed taps (hits and near misses).
      */
-    fun reachFit(samples: List<TapLabeler.Sample>): ReachFit.Result {
+    fun reachFit(samples: List<TapLabeler.Sample>, currentTest: Long = 0L): ReachFit.Result {
         val taps = ArrayList<ReachFit.Tap>()
         for (s in samples) {
             if (!s.aim() || !s.x.isFinite() || !s.y.isFinite()) continue
@@ -1062,20 +1062,51 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             taps.add(ReachFit.Tap(s.slot, k.x, k.y, s.x, s.y, pr))
         }
         val res = ReachFit.fit(taps, left, right, params.pitchX, params.pitchY)
-        // compare with the last applied test: hold back what followed the keys when they moved
-        val (ml, mr) = try { store.reachMemory(posture.id, mode.name) } catch (_: Exception) { null to null }
+        // compare with the last applied test: hold back what followed the keys when they moved -
+        // judged by how far the keys really moved since then (from the test history), not by
+        // what was planned (a move can be undone, or added to, in between)
+        var (ml, mr) = try { store.reachMemory(posture.id, mode.name) } catch (_: Exception) { null to null }
+        val moved = try { keysMovedSincePreviousTest(currentTest) } catch (_: Exception) { null }
+        if (moved != null) {
+            moved[0]?.let { a -> ml = ml?.realized(a[0], a[1]) }
+            moved[1]?.let { a -> mr = mr?.realized(a[0], a[1]) }
+        }
         res.left?.learnFrom(ml, left)
         res.right?.learnFrom(mr, right)
         return res
+    }
+
+    /**
+     * How far each thumb's keys really moved (mean, mm) between the previous typing test in this
+     * mode and now: from where each key was during that test (kept in the history) to where it is.
+     * [left, right]; an entry is null when that test had no keys of that thumb.
+     */
+    private fun keysMovedSincePreviousTest(currentTest: Long): Array<DoubleArray?>? {
+        val prev = testHistory().lastOrNull { it.mode == mode.name && it.time != currentTest } ?: return null
+        val was = HashMap<String, DoubleArray>() // slot -> sum x, sum y, n
+        for (p in prev.taps) {
+            if (p.kx.isNaN() || p.ky.isNaN() || p.slot.isEmpty()) continue
+            val a = was.getOrPut(p.slot) { DoubleArray(3) }
+            a[0] += p.kx; a[1] += p.ky; a[2]++
+        }
+        val sum = Array(2) { DoubleArray(3) }
+        for ((slot, a) in was) {
+            val k = bySlot[slot] ?: continue
+            val side = if (pRightOf(k) >= 0.5) 1 else 0
+            sum[side][0] += k.x - a[0] / a[2]
+            sum[side][1] += k.y - a[1] / a[2]
+            sum[side][2]++
+        }
+        return Array(2) { i -> if (sum[i][2] > 0) doubleArrayOf(sum[i][0] / sum[i][2], sum[i][1] / sum[i][2]) else null }
     }
 
     /** The profiles, parameters and layout a reach fit gives (nothing is kept). */
     private class ReachPlan(val left: ThumbProfile, val right: ThumbProfile, val params: LayoutSolver.Params,
                             val keyWidth: Float, val keyHeight: Float, val layout: Array<Placed>)
 
-    private fun planReach(fit: ReachFit.Result): ReachPlan? {
+    private fun planReach(fit: ReachFit.Result, damp: Boolean = true): ReachPlan? {
         if (layout.isEmpty()) return null
-        val d = fit.damped(params.pitchX)
+        val d = if (damp) fit.damped(params.pitchX) else fit
         if (d.isEmpty()) return null
         val nl = d.left?.apply(left) ?: left
         val nr = d.right?.apply(right) ?: right
@@ -1105,6 +1136,38 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return ReachPlan(nl, nr, np, kw, kh, solved)
     }
 
+    /**
+     * Moves whole halves (or the whole keyboard) by the AI review's validated shifts: the thumb's
+     * profile moves with them and the layout re-fits around it, as a typing test's reach fit does
+     * (learning kept, touches keep their place). [0] left thumb, [1] right thumb, mm. Returns
+     * whether anything moved.
+     */
+    fun applyShift(shifts: Map<Int, DoubleArray>): Boolean {
+        if (prefs.freeze || layout.isEmpty() || shifts.isEmpty()) return false
+        val r = ReachFit.Result()
+        shifts[0]?.let { r.left = ReachFit.shiftOnly(false, it[0], it[1]) }
+        shifts[1]?.let { r.right = ReachFit.shiftOnly(true, it[0], it[1]) }
+        val plan = try { planReach(r, damp = false) } catch (_: Exception) { null } ?: return false
+        val old = HashMap<String, Placed>()
+        for (q in layout) old[q.slot] = q
+        model.rebase(layout, plan.layout)
+        reexpress(old, plan.layout)
+        left = plan.left
+        right = plan.right
+        params = plan.params
+        layout = plan.layout
+        base = plan.layout.map { it.copy() }.toTypedArray()
+        prev = null
+        val parts = shifts.entries.joinToString("; ") { (h, d) ->
+            String.format(Locale.US, "%s %.1f mm %s, %.1f mm %s", if (h == 0) "left" else "right",
+                kotlin.math.abs(d[0]), if (d[0] >= 0) "right" else "left", kotlin.math.abs(d[1]), if (d[1] >= 0) "up" else "down")
+        }
+        reachRev = store.saveReach(posture.id, plan.left, plan.right, "AI review moved $parts")
+        index()
+        save()
+        return true
+    }
+
     /** Where the keys would be after this reach fit, for the typing test's preview. */
     fun previewReach(fit: ReachFit.Result): Array<Placed>? = try { planReach(fit)?.layout } catch (_: Exception) { null }
 
@@ -1131,22 +1194,29 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             val pick = (if (far) mine.takeLast(3).reversed() else mine.take(3)).mapNotNull { name(it.slot) }.distinct()
             return pick.joinToString(", ")
         }
-        // offsets that came back after the keys moved: aim relative to what you see, left to the touch targets
+        // aim that followed the keys when they last moved: the touch targets take a little of it
+        // (up to ReachFit.heldCap); anything more moves the keys, whatever its cause
         for (m in listOfNotNull(fit.left, fit.right)) {
-            val hx = if (m.followX >= 0.5) m.dx else 0.0
-            val hy = if (m.followY >= 0.5) m.dy else 0.0
-            if (hypot(hx, hy) < 0.5) continue
+            val hx = m.heldX(params.pitchX)
+            val hy = m.heldY(params.pitchX)
+            val held = hypot(hx, hy)
+            if (held < 0.3) continue
             val who = when (mode) {
                 Mode.SPLIT -> if (m.right) "Right half" else "Left half"
                 Mode.FULL -> if (m.right) "Right thumb" else "Left thumb"
                 else -> "Keyboard"
             }
             val dirs = ArrayList<String>()
-            if (kotlin.math.abs(hx) >= 0.3) dirs.add(if (hx > 0) "right" else "left")
-            if (kotlin.math.abs(hy) >= 0.3) dirs.add(if (hy > 0) "high" else "low")
-            out.add(String.format(Locale.US, "%s: taps still land %.1f mm %s of the keys after they moved, so that part " +
-                "follows what you see; the touch targets absorb it and the keys stay put", who, hypot(hx, hy),
-                dirs.joinToString(" and ").ifEmpty { "off" }))
+            if (kotlin.math.abs(m.dx) >= 0.3) dirs.add(if (m.dx > 0) "right" else "left")
+            if (kotlin.math.abs(m.dy) >= 0.3) dirs.add(if (m.dy > 0) "high" else "low")
+            val total = hypot(m.dx, m.dy)
+            out.add(if (total - held < 0.3) String.format(Locale.US,
+                "%s: taps land %.1f mm %s of the keys wherever they are, so the touch targets take it and the keys stay put",
+                who, total, dirs.joinToString(" and ").ifEmpty { "off" })
+            else String.format(Locale.US,
+                "%s: taps land %.1f mm %s of the keys; %.1f mm of that followed the keys when they last moved (the touch " +
+                    "targets take that part), the keys move for the rest",
+                who, total, dirs.joinToString(" and ").ifEmpty { "off" }, held))
         }
         for (f in listOfNotNull(d.left, d.right)) {
             val profile = if (f.right) right else left
@@ -1297,8 +1367,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             for (ki in s.keys) {
                 aims[ki.slot]?.let { a ->
                     ki.testTaps = a.n.toDouble()
-                    ki.testDx = a.dx
-                    ki.testDy = a.dy
+                    // from where the key is now (it may have moved since): only what is left to correct
+                    ki.testDx = if (a.tx.isNaN()) a.dx else a.tx - ki.x
+                    ki.testDy = if (a.ty.isNaN()) a.dy else a.ty - ki.y
                     ki.testSpread = a.spread
                     ki.testMissRate = if (a.presses > 0) a.misses.toDouble() / a.presses else 0.0
                     a.missedTo?.let { to -> ki.testMissedTo = to + "/" + (Pages.letters[to]?.label ?: "?") + "(" + a.missedToN + ")" }
@@ -1306,6 +1377,17 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
                 habit[ki.label.lowercaseChar()]?.let { h -> ki.habitL = h[0]; ki.habitR = h[1] }
             }
             s.tests.addAll(TestHistory.summaries(tests, mode.name, TestHistory.WINDOW, System.currentTimeMillis()))
+            // each half's letters together: where the half sits relative to where the taps go
+            val acc = Array(2) { DoubleArray(3) }
+            for (ki in s.keys) {
+                if (ki.testTaps <= 0) continue
+                val q = bySlot[ki.slot] ?: continue
+                val h = if (mode == Mode.SPLIT) q.cluster.coerceIn(0, 1) else 0
+                acc[h][0] += ki.testDx * ki.testTaps
+                acc[h][1] += ki.testDy * ki.testTaps
+                acc[h][2] += ki.testTaps
+            }
+            for (h in 0..1) if (acc[h][2] >= 20) s.halfOffset[h] = doubleArrayOf(acc[h][0] / acc[h][2], acc[h][1] / acc[h][2], acc[h][2])
         } catch (_: Exception) {
         }
         return s

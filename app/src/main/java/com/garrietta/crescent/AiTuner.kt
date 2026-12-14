@@ -63,12 +63,32 @@ object AiTuner {
     /** "keyScale=1.05;sculpt=1.2" <-> map, for suggestions waiting in Settings. */
     fun encodeSettings(advice: TuneAdvisor.Advice, postureId: String? = null): String {
         val parts = advice.settings.map { "${it.key}=${it.value}" }.toMutableList()
-        advice.splitRows?.let {
-            parts.add("splitRows=${it.joinToString(",")}")
-            // a split belongs to the screen it was reviewed on
+        for ((h, d) in advice.shifts) parts.add("shift$h=${d[0]},${d[1]}")
+        if (advice.splitRows != null || advice.shifts.isNotEmpty()) {
+            advice.splitRows?.let { parts.add("splitRows=${it.joinToString(",")}") }
+            // a split or a shift belongs to the screen it was reviewed on
             if (postureId != null) parts.add("posture=$postureId")
         }
         return parts.joinToString(";")
+    }
+
+    /** Whole-half shifts in suggestions ("shift0=dx,dy"): thumb -> {dx, dy}. */
+    fun shiftsOf(settings: Map<String, String>): Map<Int, DoubleArray> {
+        val out = LinkedHashMap<Int, DoubleArray>()
+        for (h in 0..1) {
+            val v = settings["shift$h"]?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() } ?: continue
+            if (v.size == 2) out[h] = doubleArrayOf(v[0], v[1])
+        }
+        return out
+    }
+
+    /** "Left half: left 3.5, up 0.4 mm" style description of a shift. */
+    fun describeShift(h: Int, d: DoubleArray, split: Boolean = true): String {
+        val parts = ArrayList<String>()
+        if (kotlin.math.abs(d[0]) >= 0.05) parts.add((if (d[0] > 0) "right " else "left ") + String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(d[0])))
+        if (kotlin.math.abs(d[1]) >= 0.05) parts.add((if (d[1] > 0) "up " else "down ") + String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(d[1])))
+        val who = if (!split) "Whole keyboard" else if (h == 0) "Left half" else "Right half"
+        return "$who: ${parts.joinToString(", ")} mm"
     }
 
     fun decodeSettings(s: String): Map<String, String> =

@@ -153,6 +153,8 @@ public final class TestHistory {
         /** Aimed taps (hits and near misses), every press meant for the key, and those that missed it. */
         public int n, presses, misses;
         public double dx, dy, spread;
+        /** Mean position of the aimed taps (mm): with the key's position now, the offset that is left. */
+        public double tx = Double.NaN, ty = Double.NaN;
         /** The key its misses landed on most, and how many did. */
         public String missedTo;
         public int missedToN;
@@ -160,7 +162,7 @@ public final class TestHistory {
 
     /** Per meant key over the recent tests of a mode: aimed taps' mean offset, spread, misses. */
     public static Map<String, Aim> aims(List<Test> tests, String mode, int window) {
-        Map<String, double[]> acc = new LinkedHashMap<>(); // n, sx, sy, sxx, syy, misses, presses
+        Map<String, double[]> acc = new LinkedHashMap<>(); // n, sx, sy, sxx, syy, misses, presses, tap x, tap y
         Map<String, Map<String, Integer>> to = new HashMap<>();
         for (Test t : recent(tests, mode, window)) {
             for (Tap p : t.taps) {
@@ -169,7 +171,7 @@ public final class TestHistory {
                 if (miss && !p.tapped.isEmpty() && !p.tapped.equals(p.slot)) {
                     to.computeIfAbsent(p.slot, k -> new HashMap<>()).merge(p.tapped, 1, Integer::sum);
                 }
-                double[] a = acc.computeIfAbsent(p.slot, k -> new double[7]);
+                double[] a = acc.computeIfAbsent(p.slot, k -> new double[9]);
                 if (p.kind != TapLabeler.REACH) a[6]++;
                 if (miss) a[5]++;
                 if (!p.aim() || Double.isNaN(p.x) || Double.isNaN(p.kx)) continue;
@@ -179,6 +181,8 @@ public final class TestHistory {
                 a[2] += dy;
                 a[3] += dx * dx;
                 a[4] += dy * dy;
+                a[7] += p.x;
+                a[8] += p.y;
             }
         }
         Map<String, Aim> out = new LinkedHashMap<>();
@@ -192,6 +196,8 @@ public final class TestHistory {
                 m.dx = a[1] / a[0];
                 m.dy = a[2] / a[0];
                 m.spread = Math.sqrt(Math.max(0, a[3] / a[0] - m.dx * m.dx + a[4] / a[0] - m.dy * m.dy));
+                m.tx = a[7] / a[0];
+                m.ty = a[8] / a[0];
             }
             Map<String, Integer> t = to.get(e.getKey());
             if (t != null) {

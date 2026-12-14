@@ -155,13 +155,14 @@ class ReachMemoryTest {
 
     @Test
     fun aRadialUndershootRelativeToTheKeysIsHeldBack() {
-        // every key's taps fall 8% of its distance from the pivot short, wherever the key is drawn
+        // taps fall short of every key by up to 1.8 mm at the far end, wherever the key is drawn
+        // (within what the touch targets can take: bigger offsets are corrected whatever their cause)
         val start = profile(false)
         val keys = keys(start)
         val pivot = doubleArrayOf(start.pivotX, start.pivotY)
         val hand = Hand { _, x, y ->
             val r = hypot(x - pivot[0], y - pivot[1])
-            val k = 1 - 0.08 * (r - 42.0) / 22.0
+            val k = 1 - 0.028 * (r - 42.0) / 22.0
             doubleArrayOf(pivot[0] + (x - pivot[0]) * k, pivot[1] + (y - pivot[1]) * k)
         }
         val round = Round(start, keys)

@@ -88,6 +88,19 @@ Tap the orange mic and tap again to finish, or hold it while you speak.
 
 Settings → **Typing test – tune key positions**. Type the phrases shown; every tap (including the ones you fix) is matched to the letter you meant, so Crescent learns exactly where your thumbs land for each key. **Apply to my fit** moves the keys; run it a few times to keep refining.
 
+**Reach and position.** Misses that go together say something about the whole thumb, not one key. If the taps for Y, G and B (far end of the left half) fall short toward the thumb while A and Z land on target, your comfortable reach is shorter there than setup measured. If A, Z *and* Y all land 2 mm to the right, the whole half belongs 2 mm to the right. The test fits each thumb's taps with a few whole-hand terms in its own frame around the pivot (`core/ReachFit.java`):
+
+- **Shift** moves the thumb's pivot, and with it the whole half (left/right and up/down placement).
+- **Reach** changes the outer radius at the far keys and the inner radius near space/enter, including how they vary across the arc.
+- **Turn** rotates the swept arc a few degrees.
+- **Spread** sets key **width** (taps spread wider or narrower along the rows than the keys) and row **height** (the reach band is deeper or shallower than the keys).
+
+The results screen lists what this round changes, for example *"Left half: moves 1.2 mm right, reach 1.4 mm shorter at the far keys (Y, G, B)"*. Blue outlines show where the keyboard moves. **Apply** corrects the stored thumb profiles and key width/height, moves every key by its thumb's fitted offset, and re-solves rows and spacing around the corrected reach. What you've already taught it stays: aim statistics and fitted shapes are re-expressed around the moved keys. Each test applies 70% of what it measured, with per-round limits, so repeated tests converge. Other keyboard modes (full width, one-handed) re-fit to the corrected reach the next time you use them, and keep their learning too. **Key width** is now a slider of its own next to Key height.
+
+**Reach vs aim.** Some offsets aren't reach. Most people's fingers land a little low on *every* key, wherever it's drawn, and moving the keys can never fix that: they'd just walk down the screen test after test. Crescent remembers what each test measured and moved. If the next test finds the error mostly gone, it was reach, and it keeps correcting. If the same offset comes back relative to the moved keys, it follows what you see, so the keyboard holds still for that part (per axis, and separately for reach/turn/spread) and the touch targets absorb it. If your taps later land clearly differently (a new grip), it starts measuring again.
+
+Settings → Fit shows what the typing tests have adjusted per screen. **Reset reach & position to my setup** puts the setup profiles back; key width and height stay as set. A new thumb setup also starts the adjustments over.
+
 ## Typing extras
 
 - **Swipe typing:** slide across the letters to type a word. The path is matched against the dictionary using the live key positions (whatever shape the layout has, shifted by half of where your taps on each key really land), other matches appear above the keys, the next word gets its space automatically, and backspace right after removes the whole word.

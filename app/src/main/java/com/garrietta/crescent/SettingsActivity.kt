@@ -212,7 +212,10 @@ class SettingsActivity : Activity() {
         fit.addView(statusBox)
         refreshers.add {
             val store = ErgoStore(this)
-            statusBox.text = Posture.ALL.joinToString("\n") { "• ${it.label}: ${store.summary(it.id)}" }
+            statusBox.text = Posture.ALL.joinToString("\n") { p ->
+                val reach = store.reachSummary(p.id)
+                "• ${p.label}: ${store.summary(p.id)}" + (if (reach.isNotEmpty()) "\n   Typing test adjusted reach & position: $reach" else "")
+            }
         }
 
         switchRow(fit, "Keep learning as I type",
@@ -225,6 +228,9 @@ class SettingsActivity : Activity() {
         }
         sliderRow(fit, "Key height", 85, 125, { (prefs.keyHeight * 100).toInt() }, { "$it%" }) {
             prefs.keyHeight = it / 100f; prefs.bumpErgo()
+        }
+        sliderRow(fit, "Key width", 85, 125, { (prefs.keyWidth * 100).toInt() }, { "$it%" }) {
+            prefs.keyWidth = it / 100f; prefs.bumpErgo()
         }
         sliderRow(fit, "Shape", 0, 160, { (prefs.sculpt * 100).toInt() },
             { when { it < 15 -> "Classic grid"; it < 70 -> "Gentle"; it < 120 -> "Fitted"; else -> "Sculpted" } }) {
@@ -252,6 +258,13 @@ class SettingsActivity : Activity() {
             e.resetToBase()
             prefs.bumpErgo()
             toast("Keys reset to your setup fit for this screen")
+            refreshers.forEach { it() }
+        })
+        actions.addView(button("Reset reach & position to my setup (this screen)") {
+            val ok = ErgoStore(this).resetReach(Posture.current(this).id)
+            prefs.bumpErgo()
+            toast(if (ok) "Thumb reach and keyboard position back to your setup (key width and height stay as set above)"
+                  else "The typing test hasn't adjusted reach here yet")
             refreshers.forEach { it() }
         })
         actions.addView(button("Forget learned typing (this screen)") {
@@ -691,6 +704,7 @@ class SettingsActivity : Activity() {
     private fun settingLabel(k: String) = when (k) {
         "keyScale" -> "Key size"
         "keyHeight" -> "Key height"
+        "keyWidth" -> "Key width"
         "sculpt" -> "Shape"
         "splitRows" -> "Split rows"
         else -> k

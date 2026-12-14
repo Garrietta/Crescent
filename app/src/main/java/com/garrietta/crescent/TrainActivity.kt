@@ -307,7 +307,12 @@ class TrainActivity : Activity() {
         // what this round would change, decided on purpose and explained
         val preview = engine.previewFit(labeled)
         val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, prefs.splitShared, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
+        // the whole hand first: where each thumb's taps land as a group (shift, reach, turn, size)
+        val reach = try { engine.reachFit(labeled) } catch (_: Exception) { null }
+        val reachLines = reach?.let { engine.describeReach(it) } ?: emptyList()
         val lines = ArrayList<String>()
+        for (l in reachLines) lines.add("• " + l)
+        if (reachLines.isNotEmpty()) lines.add("• Each key's own shape is then fitted to what is left after that move")
         for (v in verdicts.sortedByDescending { it.moves() }) lines.add("• " + v.why)
         var small = 0
         preview?.change?.entries?.sortedByDescending { kotlin.math.abs(it.value) }?.forEach { (slot, ch) ->
@@ -327,8 +332,11 @@ class TrainActivity : Activity() {
         fit.style = prefs.keyStyle
         fit.taps = labeled
         fit.fit = preview
+        fit.after = if (reachLines.isNotEmpty() && reach != null) engine.previewReach(reach) else null
         root.addView(fit, LinearLayout.LayoutParams(-1, dp(300)))
-        val note = text("Keys are drawn as they would be fitted. Dots are your taps: green hit the key you meant, " +
+        val note = text("Keys are drawn as they would be fitted" +
+            (if (fit.after != null) "; blue outlines show where the keyboard moves to fit your reach" else "") +
+            ". Dots are your taps: green hit the key you meant, " +
             "orange landed close to it (the line points to the key you meant), grey were slips set aside, " +
             "purple were reaches to the other pad.", 13f, 0xFFA0A0AA.toInt()).apply { setPadding(0, dp(8), 0, dp(8)) }
         root.addView(note)
@@ -337,6 +345,8 @@ class TrainActivity : Activity() {
         apply.setOnClickListener {
             val before = engine.layout.map { it.copy() }.toTypedArray()
             engine.ingestTest(labeled)
+            // the whole hand first (thumb reach, position, key size), then per-key nudges on what is left
+            val reachDone = reach?.let { r -> try { engine.applyReachFit(r) } catch (_: Exception) { emptyList() } } ?: emptyList()
             val moved = engine.tuneNow(3)
             val moves = verdicts.filter { it.moves() }
             if (moves.isNotEmpty()) {
@@ -354,9 +364,12 @@ class TrainActivity : Activity() {
             // and the fitted shapes
             engine.refresh(prefs.reserveMm(Posture.current(this).id).toDouble())
             fit.before = before
+            fit.after = null
             fit.fit = engine.fitted
             fit.invalidate()
             val done = ArrayList<String>()
+            if (reachDone.isNotEmpty()) done.add("adjusted your thumb reach and the keyboard's position and size (" +
+                reachDone.joinToString("; ") { it.replaceFirstChar { c -> c.lowercase() } } + ")")
             for (v in moves) done.add(when (v.to) {
                 PadChoice.BOTH -> "put ${v.letter} on both pads"
                 PadChoice.LEFT -> "moved ${v.letter} to the left pad"
@@ -395,6 +408,8 @@ class TrainActivity : Activity() {
     class FitView(context: Context, private val engine: ErgoEngine) : View(context) {
         var taps: List<TapLabeler.Sample> = emptyList()
         var before: Array<Placed>? = null
+        /** Where a reach fit would move the keys (blue outlines), before it is applied. */
+        var after: Array<Placed>? = null
         var fit: KeyFit.Result? = null
         /** Prefs.keyStyle: freeform shows the fitted outlines, the others the keys cut from tiles. */
         var style = "caps"
@@ -410,7 +425,7 @@ class TrainActivity : Activity() {
             var maxX = -Double.MAX_VALUE
             var minY = Double.MAX_VALUE
             var maxY = -Double.MAX_VALUE
-            for (k in keys) {
+            for (k in keys + (after ?: emptyArray()) + (before ?: emptyArray())) {
                 minX = minOf(minX, k.x - k.w / 2); maxX = maxOf(maxX, k.x + k.w / 2)
                 minY = minOf(minY, k.y - k.h / 2); maxY = maxOf(maxY, k.y + k.h / 2)
             }
@@ -495,6 +510,7 @@ class TrainActivity : Activity() {
             }
             before?.let { drawKeys(it, 0, 0x88A0A0AA.toInt(), false, null) }
             drawKeys(keys, 0xFF3A3A40.toInt(), 0, true, fit?.shapes ?: emptyMap())
+            after?.let { drawKeys(it, 0, 0xCC5AC8FA.toInt(), false, null) }
             paint.style = Paint.Style.FILL
             val bySlot = keys.associateBy { it.slot }
             for (t in taps) {

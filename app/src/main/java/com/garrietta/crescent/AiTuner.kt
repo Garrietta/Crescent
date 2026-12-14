@@ -75,6 +75,7 @@ object AiTuner {
         var n = 0
         settings["keyScale"]?.toFloatOrNull()?.let { prefs.keyScale = it.coerceIn(0.8f, 1.3f); n++ }
         settings["keyHeight"]?.toFloatOrNull()?.let { prefs.keyHeight = it.coerceIn(0.85f, 1.25f); n++ }
+        settings["keyWidth"]?.toFloatOrNull()?.let { prefs.keyWidth = it.coerceIn(0.85f, 1.25f); n++ }
         settings["sculpt"]?.toFloatOrNull()?.let { prefs.sculpt = it.coerceIn(0f, 1.6f); n++ }
         settings["splitRows"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 3 }?.let {
             prefs.splitRows = it.toIntArray()

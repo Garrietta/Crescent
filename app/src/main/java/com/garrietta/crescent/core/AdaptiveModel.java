@@ -312,6 +312,29 @@ public final class AdaptiveModel {
         return out;
     }
 
+    /**
+     * Keys moved from {@code before} to {@code after} by a whole-layout change (the typing
+     * test's reach fit): the touches stay where they were, so every key's aim statistics are
+     * re-expressed around its new centre. No step cap and no fading, unlike {@link #commit}.
+     */
+    public void rebase(LayoutSolver.Placed[] before, LayoutSolver.Placed[] after) {
+        Map<String, LayoutSolver.Placed> old = new HashMap<>();
+        for (LayoutSolver.Placed q : before) old.put(q.slot, q);
+        for (LayoutSolver.Placed q : after) {
+            LayoutSolver.Placed o = old.get(q.slot);
+            KeyStat k = stats.get(q.slot);
+            if (o == null || k == null) continue;
+            double mx = q.x - o.x, my = q.y - o.y;
+            double ax = k.n > 0 ? k.sx / k.n : 0, ay = k.n > 0 ? k.sy / k.n : 0;
+            k.sxx = Math.max(0, k.sxx - 2 * mx * ax * k.vn + k.vn * mx * mx);
+            k.syy = Math.max(0, k.syy - 2 * my * ay * k.vn + k.vn * my * my);
+            k.sxy += -mx * ay * k.vn - my * ax * k.vn + k.vn * mx * my;
+            k.sx -= k.n * mx;
+            k.sy -= k.n * my;
+            k.hasLast = false;
+        }
+    }
+
     /** Blends personal usage into key frequencies once there is enough typing. */
     public void personalise(KeySpec[] specs) {
         double total = 0;

@@ -12,6 +12,7 @@ import com.garrietta.crescent.core.StrainField
 import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbClassifier
+import com.garrietta.crescent.core.ReachFit
 import com.garrietta.crescent.core.ThumbProfile
 import com.garrietta.crescent.core.TuneAdvisor
 import com.garrietta.crescent.core.TypingStats
@@ -97,7 +98,74 @@ class ErgoStore(private val context: Context) {
         o.put("right", fromDoubles(right.toArray()))
         o.put("calibratedAt", System.currentTimeMillis())
         o.remove("modes")
+        // a fresh setup starts the typing tests' reach adjustments over
+        o.remove("leftSetup")
+        o.remove("rightSetup")
+        o.remove("reachSummary")
+        o.remove("reachRev")
+        o.remove("reachMemory")
         save(postureId, o)
+    }
+
+    /** What the last applied typing test measured and moved, per thumb, for this keyboard mode. */
+    fun reachMemory(postureId: String, mode: String): Pair<ReachFit.Memory?, ReachFit.Memory?> {
+        val m = load(postureId).optJSONObject("reachMemory")?.optJSONObject(mode) ?: return null to null
+        return ReachFit.Memory.fromArray(toDoubles(m.optJSONArray("left"))) to
+            ReachFit.Memory.fromArray(toDoubles(m.optJSONArray("right")))
+    }
+
+    /** A thumb without a new memory (nothing to correct this time) keeps its last one. */
+    fun saveReachMemory(postureId: String, mode: String, left: ReachFit.Memory?, right: ReachFit.Memory?) {
+        val o = load(postureId)
+        val all = o.optJSONObject("reachMemory") ?: JSONObject()
+        val m = all.optJSONObject(mode) ?: JSONObject()
+        left?.let { m.put("left", fromDoubles(it.toArray())) }
+        right?.let { m.put("right", fromDoubles(it.toArray())) }
+        all.put(mode, m)
+        o.put("reachMemory", all)
+        save(postureId, o)
+    }
+
+    /** How many times typing tests (or a reset) changed this posture's thumb profiles. */
+    fun reachRev(postureId: String): Int = load(postureId).optInt("reachRev", 0)
+
+    /** What the typing tests have changed about reach and position here, or "" (never changed). */
+    fun reachSummary(postureId: String): String =
+        load(postureId).let { if (it.has("leftSetup")) it.optString("reachSummary", "") else "" }
+
+    /**
+     * Stores thumb profiles corrected by a typing test. The profiles from setup are kept aside
+     * the first time, so the adjustments can be reset. Returns the new revision.
+     */
+    fun saveReach(postureId: String, left: ThumbProfile, right: ThumbProfile, summary: String): Int {
+        val o = load(postureId)
+        if (!o.has("leftSetup")) {
+            o.opt("left")?.let { o.put("leftSetup", it) }
+            o.opt("right")?.let { o.put("rightSetup", it) }
+        }
+        o.put("left", fromDoubles(left.toArray()))
+        o.put("right", fromDoubles(right.toArray()))
+        val rev = o.optInt("reachRev", 0) + 1
+        o.put("reachRev", rev)
+        o.put("reachSummary", summary)
+        o.put("reachAt", System.currentTimeMillis())
+        save(postureId, o)
+        return rev
+    }
+
+    /** Puts the profiles from setup back (layouts re-fit to them). False when nothing was adjusted. */
+    fun resetReach(postureId: String): Boolean {
+        val o = load(postureId)
+        if (!o.has("leftSetup")) return false
+        o.put("left", o.get("leftSetup"))
+        o.opt("rightSetup")?.let { o.put("right", it) }
+        o.remove("leftSetup")
+        o.remove("rightSetup")
+        o.remove("reachSummary")
+        o.remove("reachMemory")
+        o.put("reachRev", o.optInt("reachRev", 0) + 1)
+        save(postureId, o)
+        return true
     }
 
     fun forgetCalibration(postureId: String) {
@@ -214,6 +282,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     private val fitHalf = HashMap<String, Int>()
     /** Key shapes fitted to the typing test's taps; null when there are none. */
     var fitted: KeyFit.Result? = null; private set
+    /** Revision of the typing tests' reach adjustments (part of the layout signature once non-zero). */
+    var reachRev = 0; private set
     /** Behaviour tracking for this layout: hits, misses and where they land, swipe outcomes (no text). */
     var behavior = TypingStats(); private set
 
@@ -235,6 +305,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         display = d
         mode = m
         val (l, r) = store.profiles(p.id)
+        reachRev = store.reachRev(p.id)
         calibrated = l != null && r != null && l.calibrated && r.calibrated
         left = l ?: ThumbProfile.defaults(false, d.widthMm, d.heightMm)
         right = r ?: ThumbProfile.defaults(true, d.widthMm, d.heightMm)
@@ -249,7 +320,38 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     // Covers the layout switches and Templates.VERSION in every mode, so a switch flip
     // or template change re-solves instead of restoring a layout made for the old one.
-    private fun signature(): String = String.format(
+    private fun signature(): String = baseSignature() + (if (reachRev > 0) "|r$reachRev" else "") // thumb profiles adjusted by a typing test
+
+    /** A saved signature without its reach revision. */
+    private fun withoutReach(sig: String): String = sig.replace(Regex("\\|r\\d+$"), "")
+
+    /** Everything a signature says except key pitch and reach revision. */
+    private fun shapeKey(sig: String): String = withoutReach(sig).split("|").drop(2).joinToString("|")
+
+    /** Pitch (x, y) a signature was made with. */
+    private fun pitchOf(sig: String): DoubleArray? {
+        val p = sig.split("|")
+        if (p.size < 2) return null
+        val x = p[0].toDoubleOrNull() ?: return null
+        val y = p[1].toDoubleOrNull() ?: return null
+        return if (x > 0 && y > 0) doubleArrayOf(x, y) else null
+    }
+
+    /**
+     * The saved layout can be re-fitted rather than solved afresh: only the thumb profiles
+     * changed (a typing test, or a reach reset) and/or key size by at most 10% (a typing test's
+     * size step). Learning is kept.
+     */
+    private fun refittable(saved: String): Boolean {
+        val now = signature()
+        if (saved == now || shapeKey(saved) != shapeKey(now)) return false
+        val p = pitchOf(saved) ?: return false
+        val rx = params.pitchX / p[0]
+        val ry = params.pitchY / p[1]
+        return rx in 0.9..1.1 && ry in 0.9..1.1
+    }
+
+    private fun baseSignature(): String = String.format(
         Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d|c%b|v%b%s",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
         prefs.splitRows.joinToString(","), Templates.VERSION, LayoutSolver.VERSION,
@@ -258,7 +360,36 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         if (mode == Mode.SPLIT && prefs.splitShared.any { it }) "|b" + prefs.splitShared.joinToString("") { if (it) "1" else "0" } else "",
     )
 
+    /** The saved layout was made for other thumb profiles or key size (and is being re-fitted to these). */
+    private var refit = false
+    private var savedPitch: DoubleArray? = null
+
+    /** Keys spread or drawn in by (sx, sy) about the centre of their half, as a warm start for a new key size. */
+    private fun scaledAboutHalves(keys: Array<Placed>, sx: Double, sy: Double): Array<Placed> {
+        val cx = HashMap<Int, Double>()
+        val cy = HashMap<Int, Double>()
+        val n = HashMap<Int, Int>()
+        for (q in keys) {
+            cx[q.cluster] = (cx[q.cluster] ?: 0.0) + q.x
+            cy[q.cluster] = (cy[q.cluster] ?: 0.0) + q.y
+            n[q.cluster] = (n[q.cluster] ?: 0) + 1
+        }
+        return keys.map { q ->
+            val m = n[q.cluster] ?: 1
+            val mx = (cx[q.cluster] ?: q.x) / m
+            val my = (cy[q.cluster] ?: q.y) / m
+            q.copy().also {
+                it.x = mx + (q.x - mx) * sx
+                it.y = my + (q.y - my) * sy
+                it.w = q.w * sx
+                it.h = q.h * sy
+            }
+        }.toTypedArray()
+    }
+
     private fun loadModeData() {
+        refit = false
+        savedPitch = null
         val o = store.load(posture.id)
         val md = o.optJSONObject("modes")?.optJSONObject(mode.name)
         model = AdaptiveModel(left, right)
@@ -285,7 +416,11 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             StrainField.fromArray(ErgoStore.toDoubles(md.optJSONArray("fieldR")))?.let { model.fieldR = it }
             model.sensorMean = md.optDouble("sensorMean", Double.NaN)
             model.totalTaps = md.optInt("taps", 0)
-            if (md.optString("sig") == signature()) {
+            val saved = md.optString("sig")
+            // only the thumb profiles changed (a typing test elsewhere, or a reach reset): keep what was learned
+            refit = refittable(saved)
+            if (refit) savedPitch = pitchOf(saved)
+            if (saved == signature() || refit) {
                 val stats = md.optJSONObject("stats")
                 if (stats != null) {
                     val it = stats.keys()
@@ -303,6 +438,21 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         model.personalise(specs)
         if (restored != null && restored.size == specs.size && base != null) {
             layout = restored
+            if (refit) {
+                // re-fit to the changed reach / size from where the keys were; touches keep their place
+                val sp = savedPitch
+                val start = if (sp == null) restored else scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
+                val fl = if (model.fieldL.samples() > 50) model.fieldL else null
+                val fr = if (model.fieldR.samples() > 50) model.fieldR else null
+                val solved = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, start, null)
+                val old = HashMap<String, Placed>()
+                for (q in restored) old[q.slot] = q
+                model.rebase(restored, solved)
+                reexpress(old, solved)
+                layout = solved
+                base = solved.map { it.copy() }.toTypedArray()
+                prev = null
+            }
         } else {
             val fl = if (model.fieldL.samples() > 50) model.fieldL else null
             val fr = if (model.fieldR.samples() > 50) model.fieldR else null
@@ -688,6 +838,190 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return moved
     }
 
+    // -------------------------------------------------------------- typing test: reach and position
+
+    /** Which thumb types a key: the half it is on (split), the one thumb, or the learned mix (full width). */
+    private fun pRightOf(q: Placed): Double = when (mode) {
+        Mode.SPLIT -> if (q.cluster == 1) 1.0 else 0.0
+        Mode.ONE_LEFT -> 0.0
+        Mode.ONE_RIGHT -> 1.0
+        Mode.FULL -> specs.firstOrNull { it.slot == q.slot }?.pRight ?: 0.5
+    }
+
+    /**
+     * What a typing test's taps say about the whole hand (see [ReachFit]): each thumb's shift,
+     * reach and turn, and key width / row height. Uses the aimed taps (hits and near misses).
+     */
+    fun reachFit(samples: List<TapLabeler.Sample>): ReachFit.Result {
+        val taps = ArrayList<ReachFit.Tap>()
+        for (s in samples) {
+            if (!s.aim() || !s.x.isFinite() || !s.y.isFinite()) continue
+            val k = bySlot[s.slot] ?: continue
+            val pr = if (mode == Mode.FULL) s.pRight.coerceIn(0.0, 1.0) else pRightOf(k)
+            taps.add(ReachFit.Tap(s.slot, k.x, k.y, s.x, s.y, pr))
+        }
+        val res = ReachFit.fit(taps, left, right, params.pitchX, params.pitchY)
+        // compare with the last applied test: hold back what followed the keys when they moved
+        val (ml, mr) = try { store.reachMemory(posture.id, mode.name) } catch (_: Exception) { null to null }
+        res.left?.learnFrom(ml, left)
+        res.right?.learnFrom(mr, right)
+        return res
+    }
+
+    /** The profiles, parameters and layout a reach fit gives (nothing is kept). */
+    private class ReachPlan(val left: ThumbProfile, val right: ThumbProfile, val params: LayoutSolver.Params,
+                            val keyWidth: Float, val keyHeight: Float, val layout: Array<Placed>)
+
+    private fun planReach(fit: ReachFit.Result): ReachPlan? {
+        if (layout.isEmpty()) return null
+        val d = fit.damped(params.pitchX)
+        if (d.isEmpty()) return null
+        val nl = d.left?.apply(left) ?: left
+        val nr = d.right?.apply(right) ?: right
+        val kw = (prefs.keyWidth * d.widthScale.toFloat()).coerceIn(0.85f, 1.25f)
+        val kh = (prefs.keyHeight * d.heightScale.toFloat()).coerceIn(0.85f, 1.25f)
+        val oldW = prefs.keyWidth
+        val oldH = prefs.keyHeight
+        prefs.keyWidth = kw
+        prefs.keyHeight = kh
+        val np = try {
+            paramsFor(prefs, display, mode, params.yMin)
+        } finally {
+            prefs.keyWidth = oldW
+            prefs.keyHeight = oldH
+        }
+        // every key moves where its thumb's taps say, then the solver re-fits rows and spacing to
+        // the corrected reach (with those positions as targets, so it keeps the move)
+        val start = layout.map { q ->
+            val m = d.move(left, right, q.x, q.y, pRightOf(q))
+            q.copy().also { it.x += m[0]; it.y += m[1] }
+        }.toTypedArray()
+        val targets = HashMap<String, DoubleArray>()
+        for (q in start) targets[q.slot] = doubleArrayOf(q.x, q.y)
+        val fl = if (model.fieldL.samples() > 50) model.fieldL else null
+        val fr = if (model.fieldR.samples() > 50) model.fieldR else null
+        val solved = LayoutSolver.solve(specs, mode, nl, nr, fl, fr, np, start, targets)
+        return ReachPlan(nl, nr, np, kw, kh, solved)
+    }
+
+    /** Where the keys would be after this reach fit, for the typing test's preview. */
+    fun previewReach(fit: ReachFit.Result): Array<Placed>? = try { planReach(fit)?.layout } catch (_: Exception) { null }
+
+    /** Plain-language lines about what a reach fit changes (the damped amounts one test applies). */
+    fun describeReach(fit: ReachFit.Result): List<String> {
+        val d = fit.damped(params.pitchX)
+        val out = ArrayList<String>()
+        fun name(slot: String): String? {
+            val cap = Pages.letters[slot] ?: return null
+            return when (cap.kind) {
+                KeyKind.SPACE -> "space"
+                KeyKind.ENTER -> "enter"
+                KeyKind.DELETE -> "backspace"
+                KeyKind.CHAR -> if (cap.label.length == 1 && cap.label[0].isLetter()) cap.label.uppercase() else null
+                else -> null
+            }
+        }
+        // the far end names letters; the near end also space / enter / backspace, which sit closest to the thumb
+        fun letters(f: ReachFit.ThumbFit, profile: ThumbProfile, far: Boolean): String {
+            val mine = layout.filter { q ->
+                val n = name(q.slot)
+                n != null && (far.not() || n.length == 1) && (if (f.right) pRightOf(q) >= 0.5 else pRightOf(q) < 0.5)
+            }.sortedBy { profile.radius(it.x, it.y) }
+            val pick = (if (far) mine.takeLast(3).reversed() else mine.take(3)).mapNotNull { name(it.slot) }.distinct()
+            return pick.joinToString(", ")
+        }
+        // offsets that came back after the keys moved: aim relative to what you see, left to the touch targets
+        for (m in listOfNotNull(fit.left, fit.right)) {
+            val hx = if (m.followX >= 0.5) m.dx else 0.0
+            val hy = if (m.followY >= 0.5) m.dy else 0.0
+            if (hypot(hx, hy) < 0.5) continue
+            val who = when (mode) {
+                Mode.SPLIT -> if (m.right) "Right half" else "Left half"
+                Mode.FULL -> if (m.right) "Right thumb" else "Left thumb"
+                else -> "Keyboard"
+            }
+            val dirs = ArrayList<String>()
+            if (kotlin.math.abs(hx) >= 0.3) dirs.add(if (hx > 0) "right" else "left")
+            if (kotlin.math.abs(hy) >= 0.3) dirs.add(if (hy > 0) "high" else "low")
+            out.add(String.format(Locale.US, "%s: taps still land %.1f mm %s of the keys after they moved, so that part " +
+                "follows what you see; the touch targets absorb it and the keys stay put", who, hypot(hx, hy),
+                dirs.joinToString(" and ").ifEmpty { "off" }))
+        }
+        for (f in listOfNotNull(d.left, d.right)) {
+            val profile = if (f.right) right else left
+            val who = when (mode) {
+                Mode.SPLIT -> if (f.right) "Right half" else "Left half"
+                Mode.FULL -> if (f.right) "Right thumb" else "Left thumb"
+                else -> "Keyboard"
+            }
+            val parts = ArrayList<String>()
+            val sh = hypot(f.dx, f.dy)
+            if (sh >= 0.3) {
+                val dirs = ArrayList<String>()
+                if (kotlin.math.abs(f.dx) >= 0.2) dirs.add(String.format(Locale.US, "%.1f mm %s", kotlin.math.abs(f.dx), if (f.dx > 0) "right" else "left"))
+                if (kotlin.math.abs(f.dy) >= 0.2) dirs.add(String.format(Locale.US, "%.1f mm %s", kotlin.math.abs(f.dy), if (f.dy > 0) "up" else "down"))
+                parts.add("moves " + dirs.joinToString(" and "))
+            }
+            val outer = f.outerChange()
+            if (kotlin.math.abs(outer) >= 0.3) {
+                parts.add(String.format(Locale.US, "reach %.1f mm %s at the far keys (%s)", kotlin.math.abs(outer),
+                    if (outer < 0) "shorter" else "longer", letters(f, profile, true)))
+            }
+            val inner = f.innerChange()
+            if (kotlin.math.abs(inner) >= 0.3) {
+                parts.add(String.format(Locale.US, "near keys (%s) %.1f mm %s the thumb", letters(f, profile, false),
+                    kotlin.math.abs(inner), if (inner > 0) "further from" else "closer to"))
+            }
+            val deg = Math.toDegrees(f.rot)
+            if (kotlin.math.abs(deg) >= 0.75) {
+                // local angles turn counter-clockwise for the left thumb, clockwise for the right
+                val ccw = if (f.right) deg < 0 else deg > 0
+                parts.add(String.format(Locale.US, "turns %.1f° %s", kotlin.math.abs(deg), if (ccw) "anticlockwise" else "clockwise"))
+            }
+            if (parts.isNotEmpty()) out.add("$who: " + parts.joinToString(", "))
+        }
+        if (d.widthScale != 1.0) out.add(String.format(Locale.US, "Keys %.0f%% %s: your taps spread %s along the rows",
+            kotlin.math.abs(d.widthScale - 1) * 100, if (d.widthScale > 1) "wider" else "narrower", if (d.widthScale > 1) "wider" else "less"))
+        if (d.heightScale != 1.0) out.add(String.format(Locale.US, "Rows %.0f%% %s: your reach band is %s",
+            kotlin.math.abs(d.heightScale - 1) * 100, if (d.heightScale > 1) "taller" else "shorter", if (d.heightScale > 1) "deeper than the keys" else "narrower than the keys"))
+        return out
+    }
+
+    /**
+     * Applies a typing test's reach fit: corrects both thumb profiles (pivot, inner and outer
+     * reach, swept angles) and key width / row height, moves every key where its thumb's taps
+     * land, and re-solves rows and spacing around the corrected reach. Learned aim statistics and
+     * fitted shapes are kept (re-expressed around the moved keys). The setup profiles stay aside
+     * for Settings' reset. Returns what changed, or an empty list when nothing did.
+     */
+    fun applyReachFit(fit: ReachFit.Result): List<String> {
+        val plan = try { planReach(fit) } catch (_: Exception) { null } ?: return emptyList()
+        val lines = describeReach(fit).ifEmpty { listOf("Small reach and position adjustments (under 0.3 mm)") }
+        // for the next test: what this one measured and moved, in the profiles it was measured against
+        try {
+            val d = fit.damped(params.pitchX)
+            store.saveReachMemory(posture.id, mode.name, ReachFit.Memory.of(fit.left, d.left, left),
+                ReachFit.Memory.of(fit.right, d.right, right))
+        } catch (_: Exception) {
+        }
+        val old = HashMap<String, Placed>()
+        for (q in layout) old[q.slot] = q
+        model.rebase(layout, plan.layout)
+        reexpress(old, plan.layout)
+        prefs.keyWidth = plan.keyWidth
+        prefs.keyHeight = plan.keyHeight
+        left = plan.left
+        right = plan.right
+        params = plan.params
+        layout = plan.layout
+        base = plan.layout.map { it.copy() }.toTypedArray()
+        prev = null
+        reachRev = store.saveReach(posture.id, plan.left, plan.right, lines.joinToString("; "))
+        index()
+        save()
+        return lines
+    }
+
     // -------------------------------------------------------------- AI layout review
 
     /**
@@ -702,6 +1036,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         s.pitchY = params.pitchY
         s.keyScale = prefs.keyScale.toDouble()
         s.keyHeight = prefs.keyHeight.toDouble()
+        s.keyWidth = prefs.keyWidth.toDouble()
         s.sculpt = prefs.sculpt.toDouble()
         if (mode == Mode.SPLIT) s.splitRows = prefs.splitRows
         s.letters = behavior.letters()
@@ -891,15 +1226,23 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             val h = d.heightMm
             val s = prefs.keyScale.toDouble()
             val hs = prefs.keyHeight.toDouble()
+            val ws = prefs.keyWidth.toDouble()
             val narrow = w < 100
-            var px = when (m) {
-                Mode.FULL -> min(7.4 * s, (w - 2.4) / 10.15)
-                Mode.SPLIT -> min(8.6 * s, (w - 2.4 - 12) / 13.0)
-                Mode.ONE_LEFT, Mode.ONE_RIGHT ->
-                    if (narrow) min(6.8 * s, (w - 2.4) / 10.6) else min(7.6 * s, (w * 0.72) / 10.6)
+            // the most the screen's width allows per key, and the key size before width alone
+            val cap = when (m) {
+                Mode.FULL -> (w - 2.4) / 10.15
+                Mode.SPLIT -> (w - 2.4 - 12) / 13.0
+                Mode.ONE_LEFT, Mode.ONE_RIGHT -> if (narrow) (w - 2.4) / 10.6 else (w * 0.72) / 10.6
             }
-            px = Geo.clamp(px, 4.5, 12.0)
-            var py = px * (if (narrow) 1.34 else 1.16) * hs
+            val size = when (m) {
+                Mode.FULL -> 7.4 * s
+                Mode.SPLIT -> 8.6 * s
+                Mode.ONE_LEFT, Mode.ONE_RIGHT -> if (narrow) 6.8 * s else 7.6 * s
+            }
+            // height follows the key size (not the width setting), so width and height adjust independently
+            val heightBase = Geo.clamp(min(size, cap), 4.5, 12.0)
+            val px = Geo.clamp(min(size * ws, cap), 4.5, 12.0)
+            var py = heightBase * (if (narrow) 1.34 else 1.16) * hs
             val maxFrac = if (h > w) 0.40 else 0.50
             val areaH = h * maxFrac
             py = min(py, areaH / 4.35)

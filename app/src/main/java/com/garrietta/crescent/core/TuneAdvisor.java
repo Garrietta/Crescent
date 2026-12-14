@@ -54,7 +54,7 @@ public final class TuneAdvisor {
     public static final class Snapshot {
         public String posture = "";
         public String mode = "";
-        public double pitchX, pitchY, keyScale = 1, keyHeight = 1, sculpt = 1;
+        public double pitchX, pitchY, keyScale = 1, keyHeight = 1, keyWidth = 1, sculpt = 1;
         /** Letters per row typed by the left thumb (split only), else null. */
         public int[] splitRows;
         public double letters, accuracy = Double.NaN, swipes, swipeAccuracy = Double.NaN;
@@ -103,6 +103,7 @@ public final class TuneAdvisor {
                 + MAX_MOVE_MM + " mm; only keys with at least " + (int) MIN_TAPS + " taps)\n"
                 + "SET keyScale <0.80-1.30>   (optional; changes key size)\n"
                 + "SET keyHeight <0.85-1.25>  (optional; changes row height)\n"
+                + "SET keyWidth <0.85-1.25>   (optional; changes key width only)\n"
                 + "SET sculpt <0.00-1.60>     (optional; 0 = plain grid, higher = keys fanned around the thumb)\n"
                 + "SPLIT <top> <home> <bottom> (optional, split layouts only; letters per row typed by the left thumb)\n"
                 + "If nothing should change, reply with only a SUMMARY line.";
@@ -112,8 +113,8 @@ public final class TuneAdvisor {
     public static String payload(Snapshot s) {
         StringBuilder b = new StringBuilder();
         b.append("posture=").append(s.posture).append(" mode=").append(s.mode)
-                .append(String.format(Locale.US, " pitch=%.2fx%.2f keyScale=%.2f keyHeight=%.2f sculpt=%.2f",
-                        s.pitchX, s.pitchY, s.keyScale, s.keyHeight, s.sculpt));
+                .append(String.format(Locale.US, " pitch=%.2fx%.2f keyScale=%.2f keyHeight=%.2f keyWidth=%.2f sculpt=%.2f",
+                        s.pitchX, s.pitchY, s.keyScale, s.keyHeight, s.keyWidth, s.sculpt));
         if (s.splitRows != null && s.splitRows.length == 3) {
             b.append(" splitRows=").append(s.splitRows[0]).append(',').append(s.splitRows[1]).append(',').append(s.splitRows[2]);
         }
@@ -179,6 +180,7 @@ public final class TuneAdvisor {
                         switch (name) {
                             case "keyScale": cur = s.keyScale; lo = 0.80; hi = 1.30; step = MAX_SCALE_STEP; break;
                             case "keyHeight": cur = s.keyHeight; lo = 0.85; hi = 1.25; step = MAX_SCALE_STEP; break;
+                            case "keyWidth": cur = s.keyWidth; lo = 0.85; hi = 1.25; step = MAX_SCALE_STEP; break;
                             default: cur = s.sculpt; lo = 0.0; hi = 1.60; step = MAX_SCULPT_STEP; break;
                         }
                         double nv = Math.max(lo, Math.min(hi, Math.max(cur - step, Math.min(cur + step, v))));
@@ -254,6 +256,7 @@ public final class TuneAdvisor {
         switch (t) {
             case "keyscale": return "keyScale";
             case "keyheight": return "keyHeight";
+            case "keywidth": return "keyWidth";
             case "sculpt": return "sculpt";
             default: return null;
         }

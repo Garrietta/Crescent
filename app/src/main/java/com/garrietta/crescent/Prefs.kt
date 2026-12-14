@@ -70,6 +70,8 @@ class Prefs(context: Context) {
     var freeze: Boolean get() = bool("freeze", false); set(v) = setBool("freeze", v)
     var keyScale: Float get() = flt("keyScale", 1f); set(v) = setFlt("keyScale", v)
     var keyHeight: Float get() = flt("keyHeight", 1f); set(v) = setFlt("keyHeight", v)
+    /** Key width on its own (1 = as Key size gives it); the typing test can adjust it. */
+    var keyWidth: Float get() = flt("keyWidth", 1f); set(v) = setFlt("keyWidth", v)
     /** 0 = plain grid, 1 = default ergonomic fit, 1.6 = strongly sculpted. */
     var sculpt: Float get() = flt("sculpt", 1f); set(v) = setFlt("sculpt", v)
     /** Split layout: y sits on the left half, b on the right half (older setting, seeds splitRows). */

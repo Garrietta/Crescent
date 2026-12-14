@@ -61,6 +61,7 @@ object TypingLog {
             screens.put(p.id, s)
         }
         o.put("screens", screens)
+        o.put("crashLog", CrashLog.read(context))
         return o
     }
 

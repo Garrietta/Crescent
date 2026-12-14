@@ -65,6 +65,7 @@ class SetupActivity : Activity() {
     private val blue = 0xFF5AA0FF.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         posture = Posture.current(this)

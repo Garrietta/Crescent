@@ -110,6 +110,7 @@ class TrainActivity : Activity() {
     private var finishing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         engine = ErgoEngine(this, prefs)

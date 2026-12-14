@@ -422,14 +422,20 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     val canUndo: Boolean get() = prev != null
 
     /** Rebuilds state if the posture, mode, settings or reserved bottom area changed. */
-    fun refresh(reserveMm: Double): Boolean {
+    /**
+     * Loads the layout for the current screen and mode. [force] reloads even when nothing
+     * changed, without saving first: for going back after a layout failed to open (the engine
+     * may hold half of the failed one, which must not be saved over anything).
+     */
+    fun refresh(reserveMm: Double, force: Boolean = false): Boolean {
         val p = Posture.current(context)
         val d = DisplayMm.of(context)
         val m = modeFor(prefs, p, d)
         val key = String.format(Locale.US, "%s|%s|%d|%.1f|%dx%d", p.id, m.name, prefs.ergoVersion, reserveMm, d.widthPx, d.heightPx)
-        if (key == loadedKey && layout.isNotEmpty()) return false
+        if (!force && key == loadedKey && layout.isNotEmpty()) return false
         // If settings or setup changed the data on disk (version bump), theirs wins: don't overwrite it.
-        if (loadedKey.isNotEmpty() && loadedVersion == prefs.ergoVersion) save()
+        if (!force && loadedKey.isNotEmpty() && loadedVersion == prefs.ergoVersion) save()
+        loadedKey = ""
         loadedVersion = prefs.ergoVersion
         posture = p
         display = d
@@ -1467,6 +1473,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     fun save() {
         if (layout.isEmpty()) return
+        if (loadedKey.isEmpty()) return // a load didn't finish: don't save half of it over anything
         if (loadedVersion != prefs.ergoVersion) return // stale: someone else changed the fit
         try {
             saveUnchecked()

@@ -72,6 +72,7 @@ class SettingsActivity : Activity() {
     private var checkUpdateNow: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         prefs = Prefs(this)
         kbTheme = KbTheme.from(this, prefs)
         val pal = kbTheme.pebble
@@ -274,7 +275,42 @@ class SettingsActivity : Activity() {
                 }
             }
         })
-        hint(actions, "The log holds your thumb setup, each screen's layout and what it learned, and every typing test tap by tap - never your API keys or anything you typed outside the test. Share it (e.g. into a chat) to have the fit reviewed.")
+        hint(actions, "The log holds your thumb setup, each screen's layout and what it learned, every typing test tap by tap, and any crash reports - never your API keys or anything you typed outside the test. Share it (e.g. into a chat) to have the fit reviewed.")
+        // crash reports: what failed, where, with the full trace (kept on the phone)
+        val crash = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(textDim)
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        actions.addView(crash)
+        val crashRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        crashRow.addView(smallButton("Share crash report") {
+            val log = CrashLog.read(this)
+            if (log.isBlank()) {
+                toast("No crash reports")
+            } else {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Crescent crash report")
+                    putExtra(android.content.Intent.EXTRA_TEXT, log)
+                }
+                try { startActivity(android.content.Intent.createChooser(send, "Share crash report")) } catch (_: Exception) {}
+            }
+        })
+        crashRow.addView(smallButton("Clear") {
+            CrashLog.clear(this)
+            refreshers.forEach { it() }
+        })
+        actions.addView(crashRow)
+        refreshers.add {
+            val log = CrashLog.read(this)
+            val first = log.lineSequence().firstOrNull { it.startsWith("===") }?.trim('=', ' ')
+            val cause = log.lineSequence().drop(1).firstOrNull { it.contains("Exception") || it.contains("Error") }?.trim()
+            val count = log.lineSequence().count { it.startsWith("===") }
+            crash.text = if (log.isBlank()) "Crash reports: none" else
+                "Crash reports: $count. Latest: ${first ?: "?"}" + (cause?.let { "\n$it" } ?: "")
+            crashRow.visibility = if (log.isBlank()) View.GONE else View.VISIBLE
+        }
         actions.addView(button("Reset reach & position to my setup (this screen)") {
             val ok = ErgoStore(this).resetReach(Posture.current(this).id)
             prefs.bumpErgo()

@@ -195,6 +195,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         prefs = Prefs(this)
         engine = ErgoEngine(this, prefs)
         sensors = MotionSensor(this)
@@ -1928,20 +1929,61 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         setMode(cycle[(i + 1) % cycle.size])
     }
 
+    private fun modeLabel(m: Mode) = when (m) {
+        Mode.FULL -> "Curved"
+        Mode.SPLIT -> "Split"
+        Mode.ONE_RIGHT -> "Right thumb"
+        Mode.ONE_LEFT -> "Left thumb"
+    }
+
+    /** The layout to go back to if the one just opened fails to lay out, draw or take a touch. */
+    private var fallbackMode: Mode? = null
+    private var recovering = false
+
     private fun setMode(m: Mode) {
-        engine.save()
-        prefs.setModeFor(engine.posture.id, m.name)
-        engine.refresh(reserveMm)
-        pushLayout()
-        val name = when (m) {
-            Mode.FULL -> "Curved"
-            Mode.SPLIT -> "Split"
-            Mode.ONE_RIGHT -> "Right thumb"
-            Mode.ONE_LEFT -> "Left thumb"
+        val before = engine.mode
+        CrashLog.note("layout button: ${before.name} -> ${m.name}")
+        try {
+            engine.save()
+            prefs.setModeFor(engine.posture.id, m.name)
+            engine.refresh(reserveMm)
+            pushLayout()
+            fallbackMode = before
+        } catch (e: Throwable) {
+            // never take the keyboard down: report it and go back to the layout that worked
+            CrashLog.record(this, "opening the ${modeLabel(m)} layout failed; went back to ${modeLabel(before)}", e)
+            restoreMode(before)
+            return
         }
-        kv?.setNotice("$name layout")
+        kv?.setNotice("${modeLabel(m)} layout")
         noticeIsUndo = false
         main.postDelayed({ kv?.setNotice(null) }, 1500)
+    }
+
+    /** Back to [m] after a layout failed, reloading it from what was saved. */
+    private fun restoreMode(m: Mode) {
+        recovering = true
+        try {
+            prefs.setModeFor(engine.posture.id, m.name)
+            engine.refresh(reserveMm, force = true)
+            pushLayout()
+        } catch (e: Throwable) {
+            CrashLog.record(this, "going back to the ${modeLabel(m)} layout failed too", e)
+        } finally {
+            recovering = false
+        }
+        kv?.setNotice("That layout hit an error - went back. Report saved in Settings")
+        noticeIsUndo = false
+        main.postDelayed({ kv?.setNotice(null) }, 3500)
+    }
+
+    override fun onViewFailure(where: String, e: Throwable) {
+        CrashLog.record(this, "the keyboard failed $where in the ${modeLabel(engine.mode)} layout", e)
+        val back = fallbackMode
+        if (!recovering && back != null && back != engine.mode) {
+            fallbackMode = null
+            main.post { restoreMode(back) }
+        }
     }
 
     private fun openActivity(cls: Class<*>, extra: String?) {

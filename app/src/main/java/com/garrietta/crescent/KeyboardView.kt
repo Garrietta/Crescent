@@ -79,6 +79,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun letterPrior(): DoubleArray?
         /** A finger swiped across the letters: [path] in view px, [keys] letter -> key centre. */
         fun onSwipe(path: FloatArray, keys: Map<Char, FloatArray>, keyW: Float)
+        /** Laying out, drawing or a touch failed ([where]); the view carried on instead of crashing. */
+        fun onViewFailure(where: String, e: Throwable) {}
     }
 
     enum class StripAction { MODE, CLIPBOARD, MIC, SUGGESTION, SETTINGS, HIDE, DICT_CANCEL, DICT_DONE, NOTICE, CALIBRATE, SWAP_SIDE, TWO_THUMBS }
@@ -489,6 +491,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         this.theme = theme
         this.calibrated = calibrated
         this.reachArcs = reachArcs
+        failureReported = false
         cancelAllPointers()
         requestLayout()
         rebuild()
@@ -558,8 +561,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        rebuild()
+        try {
+            rebuild()
+        } catch (e: Throwable) {
+            failed("laying out", e)
+        }
         post { reportGeometry() }
+    }
+
+    /** Set after a failure is reported, so one broken frame doesn't report itself 60 times a second. */
+    private var failureReported = false
+
+    private fun failed(where: String, e: Throwable) {
+        if (failureReported) return
+        failureReported = true
+        try { listener.onViewFailure(where, e) } catch (_: Throwable) {}
     }
 
     private fun reportGeometry() {
@@ -1655,6 +1671,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     // ------------------------------------------------------------------ drawing
 
     override fun onDraw(canvas: Canvas) {
+        // a drawing error must not take the keyboard down: it is reported and the frame skipped
+        val saved = canvas.save()
+        try {
+            drawAll(canvas)
+        } catch (e: Throwable) {
+            failed("drawing", e)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    private fun drawAll(canvas: Canvas) {
         val t = theme
         // normally a no-op: the shaders are rebuilt where the theme or the keys change
         if (pebbleTheme != t || pebbleGen != keysGen) ensurePebble()
@@ -2377,7 +2405,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         Touch(e.getX(idx), e.getY(idx), e.getTouchMajor(idx), e.getOrientation(idx), e.eventTime)
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
+    override fun onTouchEvent(e: MotionEvent): Boolean = try {
+        handleTouch(e)
+    } catch (t: Throwable) {
+        failed("handling a touch", t)
+        true
+    }
+
+    private fun handleTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val idx = e.actionIndex

@@ -135,8 +135,10 @@ class Prefs(context: Context) {
     var googlePolish: Boolean get() = bool("googlePolish", false); set(v) = setBool("googlePolish", v)
 
     // ---- appearance
-    /** "dark", "light" or "system". */
+    /** "dark", "light" or "system" (shown as Auto: follows the device). */
     var theme: String get() = str("theme", "dark"); set(v) = setStr("theme", v)
+    /** Pure #000000 black (C-OLED) whenever the dark theme shows; never affects light. */
+    var oledBlack: Boolean get() = bool("oledBlack", false); set(v) = setBool("oledBlack", v)
     /** "orange" or "dynamic" (Material You). */
     var accent: String get() = str("accent", "orange"); set(v) = setStr("accent", v)
 

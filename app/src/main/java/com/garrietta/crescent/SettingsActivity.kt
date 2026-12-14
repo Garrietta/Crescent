@@ -4,7 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.PorterDuff
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -16,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -35,22 +40,43 @@ class SettingsActivity : Activity() {
         const val EXTRA_REQUEST_MIC = "request_mic"
         private const val REQ_MIC = 7
         private const val REQ_GBOARD = 8
+        private const val KEY_SCROLL = "scrollY"
     }
 
     private lateinit var prefs: Prefs
     private lateinit var list: LinearLayout
     private val refreshers = ArrayList<() -> Unit>()
 
-    private val bg = 0xFF101114.toInt()
-    private val card = 0xFF1B1C21.toInt()
-    private val textMain = 0xFFF2F2F5.toInt()
-    private val textDim = 0xFF9A9AA4.toInt()
-    private val accent = 0xFFF26B3A.toInt()
+    // The page follows the keyboard's theme (Auto / Light / Dark, OLED black): every colour here
+    // comes from the resolved Pebble palette (see KbTheme / LightPalette.kt).
+    private lateinit var kbTheme: KbTheme
+    private var bg = 0
+    private var card = 0
+    private var cardStroke = 0
+    private var control = 0
+    private var hintColor = 0
+    private var textMain = 0
+    private var textDim = 0
+    private var accent = 0
+    private lateinit var scroll: ScrollView
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        val scroll = ScrollView(this)
+        kbTheme = KbTheme.from(this, prefs)
+        val pal = kbTheme.pebble
+        // light page: the light framework theme, so text handles, ripples and dialogs match
+        if (!pal.dark) setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        super.onCreate(savedInstanceState)
+        bg = pal.settingsBg
+        card = pal.settingsCard
+        cardStroke = pal.settingsCardStroke
+        control = pal.settingsTrack
+        hintColor = pal.settingsHint
+        textMain = pal.legend
+        textDim = pal.secondary
+        accent = kbTheme.accent
+        window.setBackgroundDrawable(ColorDrawable(bg))
+        scroll = ScrollView(this)
         scroll.setBackgroundColor(bg)
         list = LinearLayout(this)
         list.orientation = LinearLayout.VERTICAL
@@ -62,8 +88,33 @@ class SettingsActivity : Activity() {
             insets
         }
         setContentView(scroll)
+        try {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (pal.dark) 0 else light, light)
+        } catch (_: Exception) {
+        }
         build()
-        if (intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) requestMic()
+        // back where it was after a theme switch recreated the page
+        val y = savedInstanceState?.getInt(KEY_SCROLL, 0) ?: 0
+        if (y > 0) scroll.post { scroll.scrollTo(0, y) }
+        // (only on a fresh start: a theme switch recreates the page with the same intent)
+        if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) requestMic()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::scroll.isInitialized) outState.putInt(KEY_SCROLL, scroll.scrollY)
+    }
+
+    /** Auto follows the device: when night mode flips while this page is open, redraw it in the new theme. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        restyle()
+    }
+
+    /** Recreates the page if the theme, OLED switch or accent now resolve to different colours. */
+    private fun restyle() {
+        if (KbTheme.from(this, prefs) != kbTheme) recreate()
     }
 
     override fun onResume() {
@@ -325,8 +376,25 @@ class SettingsActivity : Activity() {
         // ---------------- appearance
         section("Appearance")
         val look = card()
-        choiceRow(look, "Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "System"), { prefs.theme }) { prefs.theme = it }
-        choiceRow(look, "Accent", listOf("orange" to "Orange", "dynamic" to "Material You"), { prefs.accent }) { prefs.accent = it }
+        // stored values stay "system" / "light" / "dark"; "system" is shown as Auto
+        var oledRow: View? = null
+        fun dimOled() {
+            // OLED black only applies when the dark theme shows, so it is dimmed when Light is forced
+            oledRow?.alpha = if (prefs.theme == "light") 0.45f else 1f
+        }
+        segmentedRow(look, "Theme", "Match device theme or pick light or dark",
+            listOf("system" to "Auto", "light" to "Light", "dark" to "Dark"), { prefs.theme }) {
+            prefs.theme = it
+            dimOled()
+            restyle()
+        }
+        oledRow = switchRow(look, "OLED black", "Use pure #000000 black whenever dark theme is active",
+            { prefs.oledBlack }) { prefs.oledBlack = it; restyle() }
+        dimOled()
+        segmentedRow(look, "Accent", null, listOf("orange" to "Orange", "dynamic" to "Material You"), { prefs.accent }) {
+            prefs.accent = it
+            restyle()
+        }
         choiceRow(look, "Keys", listOf(
             "caps" to "Keycaps sized and placed by your fit",
             "free" to "Freeform shapes from your taps",
@@ -343,8 +411,9 @@ class SettingsActivity : Activity() {
         val tryCard = card()
         tryCard.addView(EditText(this).apply {
             hint = "Type or dictate here…"
-            setHintTextColor(textDim)
+            setHintTextColor(hintColor)
             setTextColor(textMain)
+            backgroundTintList = fieldTint()
             minLines = 3
             gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -486,6 +555,7 @@ class SettingsActivity : Activity() {
         c.background = GradientDrawable().apply {
             setColor(card)
             cornerRadius = dp(18).toFloat()
+            if (cardStroke != 0) setStroke(dp(1), cardStroke)
         }
         list.addView(c, LinearLayout.LayoutParams(-1, -2))
         return c
@@ -516,7 +586,7 @@ class SettingsActivity : Activity() {
         isAllCaps = false
         setTextColor(textMain)
         background = GradientDrawable().apply {
-            setColor(0xFF2A2B31.toInt())
+            setColor(control)
             cornerRadius = dp(14).toFloat()
         }
         setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -530,7 +600,7 @@ class SettingsActivity : Activity() {
         textSize = 13f
         setTextColor(textMain)
         background = GradientDrawable().apply {
-            setColor(0xFF2A2B31.toInt())
+            setColor(control)
             cornerRadius = dp(12).toFloat()
         }
         setOnClickListener { onClick() }
@@ -565,7 +635,7 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun switchRow(parent: LinearLayout, title: String, subtitle: String?, get: () -> Boolean, set: (Boolean) -> Unit) {
+    private fun switchRow(parent: LinearLayout, title: String, subtitle: String?, get: () -> Boolean, set: (Boolean) -> Unit): LinearLayout {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
@@ -577,11 +647,69 @@ class SettingsActivity : Activity() {
         })
         val sw = Switch(this)
         sw.isChecked = get()
+        // palette switch: thumb, off track, accent track when on (SRC: exact colours, no framework alpha)
+        val checked = intArrayOf(android.R.attr.state_checked)
+        sw.thumbTintList = ColorStateList.valueOf(kbTheme.pebble.switchThumb)
+        sw.trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(accent, kbTheme.pebble.switchTrackOff))
+        sw.trackTintMode = PorterDuff.Mode.SRC
         sw.setOnCheckedChangeListener { _, v -> set(v) }
         row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(sw)
         row.setOnClickListener { sw.toggle() }
         parent.addView(row)
+        return row
+    }
+
+    /** EditText underline: accent while focused, the hint colour otherwise. */
+    private fun fieldTint(): ColorStateList =
+        ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(accent, hintColor))
+
+    /**
+     * A segmented control (short options side by side on one track): the selected one is an accent
+     * pill. Used for Theme and Accent.
+     */
+    private fun segmentedRow(parent: LinearLayout, title: String, subtitle: String?, options: List<Pair<String, String>>,
+                             get: () -> String, set: (String) -> Unit) {
+        parent.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(textMain); setPadding(0, dp(10), 0, if (subtitle == null) dp(6) else 0) })
+        if (subtitle != null) parent.addView(TextView(this).apply {
+            text = subtitle; textSize = 12.5f; setTextColor(textDim); setPadding(0, dp(2), 0, dp(6))
+        })
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                setColor(control)
+                cornerRadius = dp(20).toFloat()
+            }
+        }
+        val segs = ArrayList<Pair<String, TextView>>()
+        fun paint() {
+            val cur = get()
+            for ((key, tv) in segs) {
+                val on = key == cur
+                tv.setTextColor(if (on) 0xFFFFFFFF.toInt() else textMain)
+                tv.background = if (on) GradientDrawable().apply {
+                    setColor(accent)
+                    cornerRadius = dp(17).toFloat()
+                } else null
+            }
+        }
+        for ((key, label) in options) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    set(key)
+                    paint()
+                }
+            }
+            segs.add(Pair(key, tv))
+            track.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        paint()
+        parent.addView(track, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun sliderRow(parent: LinearLayout, title: String, min: Int, max: Int, get: () -> Int,
@@ -592,6 +720,9 @@ class SettingsActivity : Activity() {
         head.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(v)
         val bar = SeekBar(this)
+        bar.progressTintList = ColorStateList.valueOf(accent)
+        bar.thumbTintList = ColorStateList.valueOf(accent)
+        bar.progressBackgroundTintList = ColorStateList.valueOf(kbTheme.pebble.switchTrackOff)
         bar.max = max - min
         bar.progress = (get() - min).coerceIn(0, max - min)
         v.text = label(get())
@@ -699,7 +830,7 @@ class SettingsActivity : Activity() {
                 val on = key == cur
                 tv.setTextColor(if (on) 0xFFFFFFFF.toInt() else textMain)
                 tv.background = GradientDrawable().apply {
-                    setColor(if (on) accent else 0xFF2A2B31.toInt())
+                    setColor(if (on) accent else control)
                     cornerRadius = dp(16).toFloat()
                 }
             }
@@ -724,8 +855,9 @@ class SettingsActivity : Activity() {
         val e = EditText(this)
         e.setText(get())
         e.hint = hint
-        e.setHintTextColor(0xFF5E5E68.toInt())
+        e.setHintTextColor(hintColor)
         e.setTextColor(textMain)
+        e.backgroundTintList = fieldTint()
         e.textSize = 15f
         e.inputType = when {
             secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD

@@ -3,16 +3,21 @@ package com.garrietta.crescent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -110,6 +115,27 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var releasedAt = 0L
         /** KeyShape outline in view px, for drawing the shape without rotating the canvas. */
         var outlineView: Path? = null
+        /** Upper-case label, made once (not per frame) for shift. */
+        val upperLabel: String = if (cap.label.length == 1) cap.label.uppercase() else cap.label
+
+        // ---- Pebble (visual only: hit-testing never reads these)
+        /** What is drawn for this key, view px: the Pebble keycap cut from its tile, the tile, a fitted outline or a rounded cap. */
+        var body: Path? = null
+        /** [body] pulled in by 1dp, for the top bevel and the pressed inner shadow (null: use [body]). */
+        var inner: Path? = null
+        /** A rotated rounded-rectangle cap still to be sized by the gap guard (see finishCaps). */
+        var pebbleCap: PebbleGap.Cap? = null
+        /** Whether the gap round this key can hold a drop shadow (keycaps yes, hairline tiles no). */
+        var castsShadow = true
+        /** Top and bottom of [body] (gradient stops). */
+        var bodyTop = 0f
+        var bodyBottom = 0f
+        /** Cached shaders, built on a layout or theme change, never while drawing. */
+        var fillShader: Shader? = null
+        var fadeShader: Shader? = null
+        var flatFill = 0
+        /** How pressed the key looks this frame: 1 held, easing to 0 over the release fade. */
+        var down = 0f
 
         fun inTile(x: Float, y: Float): Boolean {
             val p = hitTile ?: return false
@@ -176,6 +202,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var assumedGapMm = 0f
     var mode: Mode = Mode.FULL; private set
     var theme: KbTheme = KbTheme.from(context, Prefs(context)); private set
+
+    /** A new theme only: fresh colours and shaders, no geometry rebuild. */
+    fun applyTheme(theme: KbTheme) {
+        if (theme == this.theme) return
+        this.theme = theme
+        ensurePebble()
+        invalidate()
+    }
 
     var shift = ShiftState.OFF
         set(v) { field = v; invalidate() }
@@ -349,7 +383,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var rebuildTiles: com.garrietta.crescent.core.KeyCells.Result? = null
     private var rebuildArcs: ReachArcs? = null
     private var rebuildDisplay: DisplayMm? = null
-    private var rebuildTheme: KbTheme? = null
     private var rebuildTopEdge = Double.NaN
     private var rebuildGap = Float.NaN
     private var rebuildMode: Mode? = null
@@ -379,6 +412,45 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         strokeCap = Paint.Cap.ROUND
     }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    // ---- Pebble paints and caches. Built on a layout or theme change, never in onDraw: no
+    // per-key shadow layers, blur filters or clip paths, and no allocations while drawing.
+    /** Drop shadow: the key's own outline offset down-right (dy <= 2dp incl. the soft edge, so it stays in the gap). */
+    private val shadowDx = dp(0.5f)
+    private val shadowDy = dp(1.25f)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    /** ... and a 1dp stroke round it at half strength, so the shadow's edge is soft. */
+    private val shadowSoftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1f)
+        strokeJoin = Paint.Join.ROUND
+    }
+    /** Top bevel (raised) and inner top shadow (pressed): a stroke just inside the outline that fades out down the key. */
+    private val bevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var bevelFilter: PorterDuffColorFilter? = null
+    private var searchBevelFilter: PorterDuffColorFilter? = null
+    private var shiftBevelFilter: PorterDuffColorFilter? = null
+    private var innerFilter: PorterDuffColorFilter? = null
+    /** The theme and key set the cached shaders were built for. */
+    private var pebbleTheme: KbTheme? = null
+    private var pebbleGen = -1
+    private var keysGen = 0
+    private val boundsTmp = RectF()
+    private val medium: Typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+    private val regular: Typeface = Typeface.create(Typeface.DEFAULT, 400, false)
+    private fun sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+    private val spLegend = sp(20f)
+    private val spLegendLong = sp(15f)
+    private val spHint = sp(9f)
+    private val spSpace = sp(12f)
+    private val spFn = sp(14f)
+    private val spSuggestion = sp(14f)
+    private val spSuggestionPill = sp(14.5f)
+    private val iconStroke = dp(1.75f)
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -418,6 +490,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         cancelAllPointers()
         requestLayout()
         rebuild()
+        ensurePebble()
         invalidate()
     }
 
@@ -511,10 +584,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // Opening the keyboard asks for a rebuild 2-3 times with the same inputs. Everything
         // built here is a pure function of the inputs below, so skip when none changed.
         // (keys must be non-empty: the first build after a clear always runs)
+        // The theme is not an input: colours live in cached shaders (ensurePebble), so a theme
+        // change never rebuilds the geometry.
         if (keys.isNotEmpty() && placed === rebuildPlaced && caps === rebuildCaps &&
             hitOffsets === rebuildHitOffsets && tilesMm === rebuildTiles &&
             reachArcs === rebuildArcs && d === rebuildDisplay &&
-            theme == rebuildTheme && topEdgeMm == rebuildTopEdge &&
+            topEdgeMm == rebuildTopEdge &&
             assumedGapMm == rebuildGap && mode == rebuildMode &&
             calibrated == rebuildCalibrated && width == rebuildW && height == rebuildH &&
             loc.contentEquals(rebuildLoc) && micState == rebuildMic &&
@@ -528,7 +603,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         rebuildTiles = tilesMm
         rebuildArcs = reachArcs
         rebuildDisplay = d
-        rebuildTheme = theme
         rebuildTopEdge = topEdgeMm
         rebuildGap = assumedGapMm
         rebuildMode = mode
@@ -569,6 +643,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         layoutStrip()
         layoutSideButtons()
         rebuildShape()
+        finishBodies()
+        ensurePebble()
     }
 
     /** The touch decoder's view of every key: drawn centre and size plus where this person really hits it. */
@@ -679,12 +755,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val p = k.outline
             p.reset()
             val corners = k.corners
-            // tiles keep a hairline gap; tidy keycaps a keycap's gap and rounder corners
-            val inset = if (tileStyle) dp(1.5f) else min(dp(3f), k.h * 0.06f)
-            val radius = if (tileStyle) min(dp(7f), k.h * 0.18f) else min(dp(8f), k.h * 0.22f)
+            // tiles keep a hairline gap; tidy keycaps are Pebble keycaps: pulled in from their tile
+            // by at least 2.5dp on every side (3dp on keys turned along an arc), so neighbours are
+            // >= 5dp apart and a key's shadow stays inside its own half of the gap; 15dp corners
+            // (16dp on the space bar), which KeyShape caps at 40% of the shorter adjacent edge
+            val inset = if (tileStyle) dp(1.5f) else pebbleInset(k)
+            val radius = if (tileStyle) min(dp(7f), k.h * 0.18f) else pebbleRadius(k)
+            k.pebbleCap = null
+            k.castsShadow = !tileStyle
+            k.inner = null
             if (corners != null && KeyShape.build(t, corners, inset, radius, p)) {
                 // view-coordinates copy, for drawing without rotating the canvas
                 k.outlineView = Path(p)
+                k.body = k.outlineView
+                // the same keycap 1dp further in: the bevel / inner shadow stroke runs along it
+                val inner = Path()
+                if (KeyShape.build(t, corners, inset + dp(1f), max(0f, radius - dp(1f)), inner)) k.inner = inner
                 // into the key's own frame (drawKey translates to the label and rotates)
                 val m = Matrix()
                 m.setRotate(-k.rotDeg)
@@ -698,6 +784,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 // a uniformly rounded quad from the tile corners instead.
                 val fallback = fallbackTilePath(t, corners, radius)
                 k.outlineView = Path(fallback)
+                k.body = k.outlineView
                 p.set(fallback)
                 val m = Matrix()
                 m.setRotate(-k.rotDeg)
@@ -705,6 +792,92 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 p.transform(m)
             }
         }
+        finishCaps()
+    }
+
+    /**
+     * Pebble keycap inset from the key's cell: at least 2.5dp (3dp on a key turned along an arc),
+     * and never less than the geometry's own keycap gap, so the drawn cap always stays inside the
+     * cap the hit test uses.
+     */
+    private fun pebbleInset(k: RKey): Float =
+        max(min(dp(3f), k.h * 0.06f), if (abs(k.rotDeg) > 0.5f) dp(3f) else dp(2.5f))
+
+    private fun pebbleRadius(k: RKey): Float = if (k.cap.kind == KeyKind.SPACE) dp(16f) else dp(15f)
+
+    /**
+     * Sizes the rounded-rectangle Pebble caps (freeform keys without a fitted outline, keys
+     * without a tile) together: the gap guard shrinks any caps that pinch closer than 5dp where
+     * the rows curve, then each cap's outline is made in view px. Visual only.
+     */
+    private fun finishCaps() {
+        val list = keys.filter { it.pebbleCap != null }
+        if (list.isEmpty()) return
+        PebbleGap.enforce(list.map { it.pebbleCap!! }, dp(5f))
+        val m = Matrix()
+        for (k in list) {
+            val pc = k.pebbleCap ?: continue
+            val body = Path()
+            body.addRoundRect(RectF(-pc.hw, -pc.hh, pc.hw, pc.hh), pc.r, pc.r, Path.Direction.CW)
+            val inner = Path()
+            val i = dp(1f)
+            val ir = max(0f, pc.r - i)
+            inner.addRoundRect(RectF(-pc.hw + i, -pc.hh + i, pc.hw - i, pc.hh - i), ir, ir, Path.Direction.CW)
+            m.setRotate(k.rotDeg)
+            m.postTranslate(k.cx, k.cy)
+            body.transform(m)
+            inner.transform(m)
+            k.body = body
+            k.inner = inner
+        }
+    }
+
+    /** Bounds and the bevel fade of every key's drawn body; the colours follow in [ensurePebble]. */
+    private fun finishBodies() {
+        for (k in keys) {
+            val body = k.body ?: continue
+            body.computeBounds(boundsTmp, true)
+            k.bodyTop = boundsTmp.top
+            k.bodyBottom = max(boundsTmp.bottom, boundsTmp.top + 1f)
+            // the bevel (or pressed inner shadow) covers the top edge and the top corners, fading
+            // out by the time the corners have turned down the sides
+            val fadeLen = min((k.bodyBottom - k.bodyTop) * 0.42f, dp(16f)).coerceAtLeast(dp(4f))
+            k.fadeShader = LinearGradient(0f, k.bodyTop, 0f, k.bodyTop + fadeLen,
+                0xFFFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        }
+        keysGen++
+    }
+
+    /**
+     * The theme's paints for the current keys: one vertical gradient per key (concave letters and
+     * function keys, the Search key), and the colour filters that tint the shared bevel fade.
+     * Runs when the theme or the keys change; a theme change never touches the geometry.
+     */
+    private fun ensurePebble() {
+        val t = theme
+        if (pebbleTheme == t && pebbleGen == keysGen) return
+        val p = t.pebble
+        fun filter(c: Int) = if (c == 0) null else PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN)
+        bevelFilter = filter(p.bevel)
+        searchBevelFilter = filter(p.searchBevel)
+        shiftBevelFilter = if (p.shiftBevel != 0) filter(p.shiftBevel) else bevelFilter
+        innerFilter = filter(p.pressedInner)
+        for (k in keys) {
+            val top: Int
+            val bottom: Int
+            when (k.cap.kind) {
+                KeyKind.CHAR -> { top = p.letterTop; bottom = p.letterBottom }
+                KeyKind.SPACE -> { top = p.spaceTop; bottom = p.spaceBottom }
+                KeyKind.ENTER -> { top = p.searchTop; bottom = p.searchBottom }
+                else -> { top = p.funcTop; bottom = p.funcBottom }
+            }
+            k.flatFill = bottom
+            k.fillShader = if (top != bottom && k.body != null) {
+                LinearGradient(0f, k.bodyTop, 0f, k.bodyBottom, top, bottom, Shader.TileMode.CLAMP)
+            } else null
+        }
+        pebbleTheme = t
+        pebbleGen = keysGen
     }
 
     /** A separate keycap: a rounded rectangle at the key's own angle, a small gap all round. */
@@ -744,6 +917,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 f[2 * i + 1] = p.y
             }
             k.shape = f
+        }
+        // Pebble (drawn only): a fitted keycap keeps its own fitted outline (KeyFit already keeps
+        // the keycap gap round it); any other cap becomes a rounded rectangle at the key's angle,
+        // pulled in by the Pebble inset and sized with its neighbours in finishCaps()
+        k.inner = null
+        k.castsShadow = true
+        if (geoEntry != null && fitPts != null && fitPts.size > 4) {
+            k.pebbleCap = null
+            k.body = Path(geoEntry.capPathPx).apply { offset(-loc[0].toFloat(), 0f) }
+        } else {
+            val pg = pebbleInset(k)
+            val phw = max(1f, k.w / 2 - pg)
+            val phh = max(1f, k.h / 2 - pg)
+            k.body = null
+            k.pebbleCap = PebbleGap.Cap(k.cx, k.cy, k.rotDeg, phw, phh, pebbleRadius(k), 0.8f,
+                max(1f, phw * 0.7f), max(1f, phh * 0.7f))
         }
     }
 
@@ -1465,6 +1654,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     override fun onDraw(canvas: Canvas) {
         val t = theme
+        // normally a no-op: the shaders are rebuilt where the theme or the keys change
+        if (pebbleTheme != t || pebbleGen != keysGen) ensurePebble()
         shapePaint.color = t.panel
         canvas.drawPath(shapePath, shapePaint)
         drawStrip(canvas, t)
@@ -1475,8 +1666,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val pressed = isPressed(k)
             if (k.wasPressed && !pressed) k.releasedAt = frameTime
             k.wasPressed = pressed
-            if (!pressed && frameTime - k.releasedAt < RELEASE_FADE_MS) fading = true
+            // let go: ease back from the pressed look instead of snapping
+            val age = frameTime - k.releasedAt
+            k.down = when {
+                pressed -> 1f
+                age in 0 until RELEASE_FADE_MS -> {
+                    fading = true
+                    val f = age.toFloat() / RELEASE_FADE_MS
+                    1f - f * (2 - f)
+                }
+                else -> 0f
+            }
         }
+        // every drop shadow first, so no shadow ever lands on a key already drawn
+        if (t.pebble.shadow != 0) for (k in keys) drawShadow(canvas, k, t.pebble)
         for (k in keys) drawKey(canvas, k, t)
         if (fading) postInvalidateOnAnimation()
         drawSideButtons(canvas, t)
@@ -1491,34 +1694,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Time of the frame being drawn, for the release fade. */
     private var frameTime = 0L
 
-    private fun keyColor(k: RKey, t: KbTheme, pressed: Boolean): Int {
-        val down = if (k.cap.kind == KeyKind.ENTER) mix(t.accent, if (t.dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt(), 0.25f) else t.keyPressed
-        if (pressed) return down
-        val rest = when (k.cap.kind) {
-            KeyKind.CHAR, KeyKind.SPACE -> t.key
-            KeyKind.ENTER -> t.accent
-            KeyKind.SHIFT -> if (shift != ShiftState.OFF) t.text else t.keyFn
-            else -> t.keyFn
-        }
-        // let go: ease back from the pressed colour instead of snapping
-        val age = frameTime - k.releasedAt
-        if (age in 0 until RELEASE_FADE_MS) {
-            val f = age.toFloat() / RELEASE_FADE_MS
-            return mix(down, rest, f * (2 - f))
-        }
-        return rest
-    }
-
-    /** Colour a blended toward b by f (0..1), alpha included. */
-    private fun mix(a: Int, b: Int, f: Float): Int {
-        fun ch(shift: Int): Int {
-            val x = (a ushr shift) and 0xFF
-            val y = (b ushr shift) and 0xFF
-            return ((x + (y - x) * f).roundToInt().coerceIn(0, 255)) shl shift
-        }
-        return ch(24) or ch(16) or ch(8) or ch(0)
-    }
-
     private fun isPressed(k: RKey): Boolean {
         for (p in pointers.values) if (p.key === k) return true
         return false
@@ -1526,36 +1701,104 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun centredBaseline(): Float = -(text.ascent() + text.descent()) / 2
 
-    private fun drawKey(c: Canvas, k: RKey, t: KbTheme) {
-        val pressed = isPressed(k)
-        keyPaint.color = keyColor(k, t, pressed)
-        keyPaint.pathEffect = null
-        keyStrokePaint.color = t.divider
-        val entry = k.geo
-        if (entry != null) {
-            // the shape is drawn already rotated, in view coordinates; the glyph
-            // stays upright at the label anchor
-            if (useTiles) {
-                k.outlineView?.let { c.drawPath(it, keyPaint) }
-                k.outlineView?.let { c.drawPath(it, keyStrokePaint) }
-            } else {
-                c.save()
-                c.translate(-loc[0].toFloat(), 0f)
-                c.drawPath(entry.capPathPx, keyPaint)
-                c.drawPath(entry.capPathPx, keyStrokePaint)
-                c.restore()
-            }
-            drawKeyContent(c, k, t, k.labelX, k.labelY)
-            return
-        }
-        // fallback without shared geometry: the key rotates with its row, glyph and all
+    /**
+     * A raised key's shadow: its own outline offset 0.5dp right and 1.25dp down, plus a soft 1dp
+     * edge at half strength (2dp down at most, inside the key's half of the >= 5dp gap). Pressed
+     * keys are sunken and cast none; hairline tiles have no gap to hold one.
+     */
+    private fun drawShadow(c: Canvas, k: RKey, p: PebblePalette) {
+        val body = k.body ?: return
+        if (!k.castsShadow || k.down >= 1f) return
+        val rest = 1f - k.down
+        shadowPaint.color = KbTheme.fade(p.shadow, rest)
+        shadowSoftPaint.color = KbTheme.fade(p.shadow, 0.5f * rest)
         c.save()
-        c.translate(k.labelX, k.labelY)
-        c.rotate(k.rotDeg)
-        c.drawPath(k.outline, keyPaint)
-        c.drawPath(k.outline, keyStrokePaint)
-        drawKeyContent(c, k, t, 0f, 0f)
+        c.translate(shadowDx, shadowDy)
+        c.drawPath(body, shadowPaint)
+        c.drawPath(body, shadowSoftPaint)
         c.restore()
+    }
+
+    /**
+     * One Pebble key. At rest: the cached concave gradient (or flat state colour), then the top
+     * bevel - a stroke just inside the outline, tinted by a colour filter over a cached fade that is
+     * opaque at the top edge and gone by the time the corners turn down. Pressed: the lighting
+     * inverts - flat, sunken, bevel gone, the same fade tinted as an inner top shadow. Then the
+     * hairline outline and the glyph.
+     */
+    private fun drawKey(c: Canvas, k: RKey, t: KbTheme) {
+        val p = t.pebble
+        val body = k.body
+        if (body != null) {
+            val down = k.down
+            val rest = 1f - down
+            val kind = k.cap.kind
+            val capsOn = kind == KeyKind.SHIFT && shift == ShiftState.LOCK
+            val shiftOn = kind == KeyKind.SHIFT && shift == ShiftState.ON
+            val search = kind == KeyKind.ENTER
+            val inner = k.inner
+            val fade = k.fadeShader
+            if (rest > 0f) {
+                val sh = k.fillShader
+                keyPaint.shader = null
+                when {
+                    capsOn -> keyPaint.color = p.capsFill
+                    shiftOn -> keyPaint.color = p.shiftActive
+                    sh != null -> {
+                        keyPaint.color = 0xFF000000.toInt()
+                        keyPaint.shader = sh
+                    }
+                    else -> keyPaint.color = k.flatFill
+                }
+                c.drawPath(body, keyPaint)
+                keyPaint.shader = null
+                val bf = when {
+                    search -> searchBevelFilter
+                    capsOn || shiftOn -> shiftBevelFilter
+                    else -> bevelFilter
+                }
+                if (bf != null && fade != null) {
+                    bevelPaint.shader = fade
+                    bevelPaint.colorFilter = bf
+                    bevelPaint.strokeWidth = if (inner != null) dp(1.5f) else dp(1f)
+                    bevelPaint.alpha = (255 * rest).toInt()
+                    c.drawPath(inner ?: body, bevelPaint)
+                }
+            }
+            if (down > 0f) {
+                keyPaint.shader = null
+                keyPaint.color = KbTheme.fade(if (search) p.searchPressed else p.pressed, down)
+                c.drawPath(body, keyPaint)
+                val f = innerFilter
+                if (f != null && fade != null) {
+                    bevelPaint.shader = fade
+                    bevelPaint.colorFilter = f
+                    bevelPaint.strokeWidth = if (inner != null) dp(2f) else dp(1.2f)
+                    bevelPaint.alpha = (255 * down).toInt()
+                    c.drawPath(inner ?: body, bevelPaint)
+                }
+            }
+            bevelPaint.colorFilter = null
+            bevelPaint.shader = null
+            val restStroke = when {
+                capsOn && p.capsStroke != 0 -> p.capsStroke
+                shiftOn && p.shiftStroke != 0 -> p.shiftStroke
+                else -> p.keyStroke
+            }
+            keyStrokePaint.color = if (down > 0f && p.pressedStroke != 0) KbTheme.mix(restStroke, p.pressedStroke, down) else restStroke
+            c.drawPath(body, keyStrokePaint)
+        }
+        if (k.geo != null) {
+            // shared geometry: the shape is drawn rotated, the glyph stays upright at the label anchor
+            drawKeyContent(c, k, t, k.labelX, k.labelY)
+        } else {
+            // fallback without shared geometry: the glyph turns with its row, as before
+            c.save()
+            c.translate(k.labelX, k.labelY)
+            c.rotate(k.rotDeg)
+            drawKeyContent(c, k, t, 0f, 0f)
+            c.restore()
+        }
     }
 
     /**
@@ -1564,10 +1807,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      * rotates; the fallback path runs it inside the key's rotated frame.
      */
     private fun drawKeyContent(c: Canvas, k: RKey, t: KbTheme, x: Float, y: Float) {
+        val p = t.pebble
         val fg = when {
-            k.cap.kind == KeyKind.SHIFT && shift != ShiftState.OFF -> t.panel
-            k.cap.kind == KeyKind.ENTER -> t.accentText
-            else -> t.text
+            k.cap.kind == KeyKind.SHIFT && shift == ShiftState.LOCK -> p.capsArrow
+            k.cap.kind == KeyKind.SHIFT && shift == ShiftState.ON -> p.shiftArrow
+            k.cap.kind == KeyKind.ENTER -> p.searchText
+            else -> p.legend
         }
         // labels follow the key's smaller side, so narrow keys don't crowd their letter; in a
         // fitted shape they also fit the room around the label point
@@ -1578,18 +1823,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val ih = if (room.isFinite()) min(base, room * 2.4f) else base
         val s = if (room.isFinite()) min(min(k.w * 0.86f, ih), room * 2.6f) else min(k.w * 0.86f, ih)
         icon.color = fg
-        icon.strokeWidth = max(dp(1.6f), s * 0.055f)
+        icon.strokeWidth = iconStroke
         when (k.cap.kind) {
             KeyKind.CHAR -> {
-                val label = if (shift != ShiftState.OFF && k.cap.label.length == 1) k.cap.label.uppercase() else k.cap.label
+                val label = if (shift != ShiftState.OFF) k.upperLabel else k.cap.label
                 text.color = fg
-                text.typeface = Typeface.DEFAULT
-                text.textSize = ih * (if (label.length > 1) 0.34f else 0.44f)
+                text.typeface = medium
+                // primary legend W500 ~20sp, smaller only where the key has no room for it
+                text.textSize = if (label.length > 1) min(spLegendLong, ih * 0.34f) else min(spLegend, ih * 0.48f)
                 c.drawText(label, x, y + centredBaseline(), text)
                 val hint = k.cap.hint
                 if (showHints && hint != null) {
-                    text.color = t.textDim
-                    text.textSize = ih * 0.2f
+                    text.color = p.secondary
+                    text.typeface = regular
+                    text.textSize = min(spHint, ih * 0.24f)
                     val cs = k.corners
                     if (room.isFinite()) {
                         // up and right of the label, inside the circle that fits there
@@ -1604,27 +1851,43 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     }
                 }
             }
-            KeyKind.SHIFT -> Icons.shift(c, x, y, s * 0.62f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCK)
+            KeyKind.SHIFT -> {
+                val sz = s * 0.62f
+                Icons.shift(c, x, y, sz, icon, shift != ShiftState.OFF, false)
+                if (shift == ShiftState.LOCK) {
+                    // caps lock: a 14 x 2dp underline under the solid arrow
+                    paint.style = Paint.Style.FILL
+                    paint.color = p.capsUnderline
+                    val top = y + 0.30f * sz + dp(3f)
+                    rect.set(x - dp(7f), top, x + dp(7f), top + dp(2f))
+                    c.drawRoundRect(rect, dp(1f), dp(1f), paint)
+                }
+            }
             KeyKind.DELETE -> Icons.backspace(c, x, y, s * 0.6f, icon)
             KeyKind.ENTER -> {
                 if (enterLabel == "↵") Icons.enter(c, x, y, s * 0.6f, icon)
                 else {
                     text.color = fg
-                    text.typeface = Typeface.DEFAULT_BOLD
-                    text.textSize = ih * 0.28f
+                    text.typeface = medium
+                    text.textSize = min(spFn, ih * 0.3f)
                     c.drawText(enterLabel, x, y + centredBaseline(), text)
                 }
             }
             KeyKind.EMOJI -> Icons.smiley(c, x, y, s * 0.56f, icon)
             KeyKind.SPACE -> {
-                text.color = t.textDim
-                text.typeface = Typeface.DEFAULT
-                text.textSize = ih * 0.24f
-                if (k.w > dp(120f)) c.drawText("Crescent", x, y + centredBaseline(), text)
-                else if (k.h > k.w * 1.2f) {
+                text.typeface = medium
+                text.textSize = min(spSpace, ih * 0.3f)
+                if (k.w > dp(120f)) {
+                    // debossed: a 0.5dp highlight under the label
+                    if (p.spaceDeboss != 0) {
+                        text.color = p.spaceDeboss
+                        c.drawText("Crescent", x, y + centredBaseline() + dp(0.5f), text)
+                    }
+                    text.color = p.spaceLabel
+                    c.drawText("Crescent", x, y + centredBaseline(), text)
+                } else if (k.h > k.w * 1.2f) {
                     // a tall thumb space key: a small space-bar mark
-                    icon.color = t.textDim
-                    icon.strokeWidth = dp(1.8f)
+                    icon.color = p.spaceLabel
                     val a = min(k.w * 0.2f, dp(12f))
                     val b = dp(4f)
                     c.drawLine(x - a, y - b / 2, x - a, y + b / 2, icon)
@@ -1634,38 +1897,53 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> {
                 text.color = fg
-                text.typeface = Typeface.DEFAULT
-                text.textSize = ih * 0.3f
+                text.typeface = medium
+                text.textSize = min(spFn, ih * 0.3f)
                 c.drawText(k.cap.label, x, y + centredBaseline(), text)
             }
         }
     }
 
     private fun drawStrip(c: Canvas, t: KbTheme) {
-        icon.color = t.text
-        icon.strokeWidth = dp(1.8f)
+        val p = t.pebble
+        icon.color = p.toolbarIcon
+        icon.strokeWidth = iconStroke
         val iconS = stripH * 0.52f
         stripRects[StripAction.MODE]?.let { Icons.layout(c, it.centerX(), it.centerY() + dp(2f), iconS, icon, mode) }
         stripRects[StripAction.CLIPBOARD]?.let { Icons.clipboard(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
         stripRects[StripAction.SETTINGS]?.let { Icons.gear(c, it.centerX(), it.centerY(), iconS * 0.9f, icon) }
         stripRects[StripAction.HIDE]?.let { Icons.chevronDown(c, it.centerX(), it.centerY(), iconS, icon) }
+        val micR = stripH * 0.36f
         stripRects[StripAction.MIC]?.let {
+            // at rest: a neutral circle with an accent ring and an accent vector glyph
+            val off = micState == MicState.DISABLED
             paint.style = Paint.Style.FILL
-            paint.color = if (micState == MicState.DISABLED) t.keyFn else t.accent
-            c.drawCircle(it.centerX(), it.centerY(), stripH * 0.36f, paint)
-            icon.color = t.accentText
+            paint.color = p.micIdle
+            c.drawCircle(it.centerX(), it.centerY(), micR, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = iconStroke
+            paint.color = if (off) p.secondary else p.micRing
+            c.drawCircle(it.centerX(), it.centerY(), micR - iconStroke / 2, paint)
+            paint.style = Paint.Style.FILL
+            icon.color = if (off) p.secondary else p.micGlyph
             Icons.mic(c, it.centerX(), it.centerY(), iconS * 0.85f, icon, false)
-            icon.color = t.text
+            icon.color = p.toolbarIcon
         }
         stripRects[StripAction.DICT_CANCEL]?.let { Icons.close(c, it.centerX(), it.centerY(), iconS * 0.8f, icon) }
         stripRects[StripAction.DICT_DONE]?.let {
+            // listening: the warm "on" circle with a halo that swells with the voice, white glyph
             paint.style = Paint.Style.FILL
-            paint.color = t.accent
-            val pulse = if (micState == MicState.LISTENING) 1f + 0.18f * level else 1f
-            c.drawCircle(it.centerX(), it.centerY(), stripH * 0.36f * pulse, paint)
-            icon.color = t.accentText
+            if (p.micHalo != 0) {
+                val swell = if (micState == MicState.LISTENING) level.coerceIn(0f, 1f) else 0f
+                val haloR = min(micR + dp(2.5f) + swell * dp(3f), it.height() / 2 + dp(1.5f))
+                paint.color = p.micHalo
+                c.drawCircle(it.centerX(), it.centerY(), haloR, paint)
+            }
+            paint.color = p.micListening
+            c.drawCircle(it.centerX(), it.centerY(), micR, paint)
+            icon.color = p.micListeningGlyph
             Icons.check(c, it.centerX(), it.centerY(), iconS * 0.7f, icon)
-            icon.color = t.text
+            icon.color = p.toolbarIcon
         }
 
         val content = centerContent()
@@ -1674,14 +1952,23 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawDictation(c, t)
             return
         }
-        if (!flat && mode == Mode.SPLIT) {
-            // split: the pill bridges the valley between the pads, only while it has something to say
+        // the stadium suggestion track (on the split keyboard it also bridges the valley)
+        rect.set(centerPill)
+        rect.inset(0f, dp(2f))
+        val tr = rect.height() / 2
+        paint.style = Paint.Style.FILL
+        paint.color = p.track
+        c.drawRoundRect(rect, tr, tr, paint)
+        if (p.trackStroke != 0) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1f)
+            paint.color = p.trackStroke
+            c.drawRoundRect(rect, tr, tr, paint)
             paint.style = Paint.Style.FILL
-            paint.color = t.panel
-            val pr = centerPill.height() / 2
-            c.drawRoundRect(centerPill, pr, pr, paint)
         }
-        text.typeface = Typeface.DEFAULT
+        val trackTop = rect.top
+        val trackBottom = rect.bottom
+        text.typeface = regular
         val cx = centerPill.centerX()
         val cy = centerPill.centerY()
         when (content) {
@@ -1691,23 +1978,39 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 c.drawText(ellipsize(notice ?: "", centerPill.width() - dp(24f)), cx, cy + centredBaseline(), text)
             }
             3 -> {
-                text.textSize = dp(16f)
                 for (i in suggestions.indices) {
                     if (i >= suggestionRects.size) break
                     val r = suggestionRects[i]
-                    text.color = t.text
-                    text.typeface = if (i == suggestionBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    c.drawText(ellipsize(suggestions[i], r.width() - dp(12f)), r.centerX(), r.centerY() + centredBaseline(), text)
-                    if (i > 0) {
+                    val hi = i == suggestionBold
+                    if (hi) {
+                        // the suggestion a space would commit: its own pill on the track
+                        rect.set(r.left + dp(3f), trackTop + dp(3f), r.right - dp(3f), trackBottom - dp(3f))
+                        val pr = rect.height() / 2
                         paint.style = Paint.Style.FILL
-                        paint.color = t.divider
+                        paint.color = p.pillFill
+                        c.drawRoundRect(rect, pr, pr, paint)
+                        if (p.pillStroke != 0) {
+                            paint.style = Paint.Style.STROKE
+                            paint.strokeWidth = dp(1f)
+                            paint.color = p.pillStroke
+                            c.drawRoundRect(rect, pr, pr, paint)
+                            paint.style = Paint.Style.FILL
+                        }
+                    }
+                    text.color = if (hi) p.pillText else p.legend
+                    text.typeface = if (hi) medium else regular
+                    text.textSize = if (hi) spSuggestionPill else spSuggestion
+                    c.drawText(ellipsize(suggestions[i], r.width() - dp(12f)), r.centerX(), r.centerY() + centredBaseline(), text)
+                    if (i > 0 && !hi && i - 1 != suggestionBold && p.trackStroke != 0) {
+                        paint.style = Paint.Style.FILL
+                        paint.color = p.trackStroke
                         c.drawRect(r.left - dp(0.5f), r.centerY() - dp(9f), r.left + dp(0.5f), r.centerY() + dp(9f), paint)
                     }
                 }
                 text.typeface = Typeface.DEFAULT
             }
             4 -> {
-                text.color = t.textDim
+                text.color = p.secondary
                 text.textSize = dp(13.5f)
                 c.drawText(ellipsize("Tap to fit Crescent to your thumbs", centerPill.width() - dp(20f)), cx, cy + centredBaseline(), text)
             }
@@ -1872,15 +2175,19 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun drawSideButtons(c: Canvas, t: KbTheme) {
+        val p = t.pebble
         for ((action, r) in sideButtons) {
             paint.style = Paint.Style.FILL
-            paint.color = t.keyFn
+            paint.color = p.funcBottom
             c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint)
-            text.color = t.text
-            text.textSize = r.height() * 0.42f
-            text.typeface = Typeface.DEFAULT
-            val label = if (action == StripAction.SWAP_SIDE) "⇄" else "⇔"
-            c.drawText(label, r.centerX(), r.centerY() + centredBaseline(), text)
+            keyStrokePaint.color = p.keyStroke
+            c.drawRoundRect(r, r.height() / 2, r.height() / 2, keyStrokePaint)
+            // vector icons (no font glyphs)
+            icon.color = p.toolbarIcon
+            icon.strokeWidth = iconStroke
+            val s = r.height() * 0.6f
+            if (action == StripAction.SWAP_SIDE) Icons.swapSides(c, r.centerX(), r.centerY(), s, icon)
+            else Icons.twoThumbs(c, r.centerX(), r.centerY(), s, icon)
         }
     }
 
@@ -1890,25 +2197,32 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val cx = k.cx.coerceIn(w / 2, width - w / 2)
         val cy = max(h / 2, k.cy - k.h * 1.05f)
         rect.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        val pal = t.pebble
         paint.style = Paint.Style.FILL
-        paint.color = t.popup
-        c.drawRoundRect(rect, dp(10f), dp(10f), paint)
+        paint.color = pal.popup
+        c.drawRoundRect(rect, dp(12f), dp(12f), paint)
+        keyStrokePaint.color = pal.popupStroke
+        c.drawRoundRect(rect, dp(12f), dp(12f), keyStrokePaint)
         val label = when {
             p.flick && k.cap.hint != null -> k.cap.hint
-            shift != ShiftState.OFF && k.cap.label.length == 1 -> k.cap.label.uppercase()
+            shift != ShiftState.OFF -> k.upperLabel
             else -> k.cap.label
         }
-        text.color = t.text
-        text.typeface = Typeface.DEFAULT
+        text.color = pal.legend
+        text.typeface = medium
         text.textSize = h * 0.48f
         c.drawText(label, cx, cy + centredBaseline(), text)
     }
 
     private fun drawPopup(c: Canvas, p: Ptr, t: KbTheme) {
         val pop = p.popup ?: return
+        val pal = t.pebble
         paint.style = Paint.Style.FILL
-        paint.color = t.popup
+        paint.color = pal.popup
         c.drawRoundRect(pop.bounds, dp(12f), dp(12f), paint)
+        keyStrokePaint.color = pal.popupStroke
+        c.drawRoundRect(pop.bounds, dp(12f), dp(12f), keyStrokePaint)
+        text.typeface = medium
         for (i in pop.items.indices) {
             val cell = pop.cell(i)
             if (i == pop.selected) {
@@ -1916,7 +2230,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 rect.set(cell.left + dp(3f), cell.top + dp(3f), cell.right - dp(3f), cell.bottom - dp(3f))
                 c.drawRoundRect(rect, dp(9f), dp(9f), paint)
             }
-            text.color = if (i == pop.selected) t.accentText else t.text
+            text.color = if (i == pop.selected) t.accentText else pal.legend
             text.textSize = cell.height() * 0.42f
             val label = if (shift != ShiftState.OFF) pop.items[i].uppercase() else pop.items[i]
             c.drawText(label, cell.centerX(), cell.centerY() + centredBaseline(), text)

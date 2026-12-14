@@ -11,16 +11,20 @@ package com.garrietta.crescent
  * bevels still read), white pebble keys, no dark surfaces except text and icons.
  *
  * Dec 14, more separation at a glance: the canvas went from #F7F7F5 to a warm light grey
- * (#E7E5E0; white keys on it about 1.26:1 instead of 1.07:1), the key outline from #E2E0DB to
- * #D9D6CF (a little darker than the canvas, so every key edge reads), the drop shadow from 8% to
- * 14%, and letter tops from #FAF9F7 to #FDFDFC so the keys read white all the way up. Function keys
- * (#F1F0EC) now sit between the two. The Settings screen keeps its own lighter background.
+ * (#E5E3DE; key tops on it about 1.22:1 and key bottoms 1.28:1, instead of 1.07:1), the key outline from #E2E0DB to
+ * #D9D6CF (a little darker than the canvas, so every key edge reads) and the drop shadow from 8%
+ * to 14%. Function keys (#F1F0EC) now sit between the two. The Settings screen keeps its own
+ * lighter background.
+ *
+ * Keep the skeuomorphic detail when changing colours: each key's concave gradient (top a shade
+ * darker than the bottom, #FAF9F7 to white), the white top bevel that only shows against that
+ * darker top, the drop shadow, and the pressed key's inner shadow. KbThemeTest checks all four.
  */
 val LIGHT_PALETTE = PebblePalette(
-    canvas = 0xFFE7E5E0.toInt(),
-    letterTop = 0xFFFDFDFC.toInt(), letterBottom = 0xFFFFFFFF.toInt(),
+    canvas = 0xFFE5E3DE.toInt(),
+    letterTop = 0xFFFAF9F7.toInt(), letterBottom = 0xFFFFFFFF.toInt(),
     funcTop = 0xFFF1F0EC.toInt(), funcBottom = 0xFFF5F4F1.toInt(),
-    spaceTop = 0xFFFDFDFC.toInt(), spaceBottom = 0xFFFFFFFF.toInt(),
+    spaceTop = 0xFFFAF9F7.toInt(), spaceBottom = 0xFFFFFFFF.toInt(),
     spaceLabel = 0xFF9CA3AF.toInt(), spaceDeboss = 0xFFFFFFFF.toInt(),
     keyStroke = 0xFFD9D6CF.toInt(),
     bevel = 0xFFFFFFFF.toInt(),

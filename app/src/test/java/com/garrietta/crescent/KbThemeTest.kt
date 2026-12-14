@@ -119,8 +119,8 @@ class KbThemeTest {
     @Test
     fun lightPaletteIsGeminisReworkedAlabaster() {
         val p = KbTheme.of(ThemeVariant.LIGHT, KbTheme.ORANGE).pebble
-        assertColor("canvas", 0xFFE7E5E0.toInt(), p.canvas)
-        assertColor("letter top", 0xFFFDFDFC.toInt(), p.letterTop)
+        assertColor("canvas", 0xFFE5E3DE.toInt(), p.canvas)
+        assertColor("letter top", 0xFFFAF9F7.toInt(), p.letterTop)
         assertColor("letter bottom", 0xFFFFFFFF.toInt(), p.letterBottom)
         assertColor("func top", 0xFFF1F0EC.toInt(), p.funcTop)
         assertColor("func bottom", 0xFFF5F4F1.toInt(), p.funcBottom)
@@ -158,6 +158,23 @@ class KbThemeTest {
         assertTrue("stroke ${hex(p.keyStroke)} vs canvas ${hex(p.canvas)}", lum(p.keyStroke) < lum(p.canvas))
         // the Settings screen keeps its own lighter background
         assertColor("settings screen", 0xFFF7F7F5.toInt(), p.settingsBg)
+    }
+
+    @Test
+    fun lightKeysKeepTheirSkeuomorphicDepth() {
+        val p = LIGHT_PALETTE
+        fun lum(c: Int) = KbTheme.rgbToHsl(c)[2]
+        // concave dish: every raised key's top a shade darker than its bottom
+        for ((name, top, bottom) in listOf(Triple("letter", p.letterTop, p.letterBottom),
+                Triple("function", p.funcTop, p.funcBottom), Triple("space", p.spaceTop, p.spaceBottom))) {
+            assertTrue("$name gradient ${hex(top)} -> ${hex(bottom)}", lum(top) < lum(bottom))
+        }
+        // the white top bevel needs that darker top to show against
+        assertTrue("bevel ${hex(p.bevel)} over letter top ${hex(p.letterTop)}", lum(p.bevel) > lum(p.letterTop))
+        assertTrue("bevel over function top", lum(p.bevel) > lum(p.funcTop))
+        // raised keys cast a shadow; a pressed key gets an inner shadow
+        assertTrue("drop shadow", (p.shadow ushr 24) > 0)
+        assertTrue("pressed inner shadow", (p.pressedInner ushr 24) > 0)
     }
 
     @Test
@@ -235,7 +252,7 @@ class KbThemeTest {
         val neutrals = listOf(
             0xFF14161A.toInt(), 0xFF2B303A.toInt(), 0xFFF1F5F9.toInt(), 0xFFCBD5E1.toInt(), 0xFF000000.toInt(),
             0xFFFFFFFF.toInt(), 0xFFF7F7F5.toInt(), 0xFFE2E0DB.toInt(), 0xFFEFECE6.toInt(), 0xFF18181B.toInt(),
-            0xFFE7E5E0.toInt(), 0xFFD9D6CF.toInt(), 0xFFFDFDFC.toInt(), 0x242C2620,
+            0xFFE5E3DE.toInt(), 0xFFD9D6CF.toInt(), 0xFFFDFDFC.toInt(), 0x242C2620,
             0x73C9C3B8, 0x142C2620, 0xA6090B0E.toInt(),
         )
         for (c in neutrals) assertColor("neutral ${hex(c)}", c, KbTheme.recolor(c, blue))

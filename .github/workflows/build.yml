@@ -46,9 +46,14 @@ jobs:
       - name: Publish to the "latest" release (easy phone download)
         env:
           GH_TOKEN: ${{ github.token }}
+          # the commit message, so the in-app updater can say what changed (passed through the
+          # environment, never pasted into the script)
+          HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
+          printf '%s\n\nBuilt from %s. Download the APK on your phone and install it, or update from Crescent settings.\n' \
+            "$HEAD_MSG" "${{ github.sha }}" > release-notes.txt
           gh release create latest "Crescent-${{ github.run_number }}.apk" \
             --title "Crescent build ${{ github.run_number }}" \
-            --notes "Built from ${{ github.sha }}. Download the APK on your phone and install it." \
+            --notes-file release-notes.txt \
             --target "${{ github.sha }}" --prerelease

@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- In-app updates: hand a downloaded build to the system installer (asks the first time),
+         and once Crescent installed itself, later updates may skip the extra confirmation. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Needed on Android 11+ to see speech recognisers and other keyboards (voice-typing hand-off)
          and autofill services. -->
@@ -62,5 +66,10 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|uiMode"
             android:theme="@style/Theme.Crescent.Fullscreen" />
+
+        <!-- The system installer's answers for in-app updates (explicit intents only). -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
     </application>
 </manifest>

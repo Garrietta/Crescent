@@ -55,6 +55,8 @@ import kotlin.math.sqrt
 private const val LANGUAGE_WEIGHT = 0.6
 /** How long a key takes to ease back to its resting colour after it's let go. */
 private const val RELEASE_FADE_MS = 140L
+/** How much of a key's learned tap offset moves where swipes aim for it. */
+private const val SWIPE_AIM_SHARE = 0.5f
 /** Voice levels kept for the dictation wave (several seconds at ~30 a second). */
 private const val WAVE_RING = 256
 
@@ -2556,14 +2558,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.longPress?.let { mainHandler.removeCallbacks(it) }
     }
 
-    /** Letter -> key centre; a letter on both halves uses the key nearer the swipe ([tx], [ty]). */
+    /**
+     * Letter -> where a swipe aims for it: the key's label point, shifted by half of where this
+     * person's taps on it really land (thumb contact lands off the visual target the same way in a
+     * swipe as in a tap). A letter on both halves uses the key nearer the swipe ([tx], [ty]).
+     */
     private fun letterCenters(tx: Float, ty: Float): Map<Char, FloatArray> {
         val m = HashMap<Char, FloatArray>()
         for (k in keys) {
             if (!isLetterKey(k)) continue
             val c = k.cap.label[0].lowercaseChar()
+            val ax = k.labelX + SWIPE_AIM_SHARE * (k.hitCx - k.cx)
+            val ay = k.labelY + SWIPE_AIM_SHARE * (k.hitCy - k.cy)
             val old = m[c]
-            if (old == null || hypot(k.labelX - tx, k.labelY - ty) < hypot(old[0] - tx, old[1] - ty)) m[c] = floatArrayOf(k.labelX, k.labelY)
+            if (old == null || hypot(ax - tx, ay - ty) < hypot(old[0] - tx, old[1] - ty)) m[c] = floatArrayOf(ax, ay)
         }
         return m
     }

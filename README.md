@@ -9,6 +9,7 @@ Inspired by the Japanese iOS keyboard FLKB, which adapts its layout to how you h
 Every push to `main` builds a signed APK:
 
 - **On your phone:** open the repo's **Releases**, then **latest**, download `Crescent-N.apk` and install it. New builds install over old ones, and your fit is kept.
+- **After that:** Crescent updates itself. Settings → **Updates** checks the latest release, shows what changed, downloads it and hands it to Android's installer; the keyboard mentions a new build once in its notice spot. (The updater reads the public release, so the repository needs to stay public.)
 - Then open **Crescent** and follow the three steps: turn it on, make it your keyboard, allow the microphone.
 
 ## How the fit works
@@ -58,6 +59,12 @@ Every press is logged relative to the key centre and broken down relative to the
 
 A notice lets you undo the last adjustment. Settings can freeze the layout, reset to your setup fit, or forget the learned data.
 
+### Typing insights and the AI layout review
+
+The keyboard also keeps per-key counts for each layout: how often a key is hit as meant, which neighbour gets hit instead (from letters deleted and retyped), and how swipes turn out. Settings → **Typing insights** shows them.
+
+Settings → **AI layout review** can hand those numbers to Gemini or a Groq / OpenAI-compatible model (the keys from dictation). It sees only layout geometry and per-key statistics, never text, and answers in a strict line format that the keyboard validates: at most ten key moves of at most 1.2 mm each (15% of a key), only on keys with enough taps, applied through the same solver and drift limit as everyday tuning, and undoable. Size, shape and split-row ideas are only ever applied with a tap. "Let AI tune automatically" runs it about once a day after 400+ new letters, between typing sessions. "Show what gets sent" shows the exact payload.
+
 ## Look
 
 - **Split keyboard (unfolded):** each half is laid out like a split desk keyboard, with a tall thumb **space key** on its inner side, reaching from the bottom row up past the end of the row above.
@@ -83,7 +90,8 @@ Settings → **Typing test – tune key positions**. Type the phrases shown; eve
 
 ## Typing extras
 
-- **Swipe typing:** slide across the letters to type a word. The path is matched against the dictionary using the live key positions (whatever shape the layout has), other matches appear above the keys, the next word gets its space automatically, and backspace right after removes the whole word.
+- **Swipe typing:** slide across the letters to type a word. The path is matched against the dictionary using the live key positions (whatever shape the layout has, shifted by half of where your taps on each key really land), other matches appear above the keys, the next word gets its space automatically, and backspace right after removes the whole word.
+- **It learns how you swipe:** picking another suggestion, or deleting a swiped word and swiping or typing it again, teaches it what that path meant. Up to three personal templates per word (your path, stored relative to the word's key-to-key path, so they survive keys moving) compete with the ideal path; a word you corrected away from loses to the one you wanted; names you typed become swipeable. Split and single layouts learn separately; nothing leaves the phone, and passwords and incognito fields are never learned from.
 
 - Autocorrect that knows the keyboard (neighbouring-key slips, doubled or swapped letters, missing apostrophes), plus word completions. Backspace right after a correction undoes it and remembers the word.
 - Smart touch: a tap that lands between two letters goes to the one that fits what you just typed.

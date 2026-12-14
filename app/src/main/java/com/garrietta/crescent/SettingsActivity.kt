@@ -25,19 +25,26 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.garrietta.crescent.core.Phrases
+import com.garrietta.crescent.core.SwipeMemory
+import com.garrietta.crescent.core.TuneAdvisor
+import com.garrietta.crescent.core.TypingStats
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /** Setup checklist, fit controls, typing, AI dictation and appearance - all in one scrolling page. */
 class SettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_REQUEST_MIC = "request_mic"
+        /** Opened from the keyboard's "new build" notice: jump to Updates and check. */
+        const val EXTRA_SHOW_UPDATE = "show_update"
         private const val REQ_MIC = 7
         private const val REQ_GBOARD = 8
         private const val KEY_SCROLL = "scrollY"
@@ -59,6 +66,10 @@ class SettingsActivity : Activity() {
     private var textDim = 0
     private var accent = 0
     private lateinit var scroll: ScrollView
+    /** Background work for this page (AI review, update check and download). */
+    private val io = Executors.newSingleThreadExecutor()
+    private var updatesCard: View? = null
+    private var checkUpdateNow: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
@@ -99,6 +110,20 @@ class SettingsActivity : Activity() {
         if (y > 0) scroll.post { scroll.scrollTo(0, y) }
         // (only on a fresh start: a theme switch recreates the page with the same intent)
         if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) requestMic()
+        if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_SHOW_UPDATE, false) == true) showUpdates()
+    }
+
+    override fun onDestroy() {
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    /** Scrolls to Updates and checks right away. */
+    private fun showUpdates() {
+        scroll.post {
+            updatesCard?.let { scroll.smoothScrollTo(0, maxOf(0, it.top - dp(40))) }
+            checkUpdateNow?.invoke()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -125,6 +150,7 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) requestMic()
+        if (intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) showUpdates()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -242,6 +268,9 @@ class SettingsActivity : Activity() {
         })
         fit.addView(actions)
 
+        buildInsights()
+        buildAiReview()
+
         // ---------------- typing
         section("Typing")
         val typing = card()
@@ -254,6 +283,30 @@ class SettingsActivity : Activity() {
         switchRow(typing, "Suggestions", "Corrections and completions while you type, and the next word or a phrase you often use after a space.", { prefs.suggestions }) { prefs.suggestions = it }
         switchRow(typing, "Autocorrect", "Backspace right after a correction undoes it and remembers the word.", { prefs.autocorrect }) { prefs.autocorrect = it }
         switchRow(typing, "Swipe typing", "Slide across the letters to type a word; other matches show above the keys, and backspace removes the whole word.", { prefs.swipeTyping }) { prefs.swipeTyping = it }
+        switchRow(typing, "Learn my swipe style",
+            "When you pick another suggestion, or delete a swiped word and swipe or type it again, Crescent learns how you swipe that word - your shortcuts, overshoots and names it didn't know. Stays on this phone; never in password or incognito fields.",
+            { prefs.swipeLearning }) { prefs.swipeLearning = it }
+        val swipeCount = TextView(this).apply { textSize = 12.5f; setTextColor(textDim); setPadding(0, dp(2), 0, 0) }
+        typing.addView(swipeCount)
+        refreshers.add {
+            io.execute {
+                val n = SWIPE_CLASSES.sumOf { cls ->
+                    try {
+                        val f = swipeMemoryFile(this, cls)
+                        if (f.exists()) SwipeMemory.load(f.readText()).templateWords() else 0
+                    } catch (_: Exception) {
+                        0
+                    }
+                }
+                runOnUiThread { swipeCount.text = if (n > 0) "Swipe styles learned for $n words." else "No swipe styles learned yet." }
+            }
+        }
+        typing.addView(button("Forget learned swipes") {
+            prefs.swipeMemoryVersion = prefs.swipeMemoryVersion + 1
+            SWIPE_CLASSES.forEach { swipeMemoryFile(this, it).delete() }
+            toast("Learned swipe styles cleared")
+            refreshers.forEach { it() }
+        })
         switchRow(typing, "Smart touch", "Taps near the border between two letters go to the one that fits the word you're typing.", { prefs.smartTouch }) { prefs.smartTouch = it }
         switchRow(typing, "Clipboard history", "Keeps things you copy (not passwords) for the clipboard button.", { prefs.clipboardHistory }) { prefs.clipboardHistory = it }
         typing.addView(button("Forget learned words") {
@@ -406,6 +459,8 @@ class SettingsActivity : Activity() {
             "solid" to "One solid plate across the screen",
         ), { prefs.background }) { prefs.background = it; prefs.bumpErgo() }
 
+        buildUpdates()
+
         // ---------------- try it
         section("Try it")
         val tryCard = card()
@@ -431,6 +486,343 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(24), 0, 0)
         })
+    }
+
+    // ------------------------------------------------------------------ insights
+
+    /** What the keyboard has measured on this screen's layout (refreshed on every return to the page). */
+    private fun buildInsights() {
+        section("Typing insights")
+        val c = card()
+        hint(c, "From your recent typing on this screen's layout. Older typing fades as the keys adapt.")
+        val body = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(textMain)
+            setLineSpacing(0f, 1.3f)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        c.addView(body)
+        refreshers.add {
+            val stats = currentStats()
+            body.text = insightText(stats)
+        }
+    }
+
+    /** This screen's behaviour stats, straight from the saved fit (no layout solving). */
+    private fun currentStats(): TypingStats {
+        return try {
+            val p = Posture.current(this)
+            val mode = ErgoEngine.modeFor(prefs, p, DisplayMm.of(this))
+            val md = ErgoStore(this).load(p.id).optJSONObject("modes")?.optJSONObject(mode.name)
+            TypingStats.load(md?.optString("behavior", null))
+        } catch (_: Exception) {
+            TypingStats()
+        }
+    }
+
+    private fun letterOf(slot: String): String = Pages.letters[slot]?.label ?: slot
+
+    private fun insightText(s: TypingStats): String {
+        val lines = ArrayList<String>()
+        val letters = s.letters()
+        if (letters < 20) {
+            lines.add("Not enough typing on this layout yet - insights appear after a few sentences.")
+        } else {
+            lines.add(String.format(Locale.US, "%,.0f recent letters · %.1f%% landed on the key you meant", letters, 100 * s.accuracy()))
+            val worst = s.worstKeys(4, 15.0)
+            if (worst.isNotEmpty()) {
+                lines.add("Most-missed keys: " + worst.joinToString(" · ") {
+                    String.format(Locale.US, "%s %.0f%%", letterOf(it), 100 * s.keys[it]!!.missRate())
+                })
+            }
+            val slips = s.topConfusions(4, 2.0)
+            if (slips.isNotEmpty()) {
+                lines.add("Common slips: " + slips.joinToString(" · ") {
+                    String.format(Locale.US, "%s→%s (%.0f)", letterOf(it.meant), letterOf(it.landed), it.count)
+                })
+            }
+        }
+        if (s.swipes() >= 5) {
+            lines.add(String.format(Locale.US, "Swipes: %.0f%% kept as first offered, %.0f%% swapped for another suggestion, %.0f%% redone",
+                100 * s.swipeAccuracy(), 100 * s.swipesPicked / s.swipes(), 100 * s.swipesRedone / s.swipes()))
+        }
+        return lines.joinToString("\n")
+    }
+
+    // ------------------------------------------------------------------ AI layout review
+
+    private fun buildAiReview() {
+        section("AI layout review")
+        val c = card()
+        hint(c, "Gemini or Groq looks at where your taps land on each key and which keys you mix up, then suggests small key moves - or a size or shape change. Only per-key numbers are sent, never what you type.")
+        val status = TextView(this).apply { textSize = 13.5f; setTextColor(textDim); setPadding(0, dp(2), 0, dp(2)) }
+        c.addView(status)
+        refreshers.add { status.text = AiTuner.providerStatus(prefs) }
+        segmentedRow(c, "Use", null, listOf("auto" to "Auto", "gemini" to "Gemini", "groq" to "Groq"), { prefs.aiTuneProvider }) {
+            prefs.aiTuneProvider = it
+            status.text = AiTuner.providerStatus(prefs)
+        }
+        switchRow(c, "Let AI tune automatically",
+            "About once a day, after 400+ new letters, it reviews this layout and applies its key moves between typing sessions - tap the notice on the keyboard to undo. Size and shape ideas wait here for you.",
+            { prefs.aiTuneAuto }) { prefs.aiTuneAuto = it }
+
+        val result = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(textMain)
+            setLineSpacing(0f, 1.25f)
+            setPadding(0, dp(6), 0, dp(2))
+            visibility = View.GONE
+        }
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val reviewBtn = button("Review my typing now") {}
+        c.addView(reviewBtn)
+        c.addView(result)
+        c.addView(actions)
+
+        fun showAdvice(advice: TuneAdvisor.Advice, snap: TuneAdvisor.Snapshot) {
+            actions.removeAllViews()
+            val lines = ArrayList<String>()
+            lines.add(advice.summary.ifBlank { "No changes needed." })
+            for ((slot, d) in advice.moves) lines.add("• " + AiTuner.describeMove(snap.key(slot)?.label ?: '?', d))
+            for ((k, v) in advice.settings) lines.add("• " + settingLabel(k) + ": " + String.format(Locale.US, "%.2f", v))
+            advice.splitRows?.let { lines.add("• Left thumb types " + it.joinToString(" / ") + " letters per row") }
+            result.text = lines.joinToString("\n")
+            result.visibility = View.VISIBLE
+            if (advice.moves.isNotEmpty()) {
+                actions.addView(button("Move ${advice.moves.size} keys") {
+                    val moved = try { engineHere().applyAdvice(advice.moves) } catch (_: Exception) { 0 }
+                    prefs.bumpErgo()
+                    prefs.aiLastResult = "Reviewed and moved $moved keys"
+                    toast(if (moved > 0) "Moved $moved keys - 'Undo last automatic adjustment' puts them back" else
+                        if (prefs.freeze) "The layout is frozen (Freeze layout)" else "Nothing moved")
+                    actions.removeAllViews()
+                    refreshers.forEach { it() }
+                })
+            }
+            if (advice.settings.isNotEmpty() || advice.splitRows != null) {
+                actions.addView(button("Apply size / shape suggestion") {
+                    AiTuner.applySettings(prefs, AiTuner.decodeSettings(AiTuner.encodeSettings(advice)))
+                    prefs.aiPendingSettings = ""
+                    toast("Applied - the keyboard re-fits its layout")
+                    recreate()
+                })
+            }
+        }
+
+        reviewBtn.setOnClickListener {
+            if (AiTuner.provider(prefs) == null) {
+                toast(AiTuner.providerStatus(prefs))
+                return@setOnClickListener
+            }
+            val snap = try { engineHere().reviewSnapshot() } catch (_: Exception) { null }
+            if (snap == null) {
+                toast("Could not read this screen's layout")
+                return@setOnClickListener
+            }
+            reviewBtn.isEnabled = false
+            reviewBtn.text = "Reviewing with " + (AiTuner.provider(prefs)?.label ?: "AI") + "…"
+            actions.removeAllViews()
+            result.visibility = View.GONE
+            io.execute {
+                val outcome = try {
+                    Result.success(AiTuner.review(prefs, snap))
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                runOnUiThread {
+                    reviewBtn.isEnabled = true
+                    reviewBtn.text = "Review my typing now"
+                    outcome.onSuccess { showAdvice(it, snap) }
+                    outcome.onFailure {
+                        result.text = "Review failed: " + (it.message ?: "error")
+                        result.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+
+        // what an automatic review left: its last word, and size / shape ideas waiting for a tap
+        val last = TextView(this).apply { textSize = 12.5f; setTextColor(textDim); setPadding(0, dp(6), 0, 0) }
+        c.addView(last)
+        val pending = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(pending)
+        refreshers.add {
+            last.text = prefs.aiLastResult
+            last.visibility = if (prefs.aiLastResult.isBlank()) View.GONE else View.VISIBLE
+            pending.removeAllViews()
+            val ideas = AiTuner.decodeSettings(prefs.aiPendingSettings)
+            if (ideas.isNotEmpty()) {
+                hint(pending, "Suggested by the last review: " + ideas.entries.joinToString(", ") { settingLabel(it.key) + " " + it.value })
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(smallButton("Apply") {
+                    AiTuner.applySettings(prefs, ideas)
+                    prefs.aiPendingSettings = ""
+                    toast("Applied - the keyboard re-fits its layout")
+                    recreate()
+                })
+                row.addView(smallButton("Dismiss") {
+                    prefs.aiPendingSettings = ""
+                    refreshers.forEach { it() }
+                })
+                pending.addView(row)
+            }
+        }
+
+        // full transparency: exactly what would be sent
+        val sent = TextView(this).apply {
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(textDim)
+            setPadding(0, dp(4), 0, dp(4))
+            visibility = View.GONE
+            setTextIsSelectable(true)
+        }
+        c.addView(linkButtonAction("Show what gets sent") {
+            if (sent.visibility == View.VISIBLE) {
+                sent.visibility = View.GONE
+            } else {
+                sent.text = try { TuneAdvisor.payload(engineHere().reviewSnapshot()) } catch (_: Exception) { "Could not read this screen's layout" }
+                sent.visibility = View.VISIBLE
+            }
+        })
+        c.addView(sent)
+    }
+
+    private fun settingLabel(k: String) = when (k) {
+        "keyScale" -> "Key size"
+        "keyHeight" -> "Key height"
+        "sculpt" -> "Shape"
+        "splitRows" -> "Split rows"
+        else -> k
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private fun buildUpdates() {
+        section("Updates")
+        val c = card()
+        updatesCard = c
+        val installed = Updater.installedBuild(this)
+        c.addView(TextView(this).apply {
+            text = "Installed: build $installed"
+            textSize = 15f
+            setTextColor(textMain)
+        })
+        val status = TextView(this).apply { textSize = 13.5f; setTextColor(textDim); setPadding(0, dp(4), 0, dp(2)) }
+        val notes = TextView(this).apply {
+            textSize = 13f
+            setTextColor(textMain)
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, dp(2), 0, dp(4))
+            visibility = View.GONE
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(accent)
+        }
+        c.addView(status)
+        c.addView(notes)
+        c.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        val action = button("Check for updates") {}
+        c.addView(action)
+
+        var latest: Updater.Release? = null
+        var busy = false
+
+        fun render() {
+            val r = latest
+            val newer = r != null && UpdateCheck.isNewer(r.build, installed)
+            action.isEnabled = !busy
+            action.text = when {
+                busy -> action.text
+                newer && !Updater.canInstall(this) -> "Allow Crescent to install updates"
+                newer -> "Download and install build ${r!!.build}"
+                else -> "Check for updates"
+            }
+            if (newer && !busy) {
+                val wn = UpdateCheck.whatsNew(r!!.notes)
+                notes.text = if (wn.isNotBlank()) "What's new:\n$wn" else ""
+                notes.visibility = if (wn.isNotBlank()) View.VISIBLE else View.GONE
+            } else if (!newer) {
+                notes.visibility = View.GONE
+            }
+        }
+
+        fun check() {
+            if (busy) return
+            busy = true
+            action.text = "Checking…"
+            status.text = "Looking for a newer build…"
+            render()
+            io.execute {
+                val got = try { Result.success(Updater.fetchLatest()) } catch (e: Exception) { Result.failure(e) }
+                runOnUiThread {
+                    busy = false
+                    prefs.updateLastCheck = System.currentTimeMillis()
+                    got.onSuccess { r ->
+                        latest = r
+                        if (UpdateCheck.isNewer(r.build, installed)) {
+                            prefs.updateAvailableBuild = r.build
+                            status.text = "Build ${r.build} is available."
+                        } else {
+                            status.text = "You have the newest build."
+                        }
+                    }
+                    got.onFailure { status.text = "Couldn't check: " + (it.message ?: "no connection") }
+                    render()
+                }
+            }
+        }
+        checkUpdateNow = { check() }
+
+        fun installLatest() {
+            val r = latest ?: return
+            if (!Updater.canInstall(this)) {
+                status.text = "Allow Crescent to install updates, then come back and tap again."
+                try { startActivity(Updater.allowInstallIntent(this)) } catch (_: Exception) {}
+                return
+            }
+            busy = true
+            action.text = "Downloading…"
+            bar.progress = 0
+            bar.visibility = View.VISIBLE
+            prefs.updateStatus = ""
+            render()
+            io.execute {
+                val outcome = try {
+                    val apk = Updater.download(this, r, { p -> runOnUiThread { bar.progress = p } }, { isDestroyed })
+                    Updater.verify(this, apk)?.let { throw java.io.IOException(it) }
+                    runOnUiThread { status.text = "Installing - confirm on the next screen. Crescent restarts when it's done." }
+                    Updater.install(this, apk)
+                    null
+                } catch (e: Exception) {
+                    e.message ?: "error"
+                }
+                runOnUiThread {
+                    busy = false
+                    bar.visibility = View.GONE
+                    if (outcome != null) status.text = "Update failed: $outcome"
+                    render()
+                }
+            }
+        }
+
+        action.setOnClickListener {
+            val r = latest
+            if (r != null && UpdateCheck.isNewer(r.build, installed)) installLatest() else check()
+        }
+        switchRow(c, "Check for updates automatically",
+            "Looks at Crescent's GitHub releases about twice a day and mentions a new build on the keyboard.",
+            { prefs.autoUpdateCheck }) { prefs.autoUpdateCheck = it }
+        c.addView(linkButton("Open the release page", Updater.PAGE))
+        refreshers.add {
+            if (prefs.updateStatus.isNotBlank() && !busy) status.text = prefs.updateStatus
+            render()
+        }
+        // a quiet check when the page opens, if the last one was a while ago
+        if (prefs.autoUpdateCheck && System.currentTimeMillis() - prefs.updateLastCheck > 60 * 60 * 1000L) check()
+        else if (prefs.updateAvailableBuild > installed) status.text = "Build ${prefs.updateAvailableBuild} is available - tap Check to get it."
     }
 
     // ------------------------------------------------------------------ state helpers
@@ -615,6 +1007,14 @@ class SettingsActivity : Activity() {
         setOnClickListener {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
         }
+    }
+
+    private fun linkButtonAction(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 14f
+        setTextColor(accent)
+        setPadding(0, dp(8), 0, dp(4))
+        setOnClickListener { onClick() }
     }
 
     private fun statusRow(parent: LinearLayout, label: String, done: () -> Boolean, action: String, onClick: () -> Unit) {

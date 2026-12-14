@@ -1,0 +1,273 @@
+package com.garrietta.crescent.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The AI layout review: what an AI model (Gemini or a Groq / OpenAI-compatible model) is told
+ * about this person's typing, and how its answer is read.
+ *
+ * <p>The model only ever sees layout geometry and per-key statistics (where taps land relative
+ * to each key, how spread out they are, how often a key is missed and onto which neighbour,
+ * swipe outcome rates). Never text, never words.
+ *
+ * <p>It answers in a strict line protocol ({@code SUMMARY}, {@code MOVE}, {@code SET},
+ * {@code SPLIT}). Every line is validated: unknown keys, keys without enough evidence, and
+ * out-of-range values are dropped or clamped, so a confused or adversarial reply can only ever
+ * nudge keys by a small, undoable amount. Pure Java, no Android types.
+ */
+public final class TuneAdvisor {
+    private TuneAdvisor() {}
+
+    /** Keys need this many recent taps before the model may move them. */
+    public static final double MIN_TAPS = 12;
+    /** At most this many key moves per review. */
+    public static final int MAX_MOVES = 10;
+    /** Largest move per key per review, mm (also capped at 15% of the key pitch). */
+    public static final double MAX_MOVE_MM = 1.2;
+    /** Largest change per review of keyScale / keyHeight, and of sculpt. */
+    public static final double MAX_SCALE_STEP = 0.10, MAX_SCULPT_STEP = 0.30;
+
+    /** One key as the model sees it (display mm, x right, y up). */
+    public static final class KeyInfo {
+        public String slot;
+        public char label;
+        /** 0 left thumb, 1 right thumb, -1 either (full-width / one-thumb). */
+        public int half = -1;
+        public double x, y, w, h, rotDeg;
+        public double taps;
+        /** Mean offset of taps from the key centre, mm. */
+        public double aimDx, aimDy;
+        /** Root-mean-square distance of taps from their own mean, mm. */
+        public double spread;
+        /** Strain at this key relative to the thumb's average (1 = average; NaN unknown). */
+        public double strain = Double.NaN;
+        public double missRate;
+        public String missedMostTo;
+        public double missedMostRate;
+    }
+
+    /** Everything the model is shown for one posture and layout. */
+    public static final class Snapshot {
+        public String posture = "";
+        public String mode = "";
+        public double pitchX, pitchY, keyScale = 1, keyHeight = 1, sculpt = 1;
+        /** Letters per row typed by the left thumb (split only), else null. */
+        public int[] splitRows;
+        public double letters, accuracy = Double.NaN, swipes, swipeAccuracy = Double.NaN;
+        public final List<KeyInfo> keys = new ArrayList<>();
+
+        public KeyInfo key(String slot) {
+            for (KeyInfo k : keys) if (k.slot.equals(slot)) return k;
+            return null;
+        }
+    }
+
+    /** What the review decided, after validation. */
+    public static final class Advice {
+        public String summary = "";
+        /** slot -> {dx, dy} mm, already clamped. */
+        public final Map<String, double[]> moves = new LinkedHashMap<>();
+        /** "keyScale" / "keyHeight" / "sculpt" -> new value, already clamped. */
+        public final Map<String, Double> settings = new LinkedHashMap<>();
+        /** New letters-per-row for the left thumb (split), or null. */
+        public int[] splitRows;
+        /** Lines that were not understood or not allowed (for the log). */
+        public final List<String> dropped = new ArrayList<>();
+
+        public boolean isEmpty() {
+            return moves.isEmpty() && settings.isEmpty() && splitRows == null;
+        }
+    }
+
+    // ------------------------------------------------------------------ prompt
+
+    public static String systemPrompt() {
+        return "You are the layout tuner of Crescent, an ergonomic thumb keyboard whose keys are fitted to the "
+                + "person's thumbs and keep adapting as they type. You get one layout's geometry and recent "
+                + "per-key typing statistics (no text is ever included). Decide small, well-justified "
+                + "adjustments that make typing more accurate and comfortable.\n"
+                + "Units: millimetres; x grows to the right, y grows upward. aim_dx/aim_dy is where taps land "
+                + "on average relative to the key centre; spread is how scattered they are; miss% is how often "
+                + "a tap meant for the key landed elsewhere, and most_missed_to names the key it landed on "
+                + "instead; strain above 1 means the spot is harder than average for that thumb.\n"
+                + "Guidance: move a key toward a consistent aim offset; move it away from a neighbour it is "
+                + "often confused with; leave keys with few taps or small offsets alone; prefer moving few keys. "
+                + "Only suggest a size or shape setting when the whole layout clearly needs it.\n"
+                + "Reply with lines in exactly this format and nothing else:\n"
+                + "SUMMARY <one or two plain sentences for the person>\n"
+                + "MOVE <slot> <dx_mm> <dy_mm>   (at most " + MAX_MOVES + " lines; |move| <= "
+                + MAX_MOVE_MM + " mm; only keys with at least " + (int) MIN_TAPS + " taps)\n"
+                + "SET keyScale <0.80-1.30>   (optional; changes key size)\n"
+                + "SET keyHeight <0.85-1.25>  (optional; changes row height)\n"
+                + "SET sculpt <0.00-1.60>     (optional; 0 = plain grid, higher = keys fanned around the thumb)\n"
+                + "SPLIT <top> <home> <bottom> (optional, split layouts only; letters per row typed by the left thumb)\n"
+                + "If nothing should change, reply with only a SUMMARY line.";
+    }
+
+    /** The statistics table sent as the user message. */
+    public static String payload(Snapshot s) {
+        StringBuilder b = new StringBuilder();
+        b.append("posture=").append(s.posture).append(" mode=").append(s.mode)
+                .append(String.format(Locale.US, " pitch=%.2fx%.2f keyScale=%.2f keyHeight=%.2f sculpt=%.2f",
+                        s.pitchX, s.pitchY, s.keyScale, s.keyHeight, s.sculpt));
+        if (s.splitRows != null && s.splitRows.length == 3) {
+            b.append(" splitRows=").append(s.splitRows[0]).append(',').append(s.splitRows[1]).append(',').append(s.splitRows[2]);
+        }
+        b.append('\n');
+        b.append(String.format(Locale.US, "recent letters=%.0f accuracy=%s swipes=%.0f swipe_first_choice=%s%n",
+                s.letters, pct(s.accuracy), s.swipes, pct(s.swipeAccuracy)));
+        b.append("slot label half x y w h rot taps aim_dx aim_dy spread miss% most_missed_to strain\n");
+        for (KeyInfo k : s.keys) {
+            String half = k.half == 0 ? "L" : k.half == 1 ? "R" : "-";
+            String to = k.missedMostTo == null ? "-"
+                    : String.format(Locale.US, "%s(%.0f%%)", k.missedMostTo, 100 * k.missedMostRate);
+            b.append(String.format(Locale.US, "%s %c %s %.1f %.1f %.1f %.1f %.0f %.0f %+.2f %+.2f %.2f %.1f %s %s%n",
+                    k.slot, k.label == 0 ? '?' : k.label, half, k.x, k.y, k.w, k.h, k.rotDeg, k.taps,
+                    k.aimDx, k.aimDy, k.spread, 100 * k.missRate, to,
+                    Double.isNaN(k.strain) ? "-" : String.format(Locale.US, "%.2f", k.strain)));
+        }
+        return b.toString();
+    }
+
+    private static String pct(double v) {
+        return Double.isNaN(v) ? "-" : String.format(Locale.US, "%.1f%%", 100 * v);
+    }
+
+    // ------------------------------------------------------------------ reading the answer
+
+    /** Reads and validates a reply against the snapshot it answers. */
+    public static Advice parse(String reply, Snapshot s) {
+        Advice a = new Advice();
+        if (reply == null) return a;
+        double maxMove = Math.min(MAX_MOVE_MM, s.pitchX > 0 ? 0.15 * s.pitchX : MAX_MOVE_MM);
+        for (String raw : reply.split("\n")) {
+            String line = clean(raw);
+            if (line.isEmpty()) continue;
+            String[] p = line.split("\\s+");
+            String kw = p[0].toUpperCase(Locale.US);
+            if (kw.equals("SET")) p = line.replace('=', ' ').replace(':', ' ').trim().split("\\s+"); // "SET keyScale=1.05"
+            try {
+                switch (kw) {
+                    case "SUMMARY":
+                        if (a.summary.isEmpty()) a.summary = line.substring(p[0].length()).trim();
+                        break;
+                    case "MOVE": {
+                        if (p.length < 4) { a.dropped.add(line); break; }
+                        KeyInfo k = resolve(s, p[1]);
+                        double dx = num(p[2]), dy = num(p[3]);
+                        if (k == null || k.taps < MIN_TAPS || Double.isNaN(dx) || Double.isNaN(dy)
+                                || a.moves.containsKey(k.slot) || a.moves.size() >= MAX_MOVES) {
+                            a.dropped.add(line);
+                            break;
+                        }
+                        double m = Math.hypot(dx, dy);
+                        if (m < 0.05) break; // nothing worth moving
+                        if (m > maxMove) { dx *= maxMove / m; dy *= maxMove / m; }
+                        a.moves.put(k.slot, new double[]{dx, dy});
+                        break;
+                    }
+                    case "SET": {
+                        if (p.length < 3) { a.dropped.add(line); break; }
+                        String name = settingName(p[1]);
+                        double v = num(p[2]);
+                        if (name == null || Double.isNaN(v)) { a.dropped.add(line); break; }
+                        double cur, lo, hi, step;
+                        switch (name) {
+                            case "keyScale": cur = s.keyScale; lo = 0.80; hi = 1.30; step = MAX_SCALE_STEP; break;
+                            case "keyHeight": cur = s.keyHeight; lo = 0.85; hi = 1.25; step = MAX_SCALE_STEP; break;
+                            default: cur = s.sculpt; lo = 0.0; hi = 1.60; step = MAX_SCULPT_STEP; break;
+                        }
+                        double nv = Math.max(lo, Math.min(hi, Math.max(cur - step, Math.min(cur + step, v))));
+                        nv = Math.round(nv * 100) / 100.0;
+                        if (Math.abs(nv - cur) >= 0.01) a.settings.put(name, nv);
+                        break;
+                    }
+                    case "SPLIT": {
+                        if (p.length < 4 || s.splitRows == null || s.splitRows.length != 3) { a.dropped.add(line); break; }
+                        int[] rows = {(int) Math.round(num(p[1])), (int) Math.round(num(p[2])), (int) Math.round(num(p[3]))};
+                        int[] lo = {2, 2, 1}, hi = {8, 7, 6};
+                        boolean changed = false;
+                        for (int i = 0; i < 3; i++) {
+                            int cur = s.splitRows[i];
+                            int v = Math.max(lo[i], Math.min(hi[i], Math.max(cur - 1, Math.min(cur + 1, rows[i]))));
+                            rows[i] = v;
+                            if (v != cur) changed = true;
+                        }
+                        if (changed) a.splitRows = rows;
+                        break;
+                    }
+                    default:
+                        a.dropped.add(line);
+                }
+            } catch (RuntimeException e) {
+                a.dropped.add(line);
+            }
+        }
+        if (a.summary.length() > 280) a.summary = a.summary.substring(0, 277) + "...";
+        return a;
+    }
+
+    /** A key named by slot ("r0c2"), slot/letter ("r0c2/e", "r0c2(e)") or a letter on one key only ("e"). */
+    static KeyInfo resolve(Snapshot s, String name) {
+        String t = name.trim();
+        int cut = t.length();
+        for (char c : new char[]{'/', '('}) {
+            int i = t.indexOf(c);
+            if (i > 0) cut = Math.min(cut, i);
+        }
+        KeyInfo k = s.key(t.substring(0, cut));
+        if (k != null) return k;
+        if (t.length() == 1 && Character.isLetter(t.charAt(0))) {
+            char c = Character.toLowerCase(t.charAt(0));
+            KeyInfo only = null;
+            for (KeyInfo x : s.keys) {
+                if (x.label != c) continue;
+                if (only != null) return null; // on both halves: ambiguous
+                only = x;
+            }
+            return only;
+        }
+        return null;
+    }
+
+    /** Strips list markers, code fences and stray punctuation models like to add. */
+    private static String clean(String raw) {
+        String t = raw.trim();
+        if (t.startsWith("```")) return "";
+        while (!t.isEmpty() && (t.charAt(0) == '-' || t.charAt(0) == '*' || t.charAt(0) == '`' || t.charAt(0) == '>')) {
+            t = t.substring(1).trim();
+        }
+        while (t.endsWith("`")) t = t.substring(0, t.length() - 1).trim();
+        // "SUMMARY:" / "MOVE:" -> keyword then a space
+        int sp = t.indexOf(' ');
+        String head = sp < 0 ? t : t.substring(0, sp);
+        if (head.endsWith(":")) t = head.substring(0, head.length() - 1) + (sp < 0 ? "" : t.substring(sp));
+        return t;
+    }
+
+    private static String settingName(String s) {
+        String t = s.replace(":", "").replace("=", "").toLowerCase(Locale.US);
+        switch (t) {
+            case "keyscale": return "keyScale";
+            case "keyheight": return "keyHeight";
+            case "sculpt": return "sculpt";
+            default: return null;
+        }
+    }
+
+    /** "+0.4", "-0.3mm", "0,5" -> double; NaN when it is not a number. */
+    static double num(String s) {
+        String t = s.trim().toLowerCase(Locale.US).replace("mm", "").replace(",", ".").replace("+", "");
+        if (t.endsWith(";") || t.endsWith(".")) t = t.substring(0, t.length() - 1);
+        try {
+            double v = Double.parseDouble(t);
+            return Double.isInfinite(v) ? Double.NaN : v;
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+}

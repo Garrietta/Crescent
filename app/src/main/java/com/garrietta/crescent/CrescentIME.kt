@@ -46,6 +46,9 @@ import com.garrietta.crescent.core.NextLetter
 import com.garrietta.crescent.core.Phrases
 import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.core.SwipeDecoder
+import com.garrietta.crescent.core.SwipeMemory
+import com.garrietta.crescent.core.TuneAdvisor
+import com.garrietta.crescent.core.TypingStats
 import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.core.WordLearner
 import com.garrietta.crescent.dictation.Dictation
@@ -57,6 +60,12 @@ import kotlin.math.abs
 private const val LEARN_DELAY_MS = 130L
 /** This person's learned next words and shortcuts, and imports waiting to be taken in. */
 private const val PHRASES_FILE = "phrases.txt"
+/** A swiped word deleted and replaced within this long teaches the swipe what was meant. */
+private const val SWIPE_FIX_WINDOW_MS = 45_000L
+
+/** Learned swipe habits, one file per layout class ("split" or "single"). */
+internal fun swipeMemoryFile(ctx: Context, cls: String) = java.io.File(ctx.filesDir, "swipe_$cls.txt")
+internal val SWIPE_CLASSES = listOf("split", "single")
 /** Height of an autofill chip on the toolbar. */
 private const val INLINE_CHIP_DP = 38f
 const val PHRASES_IMPORT_FILE = "phrases_import.txt"
@@ -92,6 +101,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private var panelOpen = false
     private val main = Handler(Looper.getMainLooper())
     private val bg = Executors.newSingleThreadExecutor()
+    /** Network work (AI layout review, update checks), so swipes on [bg] never wait on it. */
+    private val net = Executors.newSingleThreadExecutor()
 
     // language data (loaded in the background)
     @Volatile private var dict: WordDict? = null
@@ -145,10 +156,33 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     private var shownIsSwipe = false
     private var cachedWord = ""
     private var cachedAuto: Corrector.Candidate? = null
-    /** The last swiped word (as committed) and its alternatives, while the cursor is still right after it. */
-    private data class Swiped(val word: String, val options: List<String>)
+    /** A swipe's path with the keys it was drawn over, kept until it is known what it meant. */
+    private class SwipeTrace(val path: FloatArray, val keys: Map<Char, FloatArray>, val keyW: Float, val cls: String)
+    /** A swiped word that was deleted: whatever replaces it is what the swipe meant. */
+    private class SwipeFix(val trace: SwipeTrace, val rejected: String, val at: Long)
+    /**
+     * The last swiped word (as committed) and its alternatives, while the cursor is still right
+     * after it; [offered] is the decoder's first choice, [settled] once it has been learned from.
+     */
+    private data class Swiped(
+        val word: String,
+        val options: List<String>,
+        val trace: SwipeTrace? = null,
+        val offered: String = word,
+        val settled: Boolean = false,
+        val fixes: List<SwipeFix> = emptyList(),
+    )
     private var swiped: Swiped? = null
     private var swipeSeq = 0
+    private var swipeFixes: List<SwipeFix> = emptyList()
+    // learned swipe habits for the layout class in use; touched on [bg] only
+    private var swipeMemory: SwipeMemory? = null
+    private var swipeMemoryClass = ""
+    private var swipeMemoryVersion = -1
+    private var swipeMemoryDirty = false
+    /** An AI review that came back while the keyboard was showing, with the layout it looked at. */
+    private var pendingAdvice: Pair<TuneAdvisor.Advice, Array<Placed>>? = null
+    private var noticeIsUpdate = false
 
     // clipboard
     private var clipText: String? = null
@@ -209,7 +243,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         dictation.release()
         sensors.stop()
         engine.save()
-        bg.shutdownNow()
+        bg.execute { saveSwipeMemory() }
+        bg.shutdown()
+        net.shutdownNow()
         super.onDestroy()
     }
 
@@ -264,6 +300,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         swiped = null
+        swipeFixes = emptyList()
         val pid = Posture.current(this).id
         reserveMm = prefs.reserveMm(pid).toDouble()
         bottomGapMm = prefs.bottomGapMm(pid)
@@ -290,8 +327,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             val n = pendingNotice
             pendingNotice = null
             noticeIsUndo = n != null
+            noticeIsUpdate = false
             v.setNotice(n)
             if (n != null) main.postDelayed({ if (noticeIsUndo) { noticeIsUndo = false; kv?.setNotice(null) } }, 6000)
+            else offerUpdate(v)
         }
         sensors.start()
         updateShiftAuto()
@@ -305,6 +344,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        // a swiped word still standing when the keyboard goes was kept
+        settleSwipe()
         currentInputConnection?.let { rememberEmail(it) }
         savePhrases()
         dictation.cancel()
@@ -314,9 +355,19 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         // hidden, not moving on: the chips go with the keyboard (Android sends them again when
         // it comes back); moving to another field clears them in onFinishInput
         if (!finishingInput) clearInline()
-        // Between typing sessions is the only time the visible layout may move.
-        val moved = try { engine.tuneIfDue() } catch (_: Exception) { 0 }
-        if (moved > 0) pendingNotice = "Fit tuned: $moved keys nudged · tap to undo"
+        // Between typing sessions is the only time the visible layout may move. An AI review that
+        // came back while typing goes first (instead of the everyday tune, so Undo undoes it).
+        val advice = pendingAdvice
+        pendingAdvice = null
+        val aiMoved = if (advice != null && advice.second === engine.layout) {
+            try { engine.applyAdvice(advice.first.moves) } catch (_: Exception) { 0 }
+        } else 0
+        if (aiMoved > 0) {
+            pendingNotice = "AI review moved $aiMoved keys · tap to undo"
+        } else {
+            val moved = try { engine.tuneIfDue() } catch (_: Exception) { 0 }
+            if (moved > 0) pendingNotice = "Fit tuned: $moved keys nudged · tap to undo"
+        }
         later {
             learner.breakWord()
             learnFrom(learner.flush())
@@ -324,7 +375,164 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             engine.refitShapes(bg) { lastPushedLayout = null }
             engine.save()
         }
+        bg.execute { saveSwipeMemory() }
+        maybeReview()
+        maybeCheckUpdate()
         revert = null
+    }
+
+    // ------------------------------------------------------------------ swipe learning
+
+    private fun swipeClass(): String = if (engine.mode == Mode.SPLIT) "split" else "single"
+
+    /** Swipes are learned from everywhere except passwords, incognito fields and the typing test. */
+    private fun canLearnSwipes(): Boolean = prefs.swipeLearning && canTrack()
+
+    /** Behaviour counts are kept everywhere except passwords, incognito fields and the typing test. */
+    private fun canTrack(): Boolean = !noLearning && !isPassword && !training
+
+    /** The learned swipe habits for [cls], loaded on first use ([bg] only). */
+    private fun memoryFor(cls: String): SwipeMemory {
+        val ver = prefs.swipeMemoryVersion
+        val cur = swipeMemory
+        if (cur != null && cls == swipeMemoryClass && ver == swipeMemoryVersion) return cur
+        // switching class: keep what was learned (unless Settings just forgot everything)
+        if (cur != null && swipeMemoryDirty && ver == swipeMemoryVersion) writeSwipeMemory(swipeMemoryClass, cur)
+        val m = try {
+            val f = swipeMemoryFile(this, cls)
+            if (f.exists()) SwipeMemory.load(f.readText()) else SwipeMemory()
+        } catch (_: Exception) {
+            SwipeMemory()
+        }
+        swipeMemory = m
+        swipeMemoryClass = cls
+        swipeMemoryVersion = ver
+        swipeMemoryDirty = false
+        return m
+    }
+
+    private fun saveSwipeMemory() {
+        val m = swipeMemory ?: return
+        if (!swipeMemoryDirty || prefs.swipeMemoryVersion != swipeMemoryVersion) return
+        writeSwipeMemory(swipeMemoryClass, m)
+        swipeMemoryDirty = false
+    }
+
+    private fun writeSwipeMemory(cls: String, m: SwipeMemory) {
+        try {
+            val f = swipeMemoryFile(this, cls)
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeText(m.save())
+            if (!tmp.renameTo(f)) {
+                f.writeText(m.save())
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Teaches the swipe memory, on [bg] (where decoding reads it). */
+    private fun learnSwipe(trace: SwipeTrace, word: String, rejected: String?, strong: Boolean) {
+        val now = System.currentTimeMillis()
+        bg.execute {
+            try {
+                if (memoryFor(trace.cls).learn(word, trace.path, trace.keys, trace.keyW, rejected, strong, now)) swipeMemoryDirty = true
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** [word] is what swipe [sw] meant (and what any swipes deleted before it meant too). */
+    private fun teachSwipe(sw: Swiped, word: String, strong: Boolean) {
+        if (!canLearnSwipes()) return
+        val lower = word.lowercase()
+        val offered = sw.offered.lowercase()
+        sw.trace?.let { learnSwipe(it, lower, if (lower != offered) offered else null, strong || lower != offered) }
+        val now = System.currentTimeMillis()
+        for (f in sw.fixes) if (now - f.at < SWIPE_FIX_WINDOW_MS) learnSwipe(f.trace, lower, f.rejected, true)
+    }
+
+    /** The swiped word before the cursor was kept: learn it as it stands. */
+    private fun settleSwipe() {
+        val sw = swiped ?: return
+        if (sw.settled) return
+        val before = currentInputConnection?.getTextBeforeCursor(sw.word.length, 0)?.toString()
+        if (before != sw.word) return
+        teachSwipe(sw, sw.word, strong = false)
+        if (canTrack()) engine.behavior.swipe(TypingStats.SWIPE_KEPT)
+        swiped = sw.copy(settled = true, fixes = emptyList())
+    }
+
+    // ------------------------------------------------------------------ AI review and updates
+
+    /** Runs the automatic AI layout review when it is switched on, a key is set, and it is due. */
+    private fun maybeReview() {
+        if (!prefs.aiTuneAuto || training || prefs.freeze || !prefs.learning) return
+        if (AiTuner.provider(prefs) == null || engine.layout.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.aiLastRun < AiTuner.AUTO_EVERY_MS || now - prefs.aiLastAttempt < AiTuner.RETRY_MS) return
+        val key = engine.posture.id + "_" + engine.mode.name
+        val taps = engine.model.totalTaps
+        if (taps - prefs.aiTapsAt(key) < AiTuner.AUTO_MIN_TAPS) return
+        val snap = engine.reviewSnapshot()
+        val layoutAt = engine.layout
+        prefs.aiLastAttempt = now
+        net.execute {
+            val advice = try {
+                AiTuner.review(prefs, snap)
+            } catch (e: Exception) {
+                main.post { prefs.aiLastResult = "Automatic review failed: " + (e.message ?: "error") }
+                return@execute
+            }
+            main.post {
+                prefs.aiLastRun = System.currentTimeMillis()
+                prefs.setAiTapsAt(key, taps)
+                if (advice.settings.isNotEmpty() || advice.splitRows != null) prefs.aiPendingSettings = AiTuner.encodeSettings(advice)
+                val when_ = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    .format(java.util.Date())
+                val summary = advice.summary.ifBlank { "no changes needed" }
+                when {
+                    advice.moves.isEmpty() -> prefs.aiLastResult = "Automatic review ($when_): $summary"
+                    engine.layout !== layoutAt -> prefs.aiLastResult = "Automatic review ($when_): the layout changed meanwhile, nothing applied"
+                    isInputViewShown -> {
+                        // never move keys under the thumbs: applied when the keyboard next hides
+                        pendingAdvice = Pair(advice, layoutAt)
+                        prefs.aiLastResult = "Automatic review ($when_): $summary"
+                    }
+                    else -> {
+                        val moved = try { engine.applyAdvice(advice.moves) } catch (_: Exception) { 0 }
+                        if (moved > 0) pendingNotice = "AI review moved $moved keys · tap to undo"
+                        prefs.aiLastResult = "Automatic review ($when_): $summary" + if (moved > 0) " ($moved keys moved)" else ""
+                    }
+                }
+            }
+        }
+    }
+
+    /** Looks for a newer build on GitHub now and then (Settings can switch it off). */
+    private fun maybeCheckUpdate() {
+        if (!prefs.autoUpdateCheck) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.updateLastCheck < Updater.CHECK_EVERY_MS) return
+        prefs.updateLastCheck = now
+        net.execute {
+            try {
+                val r = Updater.fetchLatest()
+                if (UpdateCheck.isNewer(r.build, Updater.installedBuild(this))) prefs.updateAvailableBuild = r.build
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Mentions a newer build once, in the notice spot; tapping it opens the update in Settings. */
+    private fun offerUpdate(v: KeyboardView) {
+        val b = prefs.updateAvailableBuild
+        if (!prefs.autoUpdateCheck || b <= prefs.updateNotifiedBuild || isPassword || training) return
+        if (!UpdateCheck.isNewer(b, Updater.installedBuild(this))) return
+        prefs.updateNotifiedBuild = b
+        noticeIsUpdate = true
+        v.setNotice("Crescent build $b is ready · tap to update")
+        main.postDelayed({ if (noticeIsUpdate) { noticeIsUpdate = false; kv?.setNotice(null) } }, 8000)
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
@@ -721,6 +929,15 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     /** A word just ended: [typed] as it was before any correction, [result] what's in the text now. */
     private fun wordDone(typed: String, result: String) {
         learnPhrase(typed, result)
+        if (swipeFixes.isNotEmpty()) {
+            // typed in place of swiped words that were deleted: that is what they meant
+            val now = System.currentTimeMillis()
+            val fixes = swipeFixes
+            swipeFixes = emptyList()
+            if (canLearnSwipes() && result.isNotEmpty()) {
+                for (f in fixes) if (now - f.at < SWIPE_FIX_WINDOW_MS) learnSwipe(f.trace, result.lowercase(), f.rejected, true)
+            }
+        }
         if (training || isPassword || typed.isEmpty()) return
         val d = dict
         val lower = result.lowercase()
@@ -842,6 +1059,12 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             val before = ic.getTextBeforeCursor(sw.word.length, 0)?.toString()
             if (before == sw.word) {
                 ic.deleteSurroundingText(sw.word.length, 0)
+                // whatever replaces it (swiped again or typed) is what this swipe meant
+                val trace = sw.trace
+                if (canTrack()) engine.behavior.swipe(TypingStats.SWIPE_REDONE)
+                if (trace != null && canLearnSwipes()) {
+                    swipeFixes = (sw.fixes + SwipeFix(trace, sw.word.lowercase(), System.currentTimeMillis())).takeLast(3)
+                }
                 later { learner.breakWord() }
                 autoSpace = false
                 revert = null
@@ -876,14 +1099,22 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
     override fun onSwipe(path: FloatArray, keys: Map<Char, FloatArray>, keyW: Float) {
         val dec = swipeDecoder ?: return
         val seq = ++swipeSeq
+        val trace = SwipeTrace(path, keys, keyW, swipeClass())
+        val personal = prefs.swipeLearning
         bg.execute {
-            val words = try { dec.decode(path, keys, keyW, 4) } catch (_: Exception) { emptyList() }
-            main.post { if (seq == swipeSeq) commitSwipe(words) }
+            val words = try {
+                dec.decode(path, keys, keyW, 4, if (personal) memoryFor(trace.cls) else null)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            main.post { if (seq == swipeSeq) commitSwipe(words, trace) }
         }
     }
 
-    private fun commitSwipe(found: List<String>) {
+    private fun commitSwipe(found: List<String>, trace: SwipeTrace?) {
         val ic = currentInputConnection ?: return
+        // the swiped word before this one was kept
+        settleSwipe()
         if (found.isEmpty()) {
             kv?.setNotice("No word matched that swipe")
             main.postDelayed({ kv?.setNotice(null) }, 1500)
@@ -910,7 +1141,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         ic.endBatchEdit()
         autoSpace = false
         revert = null
-        swiped = Swiped(word, options)
+        swiped = Swiped(word, options, trace, word, fixes = swipeFixes)
+        swipeFixes = emptyList()
         later { learner.breakWord() }
         shiftKey.typed()
         kv?.shift = shift
@@ -937,6 +1169,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
         var t = raw
         if (fromShiftable && shift != KeyboardView.ShiftState.OFF && t.length == 1) t = t.uppercase()
         val c = t.firstOrNull()
+        settleSwipe()
         ic.beginBatchEdit()
         if (swiped != null && c != null && c.isLetterOrDigit()) ic.commitText(" ", 1)
         swiped = null
@@ -966,6 +1199,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     private fun typeSpace() {
         val ic = currentInputConnection ?: return
+        settleSwipe()
         swiped = null
         val now = SystemClock.uptimeMillis()
         ic.beginBatchEdit()
@@ -993,6 +1227,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
 
     private fun pressEnter() {
         val ic = currentInputConnection ?: return
+        settleSwipe()
         swiped = null
         val info = currentInputEditorInfo
         autoSpace = false
@@ -1233,7 +1468,17 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
             ic.commitText(choice, 1)
             ic.endBatchEdit()
-            swiped = swiped?.copy(word = choice)
+            val sw = swiped
+            if (sw != null && !sw.settled) {
+                // picked from the row: what this swipe (and any it replaced) meant
+                val changed = !choice.equals(sw.offered, ignoreCase = true)
+                teachSwipe(sw, choice, strong = changed)
+                if (canTrack()) engine.behavior.swipe(if (changed) TypingStats.SWIPE_PICKED else TypingStats.SWIPE_KEPT)
+            } else if (sw != null && !choice.equals(sw.word, ignoreCase = true) && canLearnSwipes()) {
+                // picked again: the earlier pick was wrong too
+                sw.trace?.let { learnSwipe(it, choice.lowercase(), sw.word.lowercase(), true) }
+            }
+            swiped = sw?.copy(word = choice, settled = true, fixes = emptyList())
             afterEdit()
             return
         }
@@ -1656,6 +1901,11 @@ class CrescentIME : InputMethodService(), KeyboardView.Listener, Dictation.Host 
             KeyboardView.StripAction.DICT_DONE -> dictation.finish()
             KeyboardView.StripAction.NOTICE -> {
                 kv?.setNotice(null)
+                if (noticeIsUpdate) {
+                    noticeIsUpdate = false
+                    openActivity(SettingsActivity::class.java, SettingsActivity.EXTRA_SHOW_UPDATE)
+                    return
+                }
                 val wasUndo = noticeIsUndo
                 noticeIsUndo = false
                 if (wasUndo && engine.canUndo && engine.undoTune()) {

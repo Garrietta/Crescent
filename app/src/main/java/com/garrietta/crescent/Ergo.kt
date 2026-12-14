@@ -13,6 +13,8 @@ import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbClassifier
 import com.garrietta.crescent.core.ThumbProfile
+import com.garrietta.crescent.core.TuneAdvisor
+import com.garrietta.crescent.core.TypingStats
 import com.garrietta.crescent.core.WordLearner
 import org.json.JSONArray
 import org.json.JSONObject
@@ -212,6 +214,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     private val fitHalf = HashMap<String, Int>()
     /** Key shapes fitted to the typing test's taps; null when there are none. */
     var fitted: KeyFit.Result? = null; private set
+    /** Behaviour tracking for this layout: hits, misses and where they land, swipe outcomes (no text). */
+    var behavior = TypingStats(); private set
 
     val pitchX: Double get() = params.pitchX
     val pitchY: Double get() = params.pitchY
@@ -258,6 +262,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         val o = store.load(posture.id)
         val md = o.optJSONObject("modes")?.optJSONObject(mode.name)
         model = AdaptiveModel(left, right)
+        // behaviour stats outlive re-solves: they describe the person, keyed by slot
+        behavior = TypingStats.load(md?.optString("behavior", null))
         tunes = 0
         prev = null
         base = null
@@ -508,11 +514,13 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             val t = s.tap
             val hit = bySlot[t.slot] ?: continue
             if (!s.miss) {
+                behavior.hit(t.slot)
                 model.recordTap(t.slot, t.x, t.y, hit.x, hit.y, params.pitchX, params.pitchY, t.strain, t.pRight, left, right, s.weight)
                 if (s.weight >= 0.5) keepForShape(hit, t.x, t.y)
                 continue
             }
             val meant = slotForChar(s.intended, t.x)?.let { bySlot[it] } ?: continue
+            behavior.miss(meant.slot, t.slot)
             // a tap that landed far from the key it was for is a slip, not evidence of aim
             if (hypot(meant.x - t.x, meant.y - t.y) > 1.7 * params.pitchX) continue
             if (hypot(meant.x - hit.x, meant.y - hit.y) > 1.7 * params.pitchX) continue
@@ -674,6 +682,126 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         layout = committed
         reexpress(old, committed)
         tunes++
+        behavior.fade(BEHAVIOR_FADE)
+        index()
+        save()
+        return moved
+    }
+
+    // -------------------------------------------------------------- AI layout review
+
+    /**
+     * What the AI review is shown for this layout: geometry and per-key statistics only (see
+     * [TuneAdvisor]); letters label the keys, no text or words are included.
+     */
+    fun reviewSnapshot(): TuneAdvisor.Snapshot {
+        val s = TuneAdvisor.Snapshot()
+        s.posture = posture.id
+        s.mode = mode.name
+        s.pitchX = params.pitchX
+        s.pitchY = params.pitchY
+        s.keyScale = prefs.keyScale.toDouble()
+        s.keyHeight = prefs.keyHeight.toDouble()
+        s.sculpt = prefs.sculpt.toDouble()
+        if (mode == Mode.SPLIT) s.splitRows = prefs.splitRows
+        s.letters = behavior.letters()
+        s.accuracy = behavior.accuracy()
+        s.swipes = behavior.swipes()
+        s.swipeAccuracy = behavior.swipeAccuracy()
+        var strainMean = 0.0
+        var strainN = 0
+        for (q in layout) {
+            val k = model.stats[q.slot] ?: continue
+            if (k.strainN >= 6) { strainMean += k.strainSum / k.strainN; strainN++ }
+        }
+        if (strainN > 0) strainMean /= strainN
+        for (q in layout) {
+            val cap = Pages.letters[q.slot] ?: continue
+            if (cap.kind != KeyKind.CHAR || cap.label.length != 1 || !cap.label[0].isLetter()) continue
+            val ki = TuneAdvisor.KeyInfo()
+            ki.slot = q.slot
+            ki.label = cap.label[0].lowercaseChar()
+            ki.half = if (mode == Mode.SPLIT) q.cluster else -1
+            ki.x = q.x
+            ki.y = q.y
+            ki.w = q.w
+            ki.h = q.h
+            ki.rotDeg = Math.toDegrees(q.rot)
+            val st = model.stats[q.slot]
+            if (st != null && st.n > 0) {
+                ki.taps = st.n
+                ki.aimDx = st.sx / st.n
+                ki.aimDy = st.sy / st.n
+                if (st.vn > 0) {
+                    val vx = st.sxx / st.vn - ki.aimDx * ki.aimDx
+                    val vy = st.syy / st.vn - ki.aimDy * ki.aimDy
+                    ki.spread = kotlin.math.sqrt(kotlin.math.max(0.0, vx + vy))
+                }
+                if (st.strainN >= 6 && strainMean > 0) ki.strain = (st.strainSum / st.strainN) / strainMean
+            }
+            behavior.keys[q.slot]?.let { r ->
+                ki.missRate = r.missRate()
+                val n = r.hits + r.misses
+                r.missedTo.maxByOrNull { it.value }?.let { (to, c) ->
+                    if (n > 0 && c >= 2) {
+                        // slot/letter, e.g. "r0c3/r"
+                        ki.missedMostTo = to + "/" + (Pages.letters[to]?.label ?: "?")
+                        ki.missedMostRate = c / n
+                    }
+                }
+            }
+            s.keys.add(ki)
+        }
+        return s
+    }
+
+    /**
+     * Moves keys by the AI review's (already validated) offsets, through the same solver, step
+     * limit and drift bound as everyday tuning, so it is undoable with [undoTune]. Returns how
+     * many keys moved.
+     */
+    fun applyAdvice(moves: Map<String, DoubleArray>): Int {
+        if (prefs.freeze || layout.isEmpty() || moves.isEmpty()) return 0
+        val baseMap = HashMap<String, Placed>()
+        base?.forEach { baseMap[it.slot] = it }
+        val targets = HashMap<String, DoubleArray>()
+        val lim = AdaptiveModel.MAX_DRIFT * params.pitchX
+        for ((slot, d) in moves) {
+            val q = bySlot[slot] ?: continue
+            if (d.size < 2 || !d[0].isFinite() || !d[1].isFinite()) continue
+            var tx = q.x + d[0]
+            var ty = q.y + d[1]
+            val b = baseMap[slot]
+            if (b != null) {
+                val dx = tx - b.x
+                val dy = ty - b.y
+                val dd = hypot(dx, dy)
+                if (dd > lim) {
+                    tx = b.x + dx * lim / dd
+                    ty = b.y + dy * lim / dd
+                }
+            }
+            targets[slot] = doubleArrayOf(tx, ty)
+        }
+        if (targets.isEmpty()) return 0
+        val solved = LayoutSolver.solve(specs, mode, left, right, model.fieldL, model.fieldR, params, layout, targets)
+        val old = HashMap<String, Placed>()
+        for (q in layout) old[q.slot] = q
+        val pinned = solved.map { q ->
+            val o = old[q.slot]
+            if (o != null && !targets.containsKey(q.slot)) o.copy() else q
+        }.toTypedArray()
+        val committed = model.commit(layout, pinned, params.pitchX)
+        var moved = 0
+        for (q in committed) {
+            val o = old[q.slot] ?: continue
+            if (hypot(q.x - o.x, q.y - o.y) > 0.05) moved++
+        }
+        if (moved == 0) return 0
+        prev = layout
+        layout = committed
+        reexpress(old, committed)
+        tunes++
         index()
         save()
         return moved
@@ -731,6 +859,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             fit.put(k, ErgoStore.fromDoubles(a))
         }
         md.put("fit", fit)
+        md.put("behavior", behavior.save())
         store.saveModeLater(posture.id, mode.name, md)
     }
 
@@ -740,6 +869,8 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         const val FIT_KEEP = 120
         /** Everyday taps between shape refits. */
         const val REFIT_EVERY = 60
+        /** How much behaviour evidence is kept at each tune (older habits fade). */
+        const val BEHAVIOR_FADE = 0.85
 
         fun defaultMode(d: DisplayMm): Mode = if (d.widthMm < 100) Mode.FULL else Mode.SPLIT
 

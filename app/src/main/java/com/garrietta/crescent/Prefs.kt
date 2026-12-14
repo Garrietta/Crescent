@@ -13,6 +13,8 @@ class Prefs(context: Context) {
     private fun setStr(key: String, v: String) = sp.edit().putString(key, v).apply()
     private fun flt(key: String, def: Float) = sp.getFloat(key, def)
     private fun setFlt(key: String, v: Float) = sp.edit().putFloat(key, v).apply()
+    private fun lng(key: String, def: Long) = sp.getLong(key, def)
+    private fun setLng(key: String, v: Long) = sp.edit().putLong(key, v).apply()
 
     // ---- typing
     var haptics: Boolean get() = bool("haptics", true); set(v) = setBool("haptics", v)
@@ -27,6 +29,33 @@ class Prefs(context: Context) {
     var smartTouch: Boolean get() = bool("smartTouch", true); set(v) = setBool("smartTouch", v)
     var swipeTyping: Boolean get() = bool("swipeTyping", true); set(v) = setBool("swipeTyping", v)
     var clipboardHistory: Boolean get() = bool("clipHistory", true); set(v) = setBool("clipHistory", v)
+    /** Learn this person's way of swiping from what they keep, pick or retype (local only). */
+    var swipeLearning: Boolean get() = bool("swipeLearning", true); set(v) = setBool("swipeLearning", v)
+    /** Bumped when Settings forgets the learned swipes, so the keyboard drops its copy too. */
+    var swipeMemoryVersion: Int get() = sp.getInt("swipeMemoryVersion", 0); set(v) = sp.edit().putInt("swipeMemoryVersion", v).apply()
+
+    // ---- AI layout review (uses the Gemini or Groq key from dictation)
+    /** "auto" (Gemini if it has a key, else Groq), "gemini" or "groq". */
+    var aiTuneProvider: String get() = str("aiTuneProvider", "auto"); set(v) = setStr("aiTuneProvider", v)
+    /** Let the review run by itself about once a day and apply its key moves (undoable). */
+    var aiTuneAuto: Boolean get() = bool("aiTuneAuto", false); set(v) = setBool("aiTuneAuto", v)
+    var aiLastRun: Long get() = lng("aiLastRun", 0L); set(v) = setLng("aiLastRun", v)
+    var aiLastAttempt: Long get() = lng("aiLastAttempt", 0L); set(v) = setLng("aiLastAttempt", v)
+    /** One line about the last review, for Settings. */
+    var aiLastResult: String get() = str("aiLastResult", ""); set(v) = setStr("aiLastResult", v)
+    /** Size / shape suggestions from the last automatic review, waiting for a tap in Settings ("name=value;..."). */
+    var aiPendingSettings: String get() = str("aiPendingSettings", ""); set(v) = setStr("aiPendingSettings", v)
+    fun aiTapsAt(key: String): Int = sp.getInt("aiTaps_$key", 0)
+    fun setAiTapsAt(key: String, v: Int) = sp.edit().putInt("aiTaps_$key", v).apply()
+
+    // ---- in-app updates
+    var autoUpdateCheck: Boolean get() = bool("autoUpdateCheck", true); set(v) = setBool("autoUpdateCheck", v)
+    var updateLastCheck: Long get() = lng("updateLastCheck", 0L); set(v) = setLng("updateLastCheck", v)
+    /** Newest build seen on GitHub, and the newest the keyboard already told the person about. */
+    var updateAvailableBuild: Int get() = sp.getInt("updateAvailable", 0); set(v) = sp.edit().putInt("updateAvailable", v).apply()
+    var updateNotifiedBuild: Int get() = sp.getInt("updateNotified", 0); set(v) = sp.edit().putInt("updateNotified", v).apply()
+    /** The installer's last word (error or success), for Settings. */
+    var updateStatus: String get() = str("updateStatus", ""); set(v) = setStr("updateStatus", v)
 
     /** Words the user typed on purpose that the dictionary doesn't know - never autocorrected. */
     fun personalWords(): Set<String> = sp.getStringSet("personal", emptySet()) ?: emptySet()

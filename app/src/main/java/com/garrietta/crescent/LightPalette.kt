@@ -9,18 +9,24 @@ package com.garrietta.crescent
  *
  * Gemini's reworked palette (Dec 13): warm alabaster canvas (not pure white, so white caps and
  * bevels still read), white pebble keys, no dark surfaces except text and icons.
+ *
+ * Dec 14, more separation at a glance: the canvas went from #F7F7F5 to a warm light grey
+ * (#E7E5E0; white keys on it about 1.26:1 instead of 1.07:1), the key outline from #E2E0DB to
+ * #D9D6CF (a little darker than the canvas, so every key edge reads), the drop shadow from 8% to
+ * 14%, and letter tops from #FAF9F7 to #FDFDFC so the keys read white all the way up. Function keys
+ * (#F1F0EC) now sit between the two. The Settings screen keeps its own lighter background.
  */
 val LIGHT_PALETTE = PebblePalette(
-    canvas = 0xFFF7F7F5.toInt(),
-    letterTop = 0xFFFAF9F7.toInt(), letterBottom = 0xFFFFFFFF.toInt(),
+    canvas = 0xFFE7E5E0.toInt(),
+    letterTop = 0xFFFDFDFC.toInt(), letterBottom = 0xFFFFFFFF.toInt(),
     funcTop = 0xFFF1F0EC.toInt(), funcBottom = 0xFFF5F4F1.toInt(),
-    spaceTop = 0xFFFAF9F7.toInt(), spaceBottom = 0xFFFFFFFF.toInt(),
+    spaceTop = 0xFFFDFDFC.toInt(), spaceBottom = 0xFFFFFFFF.toInt(),
     spaceLabel = 0xFF9CA3AF.toInt(), spaceDeboss = 0xFFFFFFFF.toInt(),
-    keyStroke = 0xFFE2E0DB.toInt(),
+    keyStroke = 0xFFD9D6CF.toInt(),
     bevel = 0xFFFFFFFF.toInt(),
-    shadow = 0x142C2620, // #2C2620 at 8%
+    shadow = 0x242C2620, // #2C2620 at 14%
     legend = 0xFF18181B.toInt(), secondary = 0xFF71717A.toInt(), toolbarIcon = 0xFF27272A.toInt(),
-    track = 0xFFFFFFFF.toInt(), trackStroke = 0xFFE2E0DB.toInt(),
+    track = 0xFFFFFFFF.toInt(), trackStroke = 0xFFD9D6CF.toInt(),
     pillFill = 0xFFFFF1EB.toInt(), pillText = KbTheme.ORANGE, pillStroke = KbTheme.ORANGE,
     micIdle = 0xFFFFFFFF.toInt(), micRing = KbTheme.ORANGE, micGlyph = KbTheme.ORANGE,
     micListening = KbTheme.ORANGE, micHalo = 0x59F26422, micListeningGlyph = 0xFFFFFFFF.toInt(),

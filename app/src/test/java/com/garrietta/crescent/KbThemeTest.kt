@@ -119,13 +119,13 @@ class KbThemeTest {
     @Test
     fun lightPaletteIsGeminisReworkedAlabaster() {
         val p = KbTheme.of(ThemeVariant.LIGHT, KbTheme.ORANGE).pebble
-        assertColor("canvas", 0xFFF7F7F5.toInt(), p.canvas)
-        assertColor("letter top", 0xFFFAF9F7.toInt(), p.letterTop)
+        assertColor("canvas", 0xFFE7E5E0.toInt(), p.canvas)
+        assertColor("letter top", 0xFFFDFDFC.toInt(), p.letterTop)
         assertColor("letter bottom", 0xFFFFFFFF.toInt(), p.letterBottom)
         assertColor("func top", 0xFFF1F0EC.toInt(), p.funcTop)
         assertColor("func bottom", 0xFFF5F4F1.toInt(), p.funcBottom)
-        assertColor("stroke", 0xFFE2E0DB.toInt(), p.keyStroke)
-        assertColor("shadow #2C2620 at 8%", 0x142C2620, p.shadow)
+        assertColor("stroke", 0xFFD9D6CF.toInt(), p.keyStroke)
+        assertColor("shadow #2C2620 at 14%", 0x242C2620, p.shadow)
         assertColor("legend", 0xFF18181B.toInt(), p.legend)
         assertColor("pill", 0xFFFFF1EB.toInt(), p.pillFill)
         assertColor("search bevel", 0xFFFF9D6E.toInt(), p.searchBevel)
@@ -139,6 +139,25 @@ class KbThemeTest {
         assertColor("segmented track", 0xFFF2F1EE.toInt(), p.settingsTrack)
         assertColor("switch off track", 0xFFD4D2CC.toInt(), p.switchTrackOff)
         assertFalse(p.dark)
+    }
+
+    @Test
+    fun lightKeysStandOutFromTheCanvasAtAGlance() {
+        val p = LIGHT_PALETTE
+        fun lum(c: Int): Double {
+            fun ch(v: Int): Double { val x = v / 255.0; return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+            return 0.2126 * ch((c shr 16) and 0xFF) + 0.7152 * ch((c shr 8) and 0xFF) + 0.0722 * ch(c and 0xFF)
+        }
+        fun contrast(a: Int, b: Int): Double { val x = lum(a); val y = lum(b); return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05) }
+        for ((name, c) in listOf("letter top" to p.letterTop, "letter bottom" to p.letterBottom, "space top" to p.spaceTop)) {
+            assertTrue("$name on the canvas: ${contrast(c, p.canvas)}", contrast(c, p.canvas) >= 1.2)
+        }
+        // function keys sit between the canvas and the letter keys
+        assertTrue(lum(p.funcTop) > lum(p.canvas) && lum(p.funcTop) < lum(p.letterTop))
+        // the outline is darker than the canvas, so a key's edge reads against it
+        assertTrue("stroke ${hex(p.keyStroke)} vs canvas ${hex(p.canvas)}", lum(p.keyStroke) < lum(p.canvas))
+        // the Settings screen keeps its own lighter background
+        assertColor("settings screen", 0xFFF7F7F5.toInt(), p.settingsBg)
     }
 
     @Test
@@ -216,6 +235,7 @@ class KbThemeTest {
         val neutrals = listOf(
             0xFF14161A.toInt(), 0xFF2B303A.toInt(), 0xFFF1F5F9.toInt(), 0xFFCBD5E1.toInt(), 0xFF000000.toInt(),
             0xFFFFFFFF.toInt(), 0xFFF7F7F5.toInt(), 0xFFE2E0DB.toInt(), 0xFFEFECE6.toInt(), 0xFF18181B.toInt(),
+            0xFFE7E5E0.toInt(), 0xFFD9D6CF.toInt(), 0xFFFDFDFC.toInt(), 0x242C2620,
             0x73C9C3B8, 0x142C2620, 0xA6090B0E.toInt(),
         )
         for (c in neutrals) assertColor("neutral ${hex(c)}", c, KbTheme.recolor(c, blue))

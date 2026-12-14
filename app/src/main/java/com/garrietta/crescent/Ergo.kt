@@ -10,6 +10,7 @@ import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.StrainField
 import com.garrietta.crescent.core.TapLabeler
+import com.garrietta.crescent.core.TestHistory
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbClassifier
 import com.garrietta.crescent.core.ReachFit
@@ -36,6 +37,135 @@ typealias Mode = LayoutSolver.Mode
  */
 class ErgoStore(private val context: Context) {
     private fun file(postureId: String) = File(context.filesDir, "ergo_$postureId.json")
+    private fun testsFile(postureId: String) = File(context.filesDir, "tests_$postureId.json")
+
+    // ------------------------------------------------------------------ typing test history
+
+    /** Every typing test kept for this screen, oldest first (at most [TestHistory.KEEP]). */
+    fun tests(postureId: String): MutableList<TestHistory.Test> {
+        val out = ArrayList<TestHistory.Test>()
+        val a = try {
+            val f = testsFile(postureId)
+            if (f.exists()) JSONArray(f.readText()) else JSONArray()
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { testFromJson(it) }?.let { out.add(it) }
+        return out
+    }
+
+    /** The raw stored test log for this screen (for the export). */
+    fun testsJson(postureId: String): JSONArray = try {
+        val f = testsFile(postureId)
+        if (f.exists()) JSONArray(f.readText()) else JSONArray()
+    } catch (_: Exception) {
+        JSONArray()
+    }
+
+    fun addTest(postureId: String, t: TestHistory.Test) {
+        val all = tests(postureId)
+        all.add(t)
+        while (all.size > TestHistory.KEEP) all.removeAt(0)
+        writeTests(postureId, all)
+    }
+
+    /** Marks the test started at [time] as applied, with what it changed. */
+    fun markApplied(postureId: String, time: Long, outcome: String) {
+        val all = tests(postureId)
+        val t = all.lastOrNull { it.time == time } ?: return
+        t.applied = true
+        t.outcome = outcome
+        writeTests(postureId, all)
+    }
+
+    private fun writeTests(postureId: String, all: List<TestHistory.Test>) {
+        val a = JSONArray()
+        for (t in all) a.put(testToJson(t))
+        try {
+            testsFile(postureId).writeText(a.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun r2(v: Double): Double = if (v.isNaN()) Double.NaN else Math.round(v * 100) / 100.0
+
+    private fun testToJson(t: TestHistory.Test): JSONObject {
+        val o = JSONObject()
+        o.put("time", t.time)
+        o.put("mode", t.mode)
+        o.put("split", JSONArray().apply { t.split.forEach { put(it) } })
+        o.put("shared", JSONArray().apply { t.shared.forEach { put(it) } })
+        if (!t.wpm.isNaN()) o.put("wpm", r2(t.wpm))
+        if (!t.accuracy.isNaN()) o.put("accuracy", r2(t.accuracy))
+        o.put("hits", t.hits)
+        o.put("misses", t.misses)
+        o.put("slips", t.slips)
+        o.put("reaches", t.reaches)
+        o.put("applied", t.applied)
+        o.put("outcome", t.outcome)
+        // taps: [meant, kind, half, x, y, keyX, keyY, ms], keys: "meant>tapped"
+        val taps = JSONArray()
+        val keys = JSONArray()
+        for (p in t.taps) {
+            val row = JSONArray()
+            row.put(p.meant.code)
+            row.put(p.kind)
+            row.put(p.half)
+            for (v in doubleArrayOf(p.x, p.y, p.kx, p.ky)) row.put(if (v.isNaN()) JSONObject.NULL else r2(v))
+            row.put(p.t)
+            taps.put(row)
+            keys.put(p.slot + ">" + p.tapped)
+        }
+        o.put("taps", taps)
+        o.put("keys", keys)
+        val pairs = JSONArray()
+        for (pr in t.pairs) pairs.put(JSONArray().apply { put(pr[0]); put(pr[1]); put(pr[2]) })
+        o.put("pairs", pairs)
+        return o
+    }
+
+    private fun testFromJson(o: JSONObject): TestHistory.Test? = try {
+        val t = TestHistory.Test()
+        t.time = o.optLong("time")
+        t.mode = o.optString("mode", "")
+        o.optJSONArray("split")?.let { a -> if (a.length() == 3) t.split = IntArray(3) { a.optInt(it) } }
+        o.optJSONArray("shared")?.let { a -> if (a.length() == 3) t.shared = BooleanArray(3) { a.optBoolean(it) } }
+        t.wpm = o.optDouble("wpm", Double.NaN)
+        t.accuracy = o.optDouble("accuracy", Double.NaN)
+        t.hits = o.optInt("hits")
+        t.misses = o.optInt("misses")
+        t.slips = o.optInt("slips")
+        t.reaches = o.optInt("reaches")
+        t.applied = o.optBoolean("applied")
+        t.outcome = o.optString("outcome", "")
+        val taps = o.optJSONArray("taps") ?: JSONArray()
+        val keys = o.optJSONArray("keys") ?: JSONArray()
+        for (i in 0 until taps.length()) {
+            val row = taps.optJSONArray(i) ?: continue
+            val p = TestHistory.Tap()
+            p.meant = row.optInt(0).toChar()
+            p.kind = row.optInt(1)
+            p.half = row.optInt(2, -1)
+            p.x = row.optDouble(3, Double.NaN)
+            p.y = row.optDouble(4, Double.NaN)
+            p.kx = row.optDouble(5, Double.NaN)
+            p.ky = row.optDouble(6, Double.NaN)
+            p.t = row.optLong(7)
+            val k = keys.optString(i, ">").split(">", limit = 2)
+            p.slot = k.getOrElse(0) { "" }
+            p.tapped = k.getOrElse(1) { "" }
+            t.taps.add(p)
+        }
+        o.optJSONArray("pairs")?.let { a ->
+            for (i in 0 until a.length()) {
+                val pr = a.optJSONArray(i) ?: continue
+                t.pairs.add(longArrayOf(pr.optLong(0), pr.optLong(1), pr.optLong(2)))
+            }
+        }
+        t
+    } catch (_: Exception) {
+        null
+    }
 
     fun load(postureId: String): JSONObject {
         awaitWrites()
@@ -312,7 +442,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         classifier.setOrientations(left.touchOrientation, right.touchOrientation)
         classifier.reset()
         params = paramsFor(prefs, d, m, reserveMm)
-        specs = Templates.forMode(m, prefs.splitRows, prefs.splitShared)
+        specs = Templates.forMode(m, prefs.splitRowsFor(p.id), prefs.splitSharedFor(p.id))
         loadModeData()
         loadedKey = key
         return true
@@ -325,8 +455,14 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     /** A saved signature without its reach revision. */
     private fun withoutReach(sig: String): String = sig.replace(Regex("\\|r\\d+$"), "")
 
-    /** Everything a signature says except key pitch and reach revision. */
-    private fun shapeKey(sig: String): String = withoutReach(sig).split("|").drop(2).joinToString("|")
+    /**
+     * Everything a signature says except key pitch, the split (which letters each thumb gets)
+     * and the reach revision: what must match for a saved layout to be re-fitted rather than
+     * solved afresh.
+     */
+    private fun shapeKey(sig: String): String = withoutReach(sig).split("|")
+        .filterIndexed { i, f -> i >= 2 && i != 8 && !Regex("^b[01]+$").matches(f) }
+        .joinToString("|")
 
     /** Pitch (x, y) a signature was made with. */
     private fun pitchOf(sig: String): DoubleArray? {
@@ -339,8 +475,9 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
 
     /**
      * The saved layout can be re-fitted rather than solved afresh: only the thumb profiles
-     * changed (a typing test, or a reach reset) and/or key size by at most 10% (a typing test's
-     * size step). Learning is kept.
+     * changed (a typing test, or a reach reset), key size by at most 10% (a typing test's size
+     * step), and/or a split letter changed halves. Learning is kept (for keys that stay on their
+     * half).
      */
     private fun refittable(saved: String): Boolean {
         val now = signature()
@@ -354,10 +491,10 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     private fun baseSignature(): String = String.format(
         Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d|c%b|v%b%s",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
-        prefs.splitRows.joinToString(","), Templates.VERSION, LayoutSolver.VERSION,
+        prefs.splitRowsFor(posture.id).joinToString(","), Templates.VERSION, LayoutSolver.VERSION,
         params.convergingRows, params.verticalCenterSpace,
         // only a shared letter (split keyboard) changes it, so layouts saved before sharing still load
-        if (mode == Mode.SPLIT && prefs.splitShared.any { it }) "|b" + prefs.splitShared.joinToString("") { if (it) "1" else "0" } else "",
+        prefs.splitSharedFor(posture.id).let { sh -> if (mode == Mode.SPLIT && sh.any { it }) "|b" + sh.joinToString("") { if (it) "1" else "0" } else "" },
     )
 
     /** The saved layout was made for other thumb profiles or key size (and is being re-fitted to these). */
@@ -436,23 +573,35 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             }
         }
         model.personalise(specs)
-        if (restored != null && restored.size == specs.size && base != null) {
-            layout = restored
-            if (refit) {
-                // re-fit to the changed reach / size from where the keys were; touches keep their place
-                val sp = savedPitch
-                val start = if (sp == null) restored else scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
-                val fl = if (model.fieldL.samples() > 50) model.fieldL else null
-                val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-                val solved = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, start, null)
-                val old = HashMap<String, Placed>()
-                for (q in restored) old[q.slot] = q
-                model.rebase(restored, solved)
-                reexpress(old, solved)
-                layout = solved
-                base = solved.map { it.copy() }.toTypedArray()
-                prev = null
+        if (restored != null && base != null && refit) {
+            // re-fit to the changed reach / size / split from where the keys were: keys that stay
+            // on their half start where they were (touches keep their place, learning kept); a
+            // letter that changed halves (or a new second key) starts where a fresh fit puts it
+            val sp = savedPitch
+            val scaled = if (sp == null) restored else scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
+            val fl = if (model.fieldL.samples() > 50) model.fieldL else null
+            val fr = if (model.fieldR.samples() > 50) model.fieldR else null
+            val fresh = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null, null)
+            val old = HashMap<String, Placed>()
+            for (q in restored) old[q.slot] = q
+            val start = LayoutSolver.carryOver(fresh, scaled)
+            val refitted = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, start, null)
+            // when a letter changed halves, only its row (on both halves) makes room for it: every
+            // other row stays exactly where it was learned. A reach or size change re-fits it all.
+            val solved = if (LayoutSolver.splitChanged(fresh, restored)) LayoutSolver.keepUnchangedRows(refitted, scaled) else refitted
+            // a key now typed by the other thumb starts its learning over
+            for (q in solved) {
+                val o = old[q.slot]
+                if (o == null || o.cluster != q.cluster) model.stats.remove(q.slot)
             }
+            val kept = restored.filter { o -> solved.any { it.slot == o.slot && it.cluster == o.cluster } }.toTypedArray()
+            model.rebase(kept, solved)
+            reexpress(old, solved)
+            layout = solved
+            base = solved.map { it.copy() }.toTypedArray()
+            prev = null
+        } else if (restored != null && restored.size == specs.size && base != null) {
+            layout = restored
         } else {
             val fl = if (model.fieldL.samples() > 50) model.fieldL else null
             val fr = if (model.fieldR.samples() > 50) model.fieldR else null
@@ -759,6 +908,58 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         return fitFor(all, relativeFreq())
     }
 
+    /**
+     * Keeps this typing test in the screen's test history (every labelled tap with where its key
+     * was, the timing pairs, the scores) so later tests and the AI review build on it. Returns it.
+     */
+    fun recordTest(results: List<TapLabeler.Result>, wpm: Double, accuracy: Double, startedAt: Long): TestHistory.Test {
+        val t = TestHistory.Test()
+        t.time = startedAt
+        t.mode = mode.name
+        t.split = prefs.splitRowsFor(posture.id)
+        t.shared = prefs.splitSharedFor(posture.id)
+        t.wpm = wpm
+        t.accuracy = accuracy
+        var t0 = Long.MAX_VALUE
+        for (r in results) for (s in r.samples) if (s.time in 1 until t0) t0 = s.time
+        for (r in results) {
+            t.hits += r.hits
+            t.misses += r.misses
+            t.slips += r.slips
+            t.reaches += r.reaches
+            for (s in r.samples) {
+                val p = TestHistory.Tap()
+                p.meant = s.meant
+                p.slot = s.slot ?: ""
+                p.tapped = s.tapped ?: ""
+                p.kind = s.kind
+                p.x = s.x
+                p.y = s.y
+                bySlot[p.slot]?.let { k -> p.kx = k.x; p.ky = k.y }
+                p.half = if (mode == Mode.SPLIT) bySlot[p.tapped]?.cluster?.coerceIn(0, 1) ?: -1 else -1
+                p.t = if (t0 != Long.MAX_VALUE && s.time >= t0) s.time - t0 else 0
+                t.taps.add(p)
+            }
+            for (pr in r.pairs) t.pairs.add(longArrayOf(pr.padA.toLong(), pr.padB.toLong(), pr.dt))
+        }
+        try { store.addTest(posture.id, t) } catch (_: Exception) {}
+        return t
+    }
+
+    /** This screen's typing tests, oldest first. */
+    fun testHistory(): List<TestHistory.Test> = try { store.tests(posture.id) } catch (_: Exception) { emptyList() }
+
+    /**
+     * Which half each split letter belongs on, from the recent split-keyboard tests on this screen
+     * taken together ([TestHistory.WINDOW] of them), not one test.
+     */
+    fun padHistoryEvidence(): PadChoice.Evidence =
+        TestHistory.padEvidence(testHistory(), TestHistory.WINDOW, prefs.splitRowsFor(posture.id))
+
+    fun markTestApplied(time: Long, outcome: String) {
+        try { store.markApplied(posture.id, time, outcome) } catch (_: Exception) {}
+    }
+
     /** What the test measured that bears on which half each split letter belongs on. */
     fun padEvidence(results: List<TapLabeler.Result>): PadChoice.Evidence {
         val reaches = HashMap<Char, Int>()
@@ -1038,7 +1239,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
         s.keyHeight = prefs.keyHeight.toDouble()
         s.keyWidth = prefs.keyWidth.toDouble()
         s.sculpt = prefs.sculpt.toDouble()
-        if (mode == Mode.SPLIT) s.splitRows = prefs.splitRows
+        if (mode == Mode.SPLIT) s.splitRows = prefs.splitRowsFor(posture.id)
         s.letters = behavior.letters()
         s.accuracy = behavior.accuracy()
         s.swipes = behavior.swipes()
@@ -1086,6 +1287,26 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
                 }
             }
             s.keys.add(ki)
+        }
+        // the typing tests on this screen: per key aim (from where the key was at the time), and
+        // which half each split letter's presses land on
+        try {
+            val tests = testHistory()
+            val aims = TestHistory.aims(tests, mode.name, TestHistory.WINDOW)
+            val habit = if (mode == Mode.SPLIT) TestHistory.padEvidence(tests, TestHistory.WINDOW, null).sides else emptyMap()
+            for (ki in s.keys) {
+                aims[ki.slot]?.let { a ->
+                    ki.testTaps = a.n.toDouble()
+                    ki.testDx = a.dx
+                    ki.testDy = a.dy
+                    ki.testSpread = a.spread
+                    ki.testMissRate = if (a.presses > 0) a.misses.toDouble() / a.presses else 0.0
+                    a.missedTo?.let { to -> ki.testMissedTo = to + "/" + (Pages.letters[to]?.label ?: "?") + "(" + a.missedToN + ")" }
+                }
+                habit[ki.label.lowercaseChar()]?.let { h -> ki.habitL = h[0]; ki.habitR = h[1] }
+            }
+            s.tests.addAll(TestHistory.summaries(tests, mode.name, TestHistory.WINDOW, System.currentTimeMillis()))
+        } catch (_: Exception) {
         }
         return s
     }

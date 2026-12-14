@@ -25,6 +25,21 @@ import java.util.Map;
  * A letter moves only when the evidence is clear: enough measured pairs, and the other half
  * winning by a real margin. The verdicts, moves or not, carry a plain-language reason.
  *
+ * <p>Garrett (Dec 14): "I'm not getting this back and forth where the T key jumps from one side
+ * to the other ... I rarely type a T on the right side." So:
+ * <ul>
+ *   <li>The evidence is the typing tests taken together (the caller passes the recent ones),
+ *       not one test.</li>
+ *   <li><b>Habit</b> counts both ways: the presses that land on the other half from where a
+ *       letter would sit are typos to fix, whether that is the half it is on now (reaches) or
+ *       the half it would move to (where the thumb that types it now would keep going). So a
+ *       letter never moves away from the thumb that types it on rhythm alone.</li>
+ *   <li><b>Rhythm</b> counts only when same-half and cross-half timing clearly differ (beyond
+ *       twice their standard error); otherwise both are taken as equal.</li>
+ *   <li>A letter that recently came off a half needs much clearer evidence
+ *       ({@link #RETURN_MARGIN}) to go straight back.</li>
+ * </ul>
+ *
  * <p>A letter typed by either thumb (Garrett, Dec 10: "I might prefer to type the Y key on both
  * sides") goes on both halves: when the test sees it pressed on its own half and reached for on
  * the other often enough that neither is a fluke, a second key for it is added on the other half,
@@ -43,6 +58,10 @@ public final class PadChoice {
     public static final int MIN_REACHES = 2;
     /** The other half must win by this fraction of the letter's typing time. */
     public static final double MARGIN = 0.04;
+    /** ...and by this much to go back to a half it recently came off. */
+    public static final double RETURN_MARGIN = 0.30;
+    /** Same-half and cross-half timing must differ by this many standard errors to count. */
+    public static final double RHYTHM_SE = 2.0;
     /** Share of a letter's presses that must go to each half before it is put on both. */
     public static final double SHARE_LO = 0.15;
     /** Presses of a shared letter needed before one of its keys can be judged unused. */
@@ -130,6 +149,8 @@ public final class PadChoice {
         public final List<Long> same, cross;
         /** Presses meant for each letter that landed on the left and on the right half. */
         public final Map<Character, int[]> sides;
+        /** Letters that recently changed halves: letter -> the half it came off ({@link #LEFT} / {@link #RIGHT}). */
+        public final Map<Character, Integer> recentlyLeft = new java.util.HashMap<>();
 
         public Evidence(Map<Character, Integer> reaches, Map<Character, int[]> pressesAndMisses,
                         List<Long> same, List<Long> cross) {
@@ -156,12 +177,25 @@ public final class PadChoice {
     }
 
     static double median(List<Long> xs) {
+        return medianSe(xs)[0];
+    }
+
+    /** {median, standard error of the median} of the plausible intervals (40..1500 ms). */
+    static double[] medianSe(List<Long> xs) {
         List<Long> s = new ArrayList<>(xs);
         s.removeIf(v -> v < 40 || v > 1500);
-        if (s.isEmpty()) return Double.NaN;
+        if (s.isEmpty()) return new double[]{Double.NaN, Double.POSITIVE_INFINITY};
         s.sort(Long::compare);
         int n = s.size();
-        return n % 2 == 1 ? s.get(n / 2) : (s.get(n / 2 - 1) + s.get(n / 2)) / 2.0;
+        double med = n % 2 == 1 ? s.get(n / 2) : (s.get(n / 2 - 1) + s.get(n / 2)) / 2.0;
+        if (n < 2) return new double[]{med, Double.POSITIVE_INFINITY};
+        double[] dev = new double[n];
+        for (int i = 0; i < n; i++) dev[i] = Math.abs(s.get(i) - med);
+        java.util.Arrays.sort(dev);
+        double mad = n % 2 == 1 ? dev[n / 2] : (dev[n / 2 - 1] + dev[n / 2]) / 2.0;
+        // robust sigma from the MAD; the median's standard error is about 1.25 sigma / sqrt(n)
+        double sigma = Math.max(1.4826 * mad, 1.0);
+        return new double[]{med, 1.2533 * sigma / Math.sqrt(n)};
     }
 
     /** Miss rate of a letter (taps that hit a neighbour), shrunk toward the typical rate. */
@@ -188,11 +222,18 @@ public final class PadChoice {
     public static List<Verdict> decide(int[] split, boolean[] shared, Evidence ev) {
         List<Verdict> out = new ArrayList<>();
         split = split.clone();
-        double tSame = median(ev.same), tCross = median(ev.cross);
+        double[] ms = medianSe(ev.same), mc = medianSe(ev.cross);
+        double tSame = ms[0], tCross = mc[0];
         long nSame = ev.same.stream().filter(v -> v >= 40 && v <= 1500).count();
         long nCross = ev.cross.stream().filter(v -> v >= 40 && v <= 1500).count();
         boolean rhythm = nSame >= MIN_PAIRS && nCross >= MIN_PAIRS && Double.isFinite(tSame) && Double.isFinite(tCross);
         double tMean = rhythm ? (tSame + tCross) / 2 : 250;
+        // a timing difference within the noise is no difference
+        boolean rhythmDiffers = rhythm && Math.abs(tSame - tCross) > RHYTHM_SE * Math.hypot(ms[1], mc[1]);
+        if (rhythm && !rhythmDiffers) {
+            tSame = tMean;
+            tCross = tMean;
+        }
         // a typo costs the wrong letter, a Backspace and the right letter
         double fix = 3 * tMean;
         int presses = 0, misses = 0;
@@ -223,10 +264,16 @@ public final class PadChoice {
                 double use = unigram(c) * tMean;
                 int reach = ev.reaches.getOrDefault(c, 0);
                 boolean evidence = rhythm || reach >= MIN_REACHES;
-                boolean moves = evidence && costThen < costNow - MARGIN * use;
+                // straight back to a half it recently came off: only on clear evidence
+                Integer cameOff = ev.recentlyLeft.get(c);
+                boolean returning = cameOff != null && cameOff == to;
+                double margin = returning ? RETURN_MARGIN : MARGIN;
+                boolean moves = evidence && costThen < costNow - margin * use;
+                boolean held = !moves && returning && evidence && costThen < costNow - MARGIN * use;
                 double gain = use > 0 ? (costNow - costThen) / use : 0;
                 double savedPer100 = moves ? (costNow - costThen) / unigram(c) * 100 : 0;
-                String why = reason(c, from, to, moves, reach, rhythm, tSame, tCross, split, after);
+                int[] habit = ev.sidesOf(c, from);
+                String why = reason(c, from, to, moves, reach, rhythm, rhythmDiffers, tSame, tCross, split, after, habit, held);
                 Verdict v = new Verdict(r, c, from, moves ? to : from, moves ? ns : s, savedPer100, why);
                 if (moves && (best == null || !best.moves() || gain > bestGain)) {
                     best = v;
@@ -319,26 +366,33 @@ public final class PadChoice {
             }
         }
         int u = unigram(c);
-        // habit: the share of its presses that went to the other half; each is a typo to fix,
-        // for as long as it stays on the half it was on during the test
-        int reach = ev.reaches.getOrDefault(c, 0);
-        int[] pm = ev.pressesAndMisses.get(c);
-        double presses = (pm == null ? 0 : pm[0]) + reach;
-        if (reach > 0 && pad == testPad) total += u * (reach / (presses + 2.0)) * fix;
+        // habit: presses for it that land on the other half from `pad` are typos to fix, for as
+        // long as it sits there - whether that is where it is now (reaches) or where it would
+        // move to (where the thumb that types it now keeps going). One press each way as a prior.
+        int[] sd = ev.sidesOf(c, testPad);
+        double n = sd[0] + sd[1];
+        total += u * ((sd[1 - pad] + 1.0) / (n + 2.0)) * fix;
         total += u * missRate * fix;
         return total;
     }
 
-    private static String reason(char c, int from, int to, boolean moves, int reach, boolean rhythm,
-                                 double tSame, double tCross, int[] split, int[] after) {
+    private static String reason(char c, int from, int to, boolean moves, int reach, boolean rhythm, boolean rhythmDiffers,
+                                 double tSame, double tCross, int[] split, int[] after, int[] habit, boolean held) {
         String half = to == 0 ? "left" : "right";
         String now = from == 0 ? "left" : "right";
         StringBuilder sb = new StringBuilder();
         if (moves) sb.append(c).append(" moves to the ").append(half).append(" pad: ");
         else sb.append(c).append(" stays on the ").append(now).append(" pad: ");
         List<String> bits = new ArrayList<>();
+        int own = habit[from], away = habit[to];
+        if (own + away > 0) {
+            bits.add("your " + (from == 0 ? "left" : "right") + " thumb typed it " + own + " of " + (own + away) + " times");
+        }
         if (reach > 0) bits.add("you reached for it on the other pad " + reach + (reach == 1 ? " time" : " times"));
-        if (rhythm) {
+        if (held) bits.add("it came off the " + half + " pad recently, so going back needs clearer evidence");
+        if (rhythm && !rhythmDiffers) {
+            bits.add("you alternate thumbs about as fast as you stay on one");
+        } else if (rhythm) {
             double d = tSame - tCross;
             if (Math.abs(d) >= 5) {
                 bits.add(String.format(java.util.Locale.US, "you alternate thumbs %.0f ms %s than you stay on one", Math.abs(d),

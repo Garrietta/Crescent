@@ -48,6 +48,12 @@ public final class TuneAdvisor {
         public double missRate;
         public String missedMostTo;
         public double missedMostRate;
+        /** From the recent typing tests on this screen: aimed taps, their mean offset and spread
+         *  from where the key was at the time, mm, the share that missed, and what they hit instead. */
+        public double testTaps, testDx, testDy, testSpread, testMissRate;
+        public String testMissedTo;
+        /** Split keyboard: presses for this letter in the tests that landed on the left / right half. */
+        public int habitL, habitR;
     }
 
     /** Everything the model is shown for one posture and layout. */
@@ -59,6 +65,13 @@ public final class TuneAdvisor {
         public int[] splitRows;
         public double letters, accuracy = Double.NaN, swipes, swipeAccuracy = Double.NaN;
         public final List<KeyInfo> keys = new ArrayList<>();
+        /** One line per recent typing test on this screen, oldest first. */
+        public final List<String> tests = new ArrayList<>();
+
+        public KeyInfo letter(char c) {
+            for (KeyInfo k : keys) if (Character.toLowerCase(k.label) == Character.toLowerCase(c)) return k;
+            return null;
+        }
 
         public KeyInfo key(String slot) {
             for (KeyInfo k : keys) if (k.slot.equals(slot)) return k;
@@ -94,13 +107,20 @@ public final class TuneAdvisor {
                 + "on average relative to the key centre; spread is how scattered they are; miss% is how often "
                 + "a tap meant for the key landed elsewhere, and most_missed_to names the key it landed on "
                 + "instead; strain above 1 means the spot is harder than average for that thumb.\n"
+                + "The test_* columns come from the person's typing tests on this screen (they type known phrases, "
+                + "so every tap's intended key is known - the most reliable evidence): test_taps, test_dx/test_dy "
+                + "(mean offset from where the key was during the test), test_spread, test_miss%, test_missed_to. "
+                + "Keys may already have moved toward earlier test offsets, so weigh recent tests and everyday aim "
+                + "together. habit_L/habit_R count the presses for a split letter that landed on each half: that is "
+                + "the thumb the person types it with.\n"
                 + "Guidance: move a key toward a consistent aim offset; move it away from a neighbour it is "
                 + "often confused with; leave keys with few taps or small offsets alone; prefer moving few keys. "
-                + "Only suggest a size or shape setting when the whole layout clearly needs it.\n"
+                + "Only suggest a size or shape setting when the whole layout clearly needs it. Never move a split "
+                + "letter to the half whose thumb rarely types it.\n"
                 + "Reply with lines in exactly this format and nothing else:\n"
                 + "SUMMARY <one or two plain sentences for the person>\n"
                 + "MOVE <slot> <dx_mm> <dy_mm>   (at most " + MAX_MOVES + " lines; |move| <= "
-                + MAX_MOVE_MM + " mm; only keys with at least " + (int) MIN_TAPS + " taps)\n"
+                + MAX_MOVE_MM + " mm; only keys with at least " + (int) MIN_TAPS + " taps or test_taps)\n"
                 + "SET keyScale <0.80-1.30>   (optional; changes key size)\n"
                 + "SET keyHeight <0.85-1.25>  (optional; changes row height)\n"
                 + "SET keyWidth <0.85-1.25>   (optional; changes key width only)\n"
@@ -121,17 +141,52 @@ public final class TuneAdvisor {
         b.append('\n');
         b.append(String.format(Locale.US, "recent letters=%.0f accuracy=%s swipes=%.0f swipe_first_choice=%s%n",
                 s.letters, pct(s.accuracy), s.swipes, pct(s.swipeAccuracy)));
-        b.append("slot label half x y w h rot taps aim_dx aim_dy spread miss% most_missed_to strain\n");
+        if (!s.tests.isEmpty()) {
+            b.append("typing tests on this screen (oldest first):\n");
+            for (String t : s.tests) b.append("  ").append(t).append('\n');
+        }
+        b.append("slot label half x y w h rot taps aim_dx aim_dy spread miss% most_missed_to strain "
+                + "test_taps test_dx test_dy test_spread test_miss% test_missed_to habit_L habit_R\n");
         for (KeyInfo k : s.keys) {
             String half = k.half == 0 ? "L" : k.half == 1 ? "R" : "-";
             String to = k.missedMostTo == null ? "-"
                     : String.format(Locale.US, "%s(%.0f%%)", k.missedMostTo, 100 * k.missedMostRate);
-            b.append(String.format(Locale.US, "%s %c %s %.1f %.1f %.1f %.1f %.0f %.0f %+.2f %+.2f %.2f %.1f %s %s%n",
+            b.append(String.format(Locale.US, "%s %c %s %.1f %.1f %.1f %.1f %.0f %.0f %+.2f %+.2f %.2f %.1f %s %s",
                     k.slot, k.label == 0 ? '?' : k.label, half, k.x, k.y, k.w, k.h, k.rotDeg, k.taps,
                     k.aimDx, k.aimDy, k.spread, 100 * k.missRate, to,
                     Double.isNaN(k.strain) ? "-" : String.format(Locale.US, "%.2f", k.strain)));
+            if (k.testTaps > 0) {
+                b.append(String.format(Locale.US, " %.0f %+.2f %+.2f %.2f %.1f %s", k.testTaps, k.testDx, k.testDy,
+                        k.testSpread, 100 * k.testMissRate, k.testMissedTo == null ? "-" : k.testMissedTo));
+            } else {
+                b.append(" 0 - - - - -");
+            }
+            if (k.habitL + k.habitR > 0) b.append(' ').append(k.habitL).append(' ').append(k.habitR);
+            else b.append(" - -");
+            b.append('\n');
         }
         return b.toString();
+    }
+
+    /** Habit evidence needed before a split change can be refused for it. */
+    public static final int HABIT_MIN = 10;
+    /** A letter needs at least this share of its presses on a half to be moved there. */
+    public static final double HABIT_SHARE = 0.25;
+
+    /** Whether moving row r's split from {@code from} to {@code to} puts a letter on the half its thumb rarely uses. */
+    static boolean againstHabit(Snapshot s, int r, int from, int to) {
+        String row = PadChoice.ROWS[r];
+        int lo = Math.min(from, to), hi = Math.max(from, to);
+        int dest = to > from ? 0 : 1; // the split moving right brings letters to the left half
+        for (int i = lo; i < hi && i < row.length(); i++) {
+            KeyInfo k = s.letter(row.charAt(i));
+            if (k == null) continue;
+            int n = k.habitL + k.habitR;
+            if (n < HABIT_MIN) continue;
+            double share = (dest == 0 ? k.habitL : k.habitR) / (double) n;
+            if (share < HABIT_SHARE) return true;
+        }
+        return false;
     }
 
     private static String pct(double v) {
@@ -160,7 +215,7 @@ public final class TuneAdvisor {
                         if (p.length < 4) { a.dropped.add(line); break; }
                         KeyInfo k = resolve(s, p[1]);
                         double dx = num(p[2]), dy = num(p[3]);
-                        if (k == null || k.taps < MIN_TAPS || Double.isNaN(dx) || Double.isNaN(dy)
+                        if (k == null || Math.max(k.taps, k.testTaps) < MIN_TAPS || Double.isNaN(dx) || Double.isNaN(dy)
                                 || a.moves.containsKey(k.slot) || a.moves.size() >= MAX_MOVES) {
                             a.dropped.add(line);
                             break;
@@ -196,6 +251,11 @@ public final class TuneAdvisor {
                         for (int i = 0; i < 3; i++) {
                             int cur = s.splitRows[i];
                             int v = Math.max(lo[i], Math.min(hi[i], Math.max(cur - 1, Math.min(cur + 1, rows[i]))));
+                            // never against habit: a letter whose presses rarely land on its new half stays
+                            if (v != cur && againstHabit(s, i, cur, v)) {
+                                a.dropped.add(line + " (row " + (i + 1) + ": against the thumb that types it)");
+                                v = cur;
+                            }
                             rows[i] = v;
                             if (v != cur) changed = true;
                         }

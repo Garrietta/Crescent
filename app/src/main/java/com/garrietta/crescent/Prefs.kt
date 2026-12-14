@@ -90,6 +90,26 @@ class Prefs(context: Context) {
     var splitShared: BooleanArray
         get() = booleanArrayOf(bool("share0", false), bool("share1", false), bool("share2", false))
         set(v) = sp.edit().putBoolean("share0", v[0]).putBoolean("share1", v[1]).putBoolean("share2", v[2]).apply()
+
+    // Each screen (posture) keeps its own split: a typing test folded must not move letters on the
+    // unfolded keyboard. A screen that never changed it starts from the shared setting above.
+    fun splitRowsFor(postureId: String): IntArray {
+        val g = splitRows
+        return IntArray(3) { sp.getInt("split${it}_$postureId", g[it]) }
+    }
+
+    fun setSplitRowsFor(postureId: String, v: IntArray) {
+        sp.edit().putInt("split0_$postureId", v[0]).putInt("split1_$postureId", v[1]).putInt("split2_$postureId", v[2]).apply()
+    }
+
+    fun splitSharedFor(postureId: String): BooleanArray {
+        val g = splitShared
+        return BooleanArray(3) { sp.getBoolean("share${it}_$postureId", g[it]) }
+    }
+
+    fun setSplitSharedFor(postureId: String, v: BooleanArray) {
+        sp.edit().putBoolean("share0_$postureId", v[0]).putBoolean("share1_$postureId", v[1]).putBoolean("share2_$postureId", v[2]).apply()
+    }
     var shapedBackground: Boolean get() = bool("shaped", true); set(v) = setBool("shaped", v)
     /** Keys as tiles that fill the space (true) or as separate keycaps fanned around the thumb (false). */
     var tileKeys: Boolean get() = bool("tileKeys", false); set(v) = setBool("tileKeys", v)

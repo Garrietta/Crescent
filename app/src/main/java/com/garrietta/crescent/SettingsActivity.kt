@@ -260,6 +260,21 @@ class SettingsActivity : Activity() {
             toast("Keys reset to your setup fit for this screen")
             refreshers.forEach { it() }
         })
+        actions.addView(button("Export typing log") {
+            toast("Writing your typing log…")
+            io.execute {
+                val uri = try { TypingLog.save(this, prefs) } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (uri == null) {
+                        toast("Could not write the typing log")
+                    } else {
+                        toast("Saved to Downloads/Crescent")
+                        try { TypingLog.share(this, uri) } catch (_: Exception) {}
+                    }
+                }
+            }
+        })
+        hint(actions, "The log holds your thumb setup, each screen's layout and what it learned, and every typing test tap by tap - never your API keys or anything you typed outside the test. Share it (e.g. into a chat) to have the fit reviewed.")
         actions.addView(button("Reset reach & position to my setup (this screen)") {
             val ok = ErgoStore(this).resetReach(Posture.current(this).id)
             prefs.bumpErgo()
@@ -614,7 +629,7 @@ class SettingsActivity : Activity() {
             }
             if (advice.settings.isNotEmpty() || advice.splitRows != null) {
                 actions.addView(button("Apply size / shape suggestion") {
-                    AiTuner.applySettings(prefs, AiTuner.decodeSettings(AiTuner.encodeSettings(advice)))
+                    AiTuner.applySettings(prefs, AiTuner.decodeSettings(AiTuner.encodeSettings(advice)), Posture.current(this).id)
                     prefs.aiPendingSettings = ""
                     toast("Applied - the keyboard re-fits its layout")
                     recreate()
@@ -665,10 +680,11 @@ class SettingsActivity : Activity() {
             pending.removeAllViews()
             val ideas = AiTuner.decodeSettings(prefs.aiPendingSettings)
             if (ideas.isNotEmpty()) {
-                hint(pending, "Suggested by the last review: " + ideas.entries.joinToString(", ") { settingLabel(it.key) + " " + it.value })
+                hint(pending, "Suggested by the last review: " + ideas.entries.filter { it.key != "posture" }.joinToString(", ") { settingLabel(it.key) + " " + it.value } +
+                    (ideas["posture"]?.let { id -> Posture.fromId(id)?.let { " (" + it.label + ")" } } ?: ""))
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 row.addView(smallButton("Apply") {
-                    AiTuner.applySettings(prefs, ideas)
+                    AiTuner.applySettings(prefs, ideas, Posture.current(this).id)
                     prefs.aiPendingSettings = ""
                     toast("Applied - the keyboard re-fits its layout")
                     recreate()
@@ -1152,7 +1168,7 @@ class SettingsActivity : Activity() {
     /** Lets the user move the middle keys of each row between the two halves of the split keyboard. */
     private fun splitEditor(parent: LinearLayout) {
         parent.addView(TextView(this).apply {
-            text = "Split keyboard: which thumb types each key"
+            text = "Split keyboard (" + Posture.current(this@SettingsActivity).label + "): which thumb types each key"
             textSize = 15f
             setTextColor(textMain)
             setPadding(0, dp(14), 0, dp(2))
@@ -1166,9 +1182,10 @@ class SettingsActivity : Activity() {
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER
             val chips = ArrayList<TextView>()
+            val pid = Posture.current(this).id
             fun paint() {
-                val split = prefs.splitRows[r]
-                val shared = prefs.splitShared[r]
+                val split = prefs.splitRowsFor(pid)[r]
+                val shared = prefs.splitSharedFor(pid)[r]
                 for ((i, tv) in chips.withIndex()) {
                     tv.background = if (shared && i == split - 1) {
                         // on both halves: half each colour
@@ -1190,21 +1207,21 @@ class SettingsActivity : Activity() {
                     gravity = Gravity.CENTER
                     setTextColor(0xFFFFFFFF.toInt())
                     setOnClickListener {
-                        val v = prefs.splitRows
+                        val v = prefs.splitRowsFor(pid)
                         val maxLeft = rows[r].length - if (r == 2) 1 else 2
                         val minLeft = if (r == 2) 1 else 2
                         v[r] = (if (i < v[r]) i else i + 1).coerceIn(minLeft, maxLeft)
-                        prefs.splitRows = v
+                        prefs.setSplitRowsFor(pid, v)
                         // a moved split point starts unshared
-                        val sh = prefs.splitShared
+                        val sh = prefs.splitSharedFor(pid)
                         sh[r] = false
-                        prefs.splitShared = sh
+                        prefs.setSplitSharedFor(pid, sh)
                         prefs.bumpErgo()
                         paint()
                     }
                     setOnLongClickListener {
-                        val v = prefs.splitRows
-                        val sh = prefs.splitShared
+                        val v = prefs.splitRowsFor(pid)
+                        val sh = prefs.splitSharedFor(pid)
                         val maxLeft = rows[r].length - if (r == 2) 1 else 2
                         when {
                             // the last left letter: on both halves, or back to the left only
@@ -1219,8 +1236,8 @@ class SettingsActivity : Activity() {
                                 return@setOnLongClickListener true
                             }
                         }
-                        prefs.splitRows = v
-                        prefs.splitShared = sh
+                        prefs.setSplitRowsFor(pid, v)
+                        prefs.setSplitSharedFor(pid, sh)
                         prefs.bumpErgo()
                         paint()
                         true

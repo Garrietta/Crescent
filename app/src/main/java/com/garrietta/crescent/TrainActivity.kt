@@ -28,6 +28,8 @@ import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.Templates
+import com.garrietta.crescent.core.TestHistory
+import com.garrietta.crescent.core.TuneAdvisor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -99,6 +101,8 @@ class TrainActivity : Activity() {
     /** Every tap so far, labelled with the key that was meant and what kind of tap it was. */
     private val labeled = ArrayList<TapLabeler.Sample>()
     private val results = ArrayList<TapLabeler.Result>()
+    /** When this round started (identifies it in the screen's test history). */
+    private var testStartedAt = 0L
     private var keystrokes = 0
     private var charsTyped = 0
     private var typingMs = 0L
@@ -147,6 +151,7 @@ class TrainActivity : Activity() {
     }
 
     private fun showTyping() {
+        testStartedAt = System.currentTimeMillis()
         root.removeAllViews()
         root.addView(text("Typing test", 24f, 0xFFFFFFFF.toInt(), true))
         root.addView(text("Type each phrase with Crescent as you normally would - don't fix mistakes unless you'd normally fix them. " +
@@ -304,15 +309,24 @@ class TrainActivity : Activity() {
                 "Counted: $accidents accidental backspace" + (if (accidents == 1) "" else "s") + " as a near-miss for the key beside it.",
             13f, 0xFFA0A0AA.toInt()).apply { setPadding(0, 0, 0, dp(10)) })
 
+        // kept with the screen's earlier tests: every decision below reads them together
+        val record = engine.recordTest(results, wpm, acc, testStartedAt)
+        val pid = Posture.current(this).id
+
         // what this round would change, decided on purpose and explained
         val preview = engine.previewFit(labeled)
-        val verdicts = if (engine.mode == Mode.SPLIT) PadChoice.decide(prefs.splitRows, prefs.splitShared, engine.padEvidence(results)) else emptyList<PadChoice.Verdict>()
+        val verdicts = if (engine.mode == Mode.SPLIT)
+            PadChoice.decide(prefs.splitRowsFor(pid), prefs.splitSharedFor(pid), engine.padHistoryEvidence())
+        else emptyList<PadChoice.Verdict>()
+        val splitTests = if (engine.mode == Mode.SPLIT) TestHistory.recent(engine.testHistory(), "SPLIT", TestHistory.WINDOW).size else 0
         // the whole hand first: where each thumb's taps land as a group (shift, reach, turn, size)
         val reach = try { engine.reachFit(labeled) } catch (_: Exception) { null }
         val reachLines = reach?.let { engine.describeReach(it) } ?: emptyList()
         val lines = ArrayList<String>()
         for (l in reachLines) lines.add("• " + l)
         if (reachLines.isNotEmpty()) lines.add("• Each key's own shape is then fitted to what is left after that move")
+        if (splitTests > 0) lines.add("• Which pad each letter goes on comes from your last " +
+            (if (splitTests == 1) "split-keyboard test" else "$splitTests split-keyboard tests") + " on this screen together:")
         for (v in verdicts.sortedByDescending { it.moves() }) lines.add("• " + v.why)
         var small = 0
         preview?.change?.entries?.sortedByDescending { kotlin.math.abs(it.value) }?.forEach { (slot, ch) ->
@@ -350,14 +364,14 @@ class TrainActivity : Activity() {
             val moved = engine.tuneNow(3)
             val moves = verdicts.filter { it.moves() }
             if (moves.isNotEmpty()) {
-                val sp = prefs.splitRows
-                val sh = prefs.splitShared
+                val sp = prefs.splitRowsFor(pid)
+                val sh = prefs.splitSharedFor(pid)
                 for (v in moves) {
                     sp[v.row] = v.newSplit
                     sh[v.row] = v.newShared
                 }
-                prefs.splitRows = sp
-                prefs.splitShared = sh
+                prefs.setSplitRowsFor(pid, sp)
+                prefs.setSplitSharedFor(pid, sh)
             }
             prefs.bumpErgo()
             // reload what was just saved: the moved keys, a fresh solve if a letter changed pads,
@@ -380,6 +394,7 @@ class TrainActivity : Activity() {
             if (moved > 0) done.add("nudged $moved key" + (if (moved == 1) "" else "s") + " toward where you tap")
             note.text = if (done.isEmpty()) "Not enough evidence to change anything yet - run another round."
             else "Done: " + done.joinToString(", ") + ". Outlines show where keys were. Run the test again to keep refining."
+            engine.markTestApplied(record.time, done.joinToString("; "))
             apply.isEnabled = false
         }
         row.addView(apply)
@@ -401,6 +416,83 @@ class TrainActivity : Activity() {
             }
         })
         root.addView(row)
+        addAiReview(fit, note)
+    }
+
+    /**
+     * The Gemini / Groq review, from the results: it sees this test and the earlier ones on this
+     * screen (where taps land per key, misses, which thumb types each split letter), plus what
+     * everyday typing taught the layout.
+     */
+    private fun addAiReview(fit: FitView, note: TextView) {
+        val provider = AiTuner.provider(prefs)
+        val out = text("", 14f, 0xFFD0D0D8.toInt()).apply { setPadding(0, dp(8), 0, dp(4)); visibility = View.GONE }
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val btn = Button(this).apply {
+            isAllCaps = false
+            text = if (provider == null) "AI review: add a Gemini or Groq key in Settings" else "Ask ${provider.label} to review my tests"
+            isEnabled = provider != null
+        }
+        btn.setOnClickListener {
+            val snap = try { engine.reviewSnapshot() } catch (_: Exception) { null }
+            if (snap == null) {
+                out.text = "Could not read this screen's layout"
+                out.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            btn.isEnabled = false
+            btn.text = "Reviewing with ${provider?.label ?: "AI"}…"
+            actions.removeAllViews()
+            Thread {
+                val outcome = try { Result.success(AiTuner.review(prefs, snap)) } catch (e: Exception) { Result.failure(e) }
+                runOnUiThread {
+                    btn.isEnabled = true
+                    btn.text = "Ask ${provider?.label ?: "AI"} again"
+                    outcome.onFailure {
+                        out.text = "Review failed: " + (it.message ?: "error")
+                        out.visibility = View.VISIBLE
+                    }
+                    outcome.onSuccess { advice -> showAdvice(advice, snap, out, actions, fit, note) }
+                }
+            }.start()
+        }
+        root.addView(btn)
+        root.addView(out)
+        root.addView(actions)
+    }
+
+    private fun showAdvice(advice: TuneAdvisor.Advice, snap: TuneAdvisor.Snapshot, out: TextView, actions: LinearLayout,
+                           fit: FitView, note: TextView) {
+        val lines = ArrayList<String>()
+        lines.add(advice.summary.ifBlank { "No changes needed." })
+        for ((slot, d) in advice.moves) lines.add("• " + AiTuner.describeMove(snap.key(slot)?.label ?: '?', d))
+        for ((k, v) in advice.settings) lines.add("• " + k + ": " + String.format(java.util.Locale.US, "%.2f", v))
+        advice.splitRows?.let { lines.add("• Left thumb types " + it.joinToString(" / ") + " letters per row") }
+        out.text = lines.joinToString("\n")
+        out.visibility = View.VISIBLE
+        actions.removeAllViews()
+        if (advice.isEmpty()) return
+        actions.addView(Button(this).apply {
+            isAllCaps = false
+            text = "Apply the AI's suggestions"
+            setOnClickListener {
+                val before = engine.layout.map { it.copy() }.toTypedArray()
+                val moved = if (advice.moves.isNotEmpty()) try { engine.applyAdvice(advice.moves) } catch (_: Exception) { 0 } else 0
+                if (advice.settings.isNotEmpty() || advice.splitRows != null) {
+                    AiTuner.applySettings(prefs, AiTuner.decodeSettings(AiTuner.encodeSettings(advice, Posture.current(this@TrainActivity).id)),
+                        Posture.current(this@TrainActivity).id)
+                }
+                prefs.bumpErgo()
+                engine.refresh(prefs.reserveMm(Posture.current(this@TrainActivity).id).toDouble())
+                fit.before = before
+                fit.after = null
+                fit.fit = engine.fitted
+                fit.invalidate()
+                note.text = "Applied the AI's suggestions" + (if (moved > 0) " (moved $moved keys)" else "") +
+                    ". Outlines show where keys were."
+                isEnabled = false
+            }
+        })
     }
 
     /** Draws the fit (keys fitted to the taps where there are fitted shapes) with the test's taps on top. */

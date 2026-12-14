@@ -47,8 +47,8 @@ object AiTuner {
     /** Runs the review (network: call off the main thread). Throws [AiException] on failure. */
     fun review(prefs: Prefs, snapshot: TuneAdvisor.Snapshot): TuneAdvisor.Advice {
         val p = provider(prefs) ?: throw AiException("No AI key set")
-        if (snapshot.keys.none { it.taps >= TuneAdvisor.MIN_TAPS }) {
-            throw AiException("Not enough typing on this layout yet - keep typing and try later")
+        if (snapshot.keys.none { maxOf(it.taps, it.testTaps) >= TuneAdvisor.MIN_TAPS }) {
+            throw AiException("Not enough typing on this layout yet - run a typing test or keep typing, then try again")
         }
         val system = TuneAdvisor.systemPrompt()
         val user = TuneAdvisor.payload(snapshot)
@@ -61,24 +61,28 @@ object AiTuner {
     }
 
     /** "keyScale=1.05;sculpt=1.2" <-> map, for suggestions waiting in Settings. */
-    fun encodeSettings(advice: TuneAdvisor.Advice): String {
+    fun encodeSettings(advice: TuneAdvisor.Advice, postureId: String? = null): String {
         val parts = advice.settings.map { "${it.key}=${it.value}" }.toMutableList()
-        advice.splitRows?.let { parts.add("splitRows=${it.joinToString(",")}") }
+        advice.splitRows?.let {
+            parts.add("splitRows=${it.joinToString(",")}")
+            // a split belongs to the screen it was reviewed on
+            if (postureId != null) parts.add("posture=$postureId")
+        }
         return parts.joinToString(";")
     }
 
     fun decodeSettings(s: String): Map<String, String> =
         s.split(";").mapNotNull { p -> p.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 
-    /** Applies size / shape / split suggestions to the settings (re-solves the layout). */
-    fun applySettings(prefs: Prefs, settings: Map<String, String>): Int {
+    /** Applies size / shape / split suggestions to the settings (re-solves the layout); a split goes to its screen. */
+    fun applySettings(prefs: Prefs, settings: Map<String, String>, postureId: String): Int {
         var n = 0
         settings["keyScale"]?.toFloatOrNull()?.let { prefs.keyScale = it.coerceIn(0.8f, 1.3f); n++ }
         settings["keyHeight"]?.toFloatOrNull()?.let { prefs.keyHeight = it.coerceIn(0.85f, 1.25f); n++ }
         settings["keyWidth"]?.toFloatOrNull()?.let { prefs.keyWidth = it.coerceIn(0.85f, 1.25f); n++ }
         settings["sculpt"]?.toFloatOrNull()?.let { prefs.sculpt = it.coerceIn(0f, 1.6f); n++ }
         settings["splitRows"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 3 }?.let {
-            prefs.splitRows = it.toIntArray()
+            prefs.setSplitRowsFor(settings["posture"] ?: postureId, it.toIntArray())
             n++
         }
         if (n > 0) prefs.bumpErgo()

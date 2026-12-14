@@ -99,6 +99,18 @@ The results screen lists what this round changes, for example *"Left half: moves
 
 **Reach vs aim.** Some offsets aren't reach. Most people's fingers land a little low on *every* key, wherever it's drawn, and moving the keys can never fix that: they'd just walk down the screen test after test. Crescent remembers what each test measured and moved. If the next test finds the error mostly gone, it was reach, and it keeps correcting. If the same offset comes back relative to the moved keys, it follows what you see, so the keyboard holds still for that part (per axis, and separately for reach/turn/spread) and the touch targets absorb it. If your taps later land clearly differently (a new grip), it starts measuring again.
 
+**Tests build on each other.** Every typing test is kept per screen, tap by tap: the key you meant, where your tap landed, where that key was at the time, and which half it landed on. Deciding which half a split letter (T, G, B…) goes on reads your last 8 split-keyboard tests on that screen together, not just the latest one (`core/TestHistory.java`):
+
+- **Habit wins.** If your left thumb types T, the right half costs a typo every time that thumb goes for it. Timing alone (whether you alternate thumbs faster than you stay on one) can no longer move a letter away from the thumb that types it.
+- **Timing only counts when it's real.** Same-half and cross-half rhythm must differ by more than twice their measurement noise, or they count as equal.
+- **No ping-pong.** A letter that just came off a half needs much clearer evidence (30% of its typing time instead of 4%) to go straight back.
+- **Moving a letter doesn't reset the keyboard.** Only its row (on both halves) re-fits to make room; every other row stays exactly where your typing put it, and keeps what it learned.
+- **Each screen keeps its own split.** A test folded no longer moves letters on the unfolded keyboard, or the other way round. Each starts from the split you had.
+
+**AI review of your tests.** The Gemini / Groq review now sees each key's aim, misses and spread from your recent tests (measured from where the key was during the test), which thumb types each split letter, and a line per test. It can run with test taps alone. It's also on the results screen (**Ask Gemini to review my tests**), with a button to apply what it suggests. A split change against the thumb that types a letter is refused.
+
+**Typing log.** Settings → Fit → **Export typing log** saves everything Crescent knows about your typing to `Downloads/Crescent` as JSON and opens the share sheet, so it can be reviewed. That covers your thumb setup per screen, every layout and what it learned, the reach adjustments, and every kept test tap by tap. It never includes API keys, swipe memory or anything typed outside the test.
+
 Settings → Fit shows what the typing tests have adjusted per screen. **Reset reach & position to my setup** puts the setup profiles back; key width and height stay as set. A new thumb setup also starts the adjustments over.
 
 ## Typing extras

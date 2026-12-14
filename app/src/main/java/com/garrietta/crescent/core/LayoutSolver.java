@@ -121,6 +121,61 @@ public final class LayoutSolver {
     public static final double BILATERAL_MAX_BIAS_MM = 0.55;
     /** Minimum vertical centre distance between adjacent rows, as a fraction of key height. */
     public static final double MIN_INNER_ROW_SPACING_FRAC = 0.96;
+    /**
+     * A warm start for re-fitting a saved layout after the split changed (a letter moved to the
+     * other half, or got a second key): each key of {@code fresh} (a fresh solve of the new keys)
+     * starts where it was in {@code old} if it is still on the same half there, else where the
+     * fresh solve put it. Keys that stay with their thumb keep their place and their learning.
+     */
+    /**
+     * After a re-fit for a split change: every row in which no key is new or changed halves keeps
+     * its keys exactly where they were in {@code old} (learned places); rows that changed (on both
+     * halves) take the re-fit's positions, making room for the letter that moved.
+     */
+    public static Placed[] keepUnchangedRows(Placed[] solved, Placed[] old) {
+        java.util.Map<String, Placed> was = new java.util.HashMap<>();
+        if (old != null) for (Placed q : old) was.put(q.slot, q);
+        java.util.Set<Integer> changed = new java.util.HashSet<>();
+        for (Placed q : solved) {
+            Placed o = was.get(q.slot);
+            if (o == null || o.cluster != q.cluster) changed.add(q.row);
+        }
+        if (old != null) {
+            java.util.Set<String> now = new java.util.HashSet<>();
+            for (Placed q : solved) now.add(q.slot);
+            for (Placed o : old) if (!now.contains(o.slot)) changed.add(o.row);
+        }
+        Placed[] out = new Placed[solved.length];
+        for (int i = 0; i < solved.length; i++) {
+            Placed o = was.get(solved[i].slot);
+            out[i] = (o != null && !changed.contains(solved[i].row) ? o : solved[i]).copy();
+        }
+        return out;
+    }
+
+    /** Whether any key is new, gone, or on the other half in {@code fresh} compared with {@code old}. */
+    public static boolean splitChanged(Placed[] fresh, Placed[] old) {
+        if (old == null || fresh.length != old.length) return true;
+        java.util.Map<String, Placed> was = new java.util.HashMap<>();
+        for (Placed q : old) was.put(q.slot, q);
+        for (Placed q : fresh) {
+            Placed o = was.get(q.slot);
+            if (o == null || o.cluster != q.cluster) return true;
+        }
+        return false;
+    }
+
+    public static Placed[] carryOver(Placed[] fresh, Placed[] old) {
+        java.util.Map<String, Placed> was = new java.util.HashMap<>();
+        if (old != null) for (Placed q : old) was.put(q.slot, q);
+        Placed[] out = new Placed[fresh.length];
+        for (int i = 0; i < fresh.length; i++) {
+            Placed o = was.get(fresh[i].slot);
+            out[i] = (o != null && o.cluster == fresh[i].cluster ? o : fresh[i]).copy();
+        }
+        return out;
+    }
+
     /** Tall space key height, as a multiple of key height. */
     public static final double VERTICAL_CENTER_SPACE_HEIGHT = 1.45;
 

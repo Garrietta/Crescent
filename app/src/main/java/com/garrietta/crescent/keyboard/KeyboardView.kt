@@ -256,7 +256,10 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         val h = s.height
         for (node in arrayOf(stones, legends)) {
             node.setPosition(0, 0, w, h)
-            node.setUseCompositingLayer(true, null)
+            // stones are many soft paths, so they are kept as a picture; letters come from the glyph
+            // cache anyway, and a second picture that size would cost ten megabytes unfolded
+            node.setUseCompositingLayer(node === stones, null)
+            node.setHasOverlappingRendering(node === stones)
             val c = node.beginRecording(w, h)
             try {
                 for (k in s.keys) place(c, k) { if (node === stones) stone(it, art, k, 0f) else legend(it, k) }

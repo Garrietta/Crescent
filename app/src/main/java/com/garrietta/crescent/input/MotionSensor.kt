@@ -5,15 +5,17 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
+import java.util.Arrays
 import kotlin.math.acos
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Watches how the phone moves in the hand while typing (only while the
- * keyboard is visible). Reaching for a hard key makes the phone twist toward
- * the thumb and tilt away from the user's normal grip; both are measured
- * around each tap and turned into a single "strain" number.
+ * Watches how the phone moves in the hand while somebody types, and only then: it starts with a
+ * key and stops when none has come for a while. Reaching for a hard key makes the phone twist
+ * toward the thumb and tilt away from its usual grip; both are measured around each tap and
+ * turned into one "strain" number.
  */
 class MotionSensor(context: Context) : SensorEventListener {
     private val sm: SensorManager? = context.getSystemService(SensorManager::class.java)
@@ -26,6 +28,7 @@ class MotionSensor(context: Context) : SensorEventListener {
     private val gMag = FloatArray(n)
     private var gHead = 0
     private var gCount = 0
+    private val base = FloatArray(n)
 
     private val aT = LongArray(n)
     private val ax = FloatArray(n)
@@ -38,11 +41,20 @@ class MotionSensor(context: Context) : SensorEventListener {
     private val home = FloatArray(3)
     private var homeValid = false
     private var running = false
+    private var lastKey = 0L
 
-    val available: Boolean get() = gyro != null || gravity != null
+    /** Whether anything wants to know: learning is on, or a typing test is running. */
+    var wanted = false
+        set(v) {
+            field = v
+            if (!v) stop()
+        }
 
-    fun start() {
-        if (running || sm == null) return
+    /** A key was touched, or is about to be. */
+    fun wake() {
+        if (!wanted || sm == null) return
+        lastKey = SystemClock.elapsedRealtimeNanos()
+        if (running) return
         running = true
         gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         gravity?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -59,6 +71,10 @@ class MotionSensor(context: Context) : SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (e.timestamp - lastKey > IDLE_NS) {
+            stop()
+            return
+        }
         when (e.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> {
                 val v = e.values
@@ -93,21 +109,21 @@ class MotionSensor(context: Context) : SensorEventListener {
         var jolt = 0.0
         if (gCount >= 10) {
             // baseline: median twist rate in the 2 s before the tap
-            val base = ArrayList<Float>()
+            var quiet = 0
             var peak = 0.0
             var samples = 0
             for (i in 0 until gCount) {
                 val idx = (gHead - 1 - i + n) % n
                 val dt = gT[idx] - tapNs
-                if (dt in -2_000_000_000L..-300_000_000L) base.add(gMag[idx])
+                if (dt in -2_000_000_000L..-300_000_000L) base[quiet++] = gMag[idx]
                 if (dt in -250_000_000L..100_000_000L) {
                     peak += gMag[idx]
                     samples++
                 }
             }
             if (samples > 0) {
-                base.sort()
-                val b = if (base.isEmpty()) 0f else base[base.size / 2]
+                Arrays.sort(base, 0, quiet)
+                val b = if (quiet == 0) 0f else base[quiet / 2]
                 jolt = max(0.0, peak / samples - b) // rad/s above the resting jitter
             }
         }
@@ -131,5 +147,10 @@ class MotionSensor(context: Context) : SensorEventListener {
             }
         }
         return jolt + 0.02 * tiltDeg + 0.02
+    }
+
+    private companion object {
+        /** This long without a key and the sensors rest. */
+        const val IDLE_NS = 12_000_000_000L
     }
 }

@@ -39,8 +39,11 @@ data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int
     }
 
     companion object {
-        /** The glass as it is now. [navPx]: the navigation bar's height when a window already told us. */
-        fun of(context: Context, navPx: Int = -1): Screen {
+        /**
+         * The glass as it is now. A window that is up knows better than the display how high its
+         * navigation bar is, how wide it was made and where it starts: [navPx], [widthPx], [originX].
+         */
+        fun of(context: Context, navPx: Int = -1, widthPx: Int = 0, originX: Int = 0): Screen {
             val d = DisplayMm.of(context)
             val nav = if (navPx >= 0) navPx else try {
                 context.getSystemService(WindowManager::class.java)!!.currentWindowMetrics.windowInsets
@@ -48,7 +51,7 @@ data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int
             } catch (_: Exception) {
                 0
             }
-            return Screen(Posture.current(context), d, d.widthPx, 0, nav, context.resources.displayMetrics.density)
+            return Screen(Posture.current(context), d, if (widthPx > 0) widthPx else d.widthPx, originX, nav, context.resources.displayMetrics.density)
         }
     }
 }

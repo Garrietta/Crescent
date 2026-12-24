@@ -72,7 +72,6 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
     val pitchY: Double get() = params.pitchY
     val canUndo: Boolean get() = prev != null
 
-    /** Rebuilds state if the posture, mode, settings or reserved bottom area changed. */
     /**
      * Loads the layout for the current screen and mode. [force] reloads even when nothing
      * changed, without saving first: for going back after a layout failed to open (the engine
@@ -716,16 +715,7 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
         val nr = d.right?.apply(right) ?: right
         val kw = (prefs.keyWidth * d.widthScale.toFloat()).coerceIn(0.85f, 1.25f)
         val kh = (prefs.keyHeight * d.heightScale.toFloat()).coerceIn(0.85f, 1.25f)
-        val oldW = prefs.keyWidth
-        val oldH = prefs.keyHeight
-        prefs.keyWidth = kw
-        prefs.keyHeight = kh
-        val np = try {
-            paramsFor(prefs, display, mode, params.yMin)
-        } finally {
-            prefs.keyWidth = oldW
-            prefs.keyHeight = oldH
-        }
+        val np = paramsFor(prefs, display, mode, params.yMin, kw, kh)
         // every key moves where its thumb's taps say, then the solver re-fits rows and spacing to
         // the corrected reach (with those positions as targets, so it keeps the move)
         val start = layout.map { q ->
@@ -1148,12 +1138,13 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
             if (d.widthMm < 95) listOf(Mode.FULL, Mode.ONE_RIGHT, Mode.ONE_LEFT)
             else listOf(Mode.SPLIT, Mode.ONE_RIGHT, Mode.ONE_LEFT, Mode.FULL)
 
-        fun paramsFor(prefs: Prefs, d: DisplayMm, m: Mode, reserveMm: Double): LayoutSolver.Params {
+        /** [keyWidth] and [keyHeight] can be ones being tried out rather than the ones in the settings. */
+        fun paramsFor(prefs: Prefs, d: DisplayMm, m: Mode, reserveMm: Double, keyWidth: Float = prefs.keyWidth, keyHeight: Float = prefs.keyHeight): LayoutSolver.Params {
             val w = d.widthMm
             val h = d.heightMm
             val s = prefs.keyScale.toDouble()
-            val hs = prefs.keyHeight.toDouble()
-            val ws = prefs.keyWidth.toDouble()
+            val hs = keyHeight.toDouble()
+            val ws = keyWidth.toDouble()
             val narrow = w < 100
             // the most the screen's width allows per key, and the key size before width alone
             val cap = when (m) {

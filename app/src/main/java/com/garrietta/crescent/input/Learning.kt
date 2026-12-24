@@ -7,9 +7,11 @@ import com.garrietta.crescent.TrainingBus
 import com.garrietta.crescent.core.WordLearner
 import com.garrietta.crescent.keyboard.KeyKind
 import com.garrietta.crescent.keyboard.KeyScene
+import com.garrietta.crescent.keyboard.Pages
 import com.garrietta.crescent.keyboard.SceneKey
 import com.garrietta.crescent.keyboard.Touch
 import com.garrietta.crescent.layout.LayoutEngine
+import com.garrietta.crescent.layout.Placed
 import com.garrietta.crescent.suggest.TapTrail
 
 /**
@@ -34,6 +36,7 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
 
     /** A key was typed. [secret]: nothing about which letters is kept. */
     fun tap(scene: KeyScene, key: SceneKey, touch: Touch, typed: Char, letter: Boolean, field: Field) {
+        sensors.wake()
         val x = scene.mmX(touch.x)
         val y = scene.mmY(touch.y)
         if (letter && !field.password) push(typed, x, y) else clear()
@@ -96,6 +99,7 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
         for (s in samples) for (slot in listOf(s.tap.slot, e.slotForChar(s.intended, s.tap.x))) {
             if (slot != null && slot !in models) models[slot] = e.touchModelMm(slot)
         }
+        aimsFor = null
         aimed(models)
     }
 
@@ -117,14 +121,25 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
         val e = engine() ?: return null
         val n = word.length
         if (n == 0 || n != letters.length || !letters.contentEquals(word.lowercase())) return null
+        return TapTrail(xs.copyOf(n), ys.copyOf(n), aims(e), e.pitchX, e.pitchY)
+    }
+
+    private var aimsFor: Array<Placed>? = null
+    private var aims: Map<Char, List<DoubleArray>> = emptyMap()
+
+    /** Where taps for each letter land, mm; worked out again when the layout or what was learned changes. */
+    private fun aims(e: LayoutEngine): Map<Char, List<DoubleArray>> {
+        if (aimsFor === e.layout) return aims
         val keys = HashMap<Char, MutableList<DoubleArray>>()
         for (q in e.layout) {
-            val cap = com.garrietta.crescent.keyboard.Pages.letters[q.slot] ?: continue
+            val cap = Pages.letters[q.slot] ?: continue
             if (cap.kind != KeyKind.CHAR || !cap.isLetter) continue
             val aim = e.touchModelMm(q.slot)
             keys.getOrPut(cap.label[0]) { ArrayList(1) }.add(doubleArrayOf(q.x + aim[0], q.y + aim[1]))
         }
-        return TapTrail(xs.copyOf(n), ys.copyOf(n), keys, e.pitchX, e.pitchY)
+        aimsFor = e.layout
+        aims = keys
+        return keys
     }
 
     private companion object {

@@ -71,7 +71,7 @@ internal fun aboutPart(h: Host): List<Group> {
         ),
         Group("Made with",
             Item("Made with", "licences licenses credits open source") { k ->
-                Kit.Line(k, "Atkinson Hyperlegible Next", "By the Braille Institute, under the SIL Open Font License. Next words come from Google Books Ngram lists by orgtre (CC BY 3.0), emoji names from GitHub's gemoji (MIT)")
+                Kit.Line(k, "Atkinson Hyperlegible Next", "By the Braille Institute, under the SIL Open Font License. The word list comes from wordfreq (CC BY-SA 4.0), next words from Google Books Ngram lists by orgtre (CC BY 3.0), emoji names from GitHub's gemoji (MIT)")
             },
         ),
     )

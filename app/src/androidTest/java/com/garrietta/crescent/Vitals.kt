@@ -102,8 +102,11 @@ class Vitals {
 
     private fun out(s: String) = android.util.Log.i("VITALS", s)
 
-    private fun run(label: String, w: Int, h: Int) {
-        sh("wm size ${w}x$h"); sh("wm density 420"); SystemClock.sleep(2500)
+    /** [w] = 0 leaves the screen as it is. */
+    internal fun run(label: String, w: Int, h: Int) {
+        if (w > 0) {
+            sh("wm size ${w}x$h"); sh("wm density 420"); SystemClock.sleep(2500)
+        }
         sh("ime enable com.garrietta.crescent/.CrescentIME")
         sh("ime set com.garrietta.crescent/.CrescentIME")
         val act = inst.startActivitySync(Intent(ctx, LabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LabActivity
@@ -186,4 +189,10 @@ class Vitals {
         run("main", 2392, 1804)
         sh("wm size reset"); sh("wm density reset")
     }
+}
+
+/** The same on a real phone, folded or unfolded as it is held: see docs/redesign/VERIFY.md. */
+@RunWith(AndroidJUnit4::class)
+class VitalsHere {
+    @Test fun here() = Vitals().run("here", 0, 0)
 }

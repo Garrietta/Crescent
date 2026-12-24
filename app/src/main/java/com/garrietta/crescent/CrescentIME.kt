@@ -169,8 +169,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
 
     override fun onEvaluateFullscreenMode() = false
 
-    /** The glass as it is now. The navigation bar's height comes from the window once there is one. */
-    private fun screen(): Screen = Screen.of(this, deck?.navPx ?: -1)
+    /** The glass as it is now. */
+    private fun screen(): Screen = deck?.let { Screen.of(this, it.navPx, it.placedWidth, it.placedX) } ?: Screen.of(this)
 
     override fun onCreateInputView(): View {
         val d = KeyboardDeck(this, this, this)
@@ -178,7 +178,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         edgeToEdge()
         d.setTheme(Theme.from(this, prefs))
         d.keys.arcTools = Tool.arc(prefs.arcTools)
-        d.onNav = { main.post { if (deck === d) open(travel = false) } }
+        d.onGlass = { main.post { if (deck === d) open(travel = false) } }
         val s = screen()
         d.expectedHeight = prefs.lastHeight(s.posture.id)
         val mode = repo.modeFor(s)
@@ -261,7 +261,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         }
         open(travel = false)
         greet()
-        sensors.start()
+        sensors.wanted = (prefs.learning || field.training) && !field.password
+        sensors.wake()
         refreshWords()
     }
 

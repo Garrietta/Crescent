@@ -28,7 +28,7 @@ else
   # timings on a clean install, without animations, as the baseline was taken
   adb shell pm clear $PKG
   for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
-  tests "$PKG.Vitals" 600
+  tests "$PKG.Vitals" 600 # not VitalsHere: that is for a real phone
   adb shell dumpsys gfxinfo $PKG > "$OUT/gfxinfo.txt" || true
   for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 1; done
   adb shell pm clear $PKG

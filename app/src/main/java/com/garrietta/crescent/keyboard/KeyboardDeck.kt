@@ -40,8 +40,11 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
 
     var scene: KeyScene? = null; private set
     var navPx = -1; private set
-    /** The navigation bar's height became known, or changed. */
-    var onNav: (Int) -> Unit = {}
+    /** How wide the window made us and where it put us, px on screen; 0 wide until it has. Beside a navigation bar that is less than the display. */
+    var placedWidth = 0; private set
+    var placedX = 0; private set
+    /** The navigation bar's height, or our own place, became known or changed. */
+    var onGlass: () -> Unit = {}
     /** Height to take before the first scene is ready. */
     var expectedHeight = 0
     var theme: Theme? = null; private set
@@ -76,7 +79,7 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
         val nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         if (nav != navPx) {
             navPx = nav
-            onNav(nav)
+            onGlass()
         }
         return super.onApplyWindowInsets(insets)
     }
@@ -113,7 +116,15 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
             val x = (a.left + maxOf(0f, (a.width() - cw) / 2)).toInt()
             chips.layout(x, lt, x + cw, lt + dp(Space.LINE))
         }
+        getLocationOnScreen(at)
+        if (w != placedWidth || at[0] != placedX) {
+            placedWidth = w
+            placedX = at[0]
+            if (scene?.let { it.width != w } == true || at[0] != 0) onGlass()
+        }
     }
+
+    private val at = IntArray(2)
 
     // ------------------------------------------------------------------ panels and chips
 

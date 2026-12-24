@@ -199,10 +199,18 @@ class SettingsActivity : PageActivity() {
 
     // ------------------------------------------------------------------ home
 
-    private fun homeNow() = "${Standing.enabled(this)} ${Standing.chosen(this)} ${prefs.updateAvailableBuild} ${prefs.aiPendingSettings.isBlank()} ${prefs.ergoVersion}"
+    private fun homeNow() = "${Standing.enabled(this)} ${Standing.chosen(this)} ${prefs.updateAvailableBuild} ${prefs.aiPendingSettings.isBlank()} ${prefs.ergoVersion} $measured"
+
+    /** Whether this screen has been measured, once it has been looked up. */
+    private var measured: Boolean? = null
 
     private fun buildHome() {
         homeWas = homeNow()
+        val at = screen().posture.id
+        later({ LayoutStore(this).isCalibrated(at) }) { r ->
+            measured = r.getOrDefault(true)
+            again()
+        }
         bar.addView(heading("Crescent"), LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(kit.iconButton(R.drawable.ic_search, "Search settings") { find("") })
         val col = kit.column()
@@ -238,8 +246,7 @@ class SettingsActivity : PageActivity() {
         val build = prefs.updateAvailableBuild
         if (build > Updater.installedBuild(this)) return step("Build $build is out", "It installs over this one and keeps everything", "Update") { open(Part.ABOUT, "Updates") }
         if (prefs.aiPendingSettings.isNotBlank()) return step("The AI review has an idea", "It wants you to decide", "Look") { open(Part.FIT, "AI review") }
-        if (LayoutStore(this).profiles(screen().posture.id).first?.calibrated != true)
-            return step("Fit it to your thumbs", "Two sweeps with each thumb, about 30 seconds", "Start") { start(SetupActivity::class.java) }
+        if (measured == false) return step("Fit it to your thumbs", "Two sweeps with each thumb, about 30 seconds", "Start") { start(SetupActivity::class.java) }
         return null
     }
 

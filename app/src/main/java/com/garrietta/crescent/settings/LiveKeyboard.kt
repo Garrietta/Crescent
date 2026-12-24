@@ -54,7 +54,7 @@ class LiveKeyboard(private val activity: Activity, private val prefs: Prefs, pri
         }
         deck.line.picker = { pick(when (it) { "voice" -> Part.VOICE; "tools" -> Part.PRIVACY; else -> Part.WORDS }) }
         deck.line.setWords(SAMPLE)
-        deck.onNav = { post { show(false) } }
+        deck.onGlass = { post { show(false) } }
         val s = Screen.of(activity)
         deck.expectedHeight = prefs.lastHeight(s.posture.id)
         addView(deck, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))

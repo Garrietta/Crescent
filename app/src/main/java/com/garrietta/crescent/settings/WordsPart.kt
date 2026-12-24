@@ -28,6 +28,9 @@ internal fun wordsPart(h: Host): List<Group> {
             Item("Suggest emoji", "smiley") { k ->
                 k.toggle("Suggest emoji", null, { p.emojiSuggestions }) { p.emojiSuggestions = it }
             },
+            Item("Suggest strong words", "offensive swear swearing profanity block filter curse rude") { k ->
+                k.toggle("Suggest strong words", "Off, a swear word stays when you type it, but is never suggested, swiped or corrected to. Slurs never are", { p.strongWords }) { p.strongWords = it }
+            },
             Item("Start sentences with a capital", "auto capitalise capitalize shift uppercase") { k ->
                 k.toggle("Start sentences with a capital", null, { p.autoCap }) { p.autoCap = it }
             },
@@ -57,7 +60,7 @@ internal fun wordsPart(h: Host): List<Group> {
         ),
         Group("Your words",
             Item("Your words", "personal dictionary add word names remove learned") { k -> yourWords(k, h) },
-            Item("Words it never suggests", "blocked offensive hide remove suggestion") { k -> blockedWords(k, h) },
+            Item("Words it never suggests", "blocked hide remove suggestion") { k -> blockedWords(k, h) },
             Item("Bring words from Gboard", "import personal dictionary shortcuts google") { k ->
                 k.action("Bring words from Gboard", "In Gboard, open Settings, Dictionary, Personal dictionary and export it. Then choose that file here", "Choose") {
                     h.choose(arrayOf("application/zip", "text/plain", "application/octet-stream")) { uri ->

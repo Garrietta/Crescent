@@ -160,6 +160,19 @@ class Language(private val context: Context, private val prefs: Prefs) {
 
     fun known(word: String): Boolean = data?.dict?.contains(word.lowercase()) == true
 
+    private class Quiet(val blocked: Set<String>, val own: Set<String>, val allowed: Boolean, val words: Set<String>)
+
+    @Volatile private var quietNow: Quiet? = null
+
+    /** What is never offered. Put together again only when one of its parts has changed. */
+    private fun quiet(d: Data): Set<String> {
+        val blocked = prefs.blockedWords()
+        val own = prefs.personalWords()
+        val allowed = prefs.strongWords
+        quietNow?.let { if (it.blocked === blocked && it.own === own && it.allowed == allowed) return it.words }
+        return Quiet(blocked, own, allowed, d.words.quiet(blocked, own, allowed)).also { quietNow = it }.words
+    }
+
     /** The way a word is written, if it has one of its own ("friday" -> "Friday"). */
     private fun written(w: String): String = data?.names?.get(w) ?: if (w == "i" || w.startsWith("i'")) "I" + w.substring(1) else w
 
@@ -189,7 +202,8 @@ class Language(private val context: Context, private val prefs: Prefs) {
         } finally {
             if (have) phraseLock.unlock()
         } ?: return null
-        if (c.word in prefs.blockedWords()) return null
+        // the next best guess would be a guess at something they didn't mean: what was typed stays
+        if (c.word in quiet(d)) return null
         return Fix(written(c.word), c.cost)
     }
 
@@ -229,16 +243,16 @@ class Language(private val context: Context, private val prefs: Prefs) {
     /** After a space: what usually comes next, and a phrase this person clearly types. */
     private fun next(r: Request): Suggestions {
         if (!r.nextWord || (r.before.isNotEmpty() && !r.before.last().isWhitespace())) return Suggestions.NONE
+        val quiet = quiet(data ?: return Suggestions.NONE)
         val ctx = Phrases.context(r.before)
         val start = ctx[1] == Phrases.START
-        val blocked = prefs.blockedWords()
         val list = ArrayList<Suggestion>()
         phraseLock.lock()
         try {
-            phrases.phrase(ctx[0], ctx[1])?.let { list.add(Suggestion(Suggestion.Kind.PHRASE, cased(it, start))) }
+            phrases.phrase(ctx[0], ctx[1])?.takeIf { p -> p.split(' ').none { it in quiet } }?.let { list.add(Suggestion(Suggestion.Kind.PHRASE, cased(it, start))) }
             for (w in phrases.predict(ctx[0], ctx[1], "", 6)) {
                 if (list.size >= 3) break
-                if (w in blocked || list.any { it.text.equals(w, true) || it.text.startsWith("$w ", true) }) continue
+                if (w in quiet || list.any { it.text.equals(w, true) || it.text.startsWith("$w ", true) }) continue
                 list.add(Suggestion(Suggestion.Kind.NEXT, cased(w, start)))
             }
         } finally {
@@ -267,7 +281,7 @@ class Language(private val context: Context, private val prefs: Prefs) {
         val lower = word.lowercase()
         val before = r.before.dropLast(word.length)
         val mine = prefs.personalWords()
-        val blocked = prefs.blockedWords()
+        val quiet = quiet(d)
         val ctx = Phrases.context(before)
         val known = d.dict.contains(lower) || lower in mine
         val fix = if (!r.autocorrect || r.leftAlone || lower in mine) null else correct(word, before, r.taps, wait = true)
@@ -285,7 +299,7 @@ class Language(private val context: Context, private val prefs: Prefs) {
         val more = LinkedHashSet<String>()
         fun offer(w: String) {
             val shown = Typist.matchCase(written(w), word)
-            if (w != lower && w !in blocked && more.none { it.equals(shown, true) } && !shown.equals(fix?.word, true)) more.add(shown)
+            if (w != lower && w !in quiet && more.none { it.equals(shown, true) } && !shown.equals(fix?.word, true)) more.add(shown)
         }
         likely.forEach(::offer)
         mine.filter { it.length > lower.length && it.startsWith(lower) }.sortedBy { it.length }.take(2).forEach(::offer)
@@ -394,10 +408,10 @@ class Language(private val context: Context, private val prefs: Prefs) {
     fun swipe(t: SwipeTrace, personal: Boolean, done: (List<String>) -> Unit) {
         val d = data ?: return
         val seq = ++swipeSeq
-        val blocked = prefs.blockedWords()
         run {
-            val words = d.swipes.decode(t.path, t.keys, t.keyWidth, 5, if (personal) memoryFor(t.layoutClass) else null)
-                .filter { it !in blocked }.map { written(it) }.distinct().take(3)
+            val quiet = quiet(d)
+            val words = d.swipes.decode(t.path, t.keys, t.keyWidth, 8, if (personal) memoryFor(t.layoutClass) else null)
+                .filter { it !in quiet }.map { written(it) }.distinct().take(3)
             main.post { if (seq == swipeSeq) done(words) }
         }
     }

@@ -29,7 +29,8 @@ class SpellService : SpellCheckerService() {
             val none = SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY, emptyArray())
             if (!english) return none
             return try {
-                val v = words.check(info.text ?: "", corrector, prefs.personalWords(), limit.coerceIn(1, 5))
+                val own = prefs.personalWords()
+                val v = words.check(info.text ?: "", corrector, own, limit.coerceIn(1, 5), words.quiet(prefs.blockedWords(), own, prefs.strongWords))
                 if (!v.typo) none else SuggestionsInfo(
                     SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or (if (v.ideas.isNotEmpty()) SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS else 0),
                     v.ideas.toTypedArray(),

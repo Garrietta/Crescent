@@ -203,7 +203,9 @@ class Vitals {
         val bs = ArrayList<Busy>()
         for (k in 0 until 4) {
             var ok = false
+            val watch = if (k == 0) Watch().apply { start() } else null
             bs.add(measured { onMain { ok = VitalsProbe.nextLayout(boardNow()) }; SystemClock.sleep(1100) })
+            watch?.tell("$label layoutSwitch#0")
             if (!ok) break
         }
         if (bs.isNotEmpty()) out("$label layoutSwitch worst=" + bs.joinToString("/") { "%.0f".format(it.worst()) } + "ms busy=" + bs.joinToString("/") { "%.0f".format(it.total()) } + "ms")

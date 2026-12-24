@@ -237,6 +237,16 @@ class Driver {
 
     fun seen(a: Activity, s: String): Boolean = onMain { labelled(a.window.decorView, s) != null }
 
+    /** Waits until something on the page says [s]: an emulator can take seconds over what a phone does in a blink. */
+    fun comes(a: Activity, s: String, ms: Long = 25000): Boolean {
+        val end = SystemClock.uptimeMillis() + ms
+        while (!seen(a, s)) {
+            if (SystemClock.uptimeMillis() > end) return false
+            SystemClock.sleep(100)
+        }
+        return true
+    }
+
     /** Touches the thing on a page that says [s], scrolling to it first. */
     fun press(a: Activity, s: String) {
         val v = onMain { labelled(a.window.decorView, s) } ?: return check("“$s” is on the page", false)

@@ -35,4 +35,32 @@ class LexiconTest {
         assertTrue(check("jaxsonn").typo)
         assertFalse(check("jaxsonn", setOf("jaxsonn")).typo)
     }
+
+    @Test fun strongWordsAreOnlyEverTyped() {
+        val never = words.quiet(emptySet(), emptySet(), allowed = false)
+        val some = words.quiet(emptySet(), emptySet(), allowed = true)
+        assertTrue("the switch lets some through, not all", some.isNotEmpty() && some.size < never.size && never.containsAll(some))
+        for (w in never) assertFalse("$w is a word when it is typed", check(w).typo)
+        // one slip from "white", which is a hundred times commoner; delete puts it back
+        assertEquals(listOf("shite"), never.filter { corrector.autocorrect(it) != null })
+        val everyday = listOf("shut", "duck", "count", "tips", "as", "class", "sex", "hell", "damn", "breast", "canal", "annual")
+        for (w in everyday) assertFalse(w, w in never)
+    }
+
+    @Test fun aTypoIsNeverSpelledOutAsASwearWord() {
+        val quiet = words.quiet(emptySet(), emptySet(), allowed = false)
+        for (typo in listOf("shti", "fukc", "bithc", "assholr", "dikc", "cunr")) {
+            val ideas = words.check(typo, corrector, emptySet(), 5, quiet).ideas
+            assertTrue("$typo: $ideas", ideas.none { it.lowercase() in quiet })
+        }
+        assertTrue("with the switch on", words.check("shti", corrector, emptySet(), 5, words.quiet(emptySet(), emptySet(), true)).ideas.contains("shit"))
+    }
+
+    @Test fun whatSomebodyBlocksIsNeverOfferedAndWhatTheyKeepIsTheirs() {
+        assertTrue("moist" in words.quiet(setOf("moist"), emptySet(), false))
+        val kept = words.quiet(emptySet(), setOf("bugger"), false)
+        assertFalse("bugger" in kept)
+        assertTrue("bollocks" in kept)
+        assertTrue("blocked beats kept", "bugger" in words.quiet(setOf("bugger"), setOf("bugger"), true))
+    }
 }

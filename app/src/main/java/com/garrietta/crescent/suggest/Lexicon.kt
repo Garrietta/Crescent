@@ -6,8 +6,20 @@ import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.input.Typist
 import java.lang.ref.WeakReference
 
-/** The English word list, and the names that are always written with a capital. Several megabytes, so the keyboard and the spell checker share one. */
-class Lexicon private constructor(val dict: WordDict, val names: Map<String, String>) {
+/** The English word list, the names that are always written with a capital, and the words that are never offered. Several megabytes, so the keyboard and the spell checker share one. */
+class Lexicon private constructor(val dict: WordDict, val names: Map<String, String>, private val strong: Set<String>, private val slurs: Set<String>) {
+
+    /**
+     * Words that are only ever typed, never offered: the ones this person [blocked], slurs, and
+     * strong language unless it is [allowed]. A word somebody made their [own] is theirs to have back.
+     */
+    fun quiet(blocked: Set<String>, own: Set<String>, allowed: Boolean): Set<String> {
+        val q = HashSet<String>(slurs)
+        if (!allowed) q.addAll(strong)
+        q.removeAll(own)
+        q.addAll(blocked)
+        return q
+    }
 
     /** What the spell checker says about one word. [ideas] are best first. */
     class Verdict(val typo: Boolean, val ideas: List<String>)
@@ -15,8 +27,9 @@ class Lexicon private constructor(val dict: WordDict, val names: Map<String, Str
     /**
      * Is [word] spelled wrong, and what could it have been? Numbers, addresses, initials and
      * unknown names are left alone: a red line under somebody's name is worse than a missed typo.
+     * Nothing in [quiet] is ever an idea.
      */
-    fun check(word: String, corrector: Corrector, own: Set<String>, limit: Int): Verdict {
+    fun check(word: String, corrector: Corrector, own: Set<String>, limit: Int, quiet: Set<String> = emptySet()): Verdict {
         val w = word.trim('\'', '’').replace('’', '\'')
         val lower = w.lowercase()
         val fine = Verdict(false, emptyList())
@@ -30,10 +43,10 @@ class Lexicon private constructor(val dict: WordDict, val names: Map<String, Str
         if (listed && (fix == null || fix.cost > 0.11)) return fine
         val ideas = LinkedHashSet<String>()
         fix?.let { ideas.add(it.word) }
-        for (c in corrector.top(lower, limit, Corrector.maxCostFor(lower.length))) if (c.freq > 200) ideas.add(c.word)
+        for (c in corrector.top(lower, limit + 3, Corrector.maxCostFor(lower.length))) if (c.freq > 200) ideas.add(c.word)
         val capital = w[0].isUpperCase()
         if (capital && (fix == null || fix.cost > 0.9)) return fine
-        return Verdict(true, ideas.take(limit).map { Typist.matchCase(names[it] ?: it, w) })
+        return Verdict(true, ideas.filter { it !in quiet }.take(limit).map { Typist.matchCase(names[it] ?: it, w) })
     }
 
     companion object {
@@ -46,7 +59,8 @@ class Lexicon private constructor(val dict: WordDict, val names: Map<String, Str
         fun load(read: (String) -> String): Lexicon {
             val names = HashMap<String, String>()
             for (l in read("names.txt").lineSequence()) if (l.isNotBlank() && !l.startsWith("#")) names[l.lowercase()] = l
-            return Lexicon(WordDict.parse(read("words.txt")), names)
+            val never = read("strong.txt").lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
+            return Lexicon(WordDict.parse(read("words.txt")), names, never.filter { it[0] != '!' }.toSet(), never.filter { it[0] == '!' }.map { it.substring(1) }.toSet())
         }
     }
 }

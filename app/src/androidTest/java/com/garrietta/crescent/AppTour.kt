@@ -96,7 +96,8 @@ class AppTour {
             sweep(right, 26.0, w, h)
             repeat(3) { d.tap(floatArrayOf(if (right) w - 28f * 16.5f else 28f * 16.5f, h - 34f * 16.5f)); d.pause(150) }
         }
-        d.check("the fit is worked out", d.until(8000) { true } && run { d.pause(1500); d.seen(a, "Your fit") })
+        d.check("the fit is worked out", d.comes(a, "Your fit"))
+        d.pause(600)
         d.shot("measure_result")
         d.press(a, "Keep it")
         d.pause(1200)
@@ -119,15 +120,15 @@ class AppTour {
             lines++
         }
         d.check("eight lines were typed", lines >= 8) { "$lines" }
-        d.pause(3000)
+        d.check("the results are up", d.comes(a, "What it would change"))
+        d.pause(600)
         d.shot("test_results")
-        d.check("the results are up", d.seen(a, "What it would change"))
         fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
         val before = keys()
         d.press(a, "Make these changes")
-        d.pause(3000)
+        d.check("the changes are made", d.comes(a, "Done"))
+        d.pause(600)
         d.shot("test_applied")
-        d.check("the changes are made", d.seen(a, "Done"))
         d.same("the test is kept", 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
         val after = keys()
         val right = before.keys.map { after.getValue(it).x - before.getValue(it).x }.average()
@@ -135,12 +136,12 @@ class AppTour {
         d.check("the keys went to where the taps land", right > 0.25 && up > 0.15) { "%.2f mm right, %.2f mm up".format(right, up) }
         d.log("the test moved the keys %.2f mm right, %.2f mm up".format(right, up))
         d.press(a, "Undo")
-        d.pause(2500)
+        d.check("the changes are offered again", d.comes(a, "Make these changes"))
+        d.pause(600)
         d.shot("test_undone")
         val back = keys()
         val off = before.keys.maxOf { kotlin.math.hypot(back.getValue(it).x - before.getValue(it).x, back.getValue(it).y - before.getValue(it).y) }
         d.check("undo puts every key back", off < 0.05) { "one is $off mm away" }
-        d.check("the changes are offered again", d.seen(a, "Make these changes"))
         d.onMain { a.finish() }
         d.finish()
     }

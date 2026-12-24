@@ -213,6 +213,8 @@ class Prefs(context: Context) {
     var deleteSlide: Boolean get() = bool("deleteSlide", true); set(v) = setBool("deleteSlide", v)
     var emojiSuggestions: Boolean get() = bool("emojiSuggest", true); set(v) = setBool("emojiSuggest", v)
     var nextWord: Boolean get() = bool("nextWord", true); set(v) = setBool("nextWord", v)
+    /** Swearing may be suggested, corrected to and swiped. Off, it is only ever typed. */
+    var strongWords: Boolean get() = bool("strongWords", false); set(v) = setBool("strongWords", v)
     /** Hide copied passwords on the word line and never keep them. */
     var hideSensitive: Boolean get() = bool("hideSensitive", true); set(v) = setBool("hideSensitive", v)
     /** Unpinned clips are dropped after this many minutes; 0 keeps them until they are pushed out. */

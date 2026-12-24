@@ -22,6 +22,7 @@ A keyboard's loop is short: see a field, type, glance, fix, commit. It runs hund
 | Type an accent | Hold the letter, slide along the row | |
 | Type the corner character | Pull the letter down | |
 | One capital, one symbol | Slide off shift or 123 onto the key, let go | You are back on the letters by yourself |
+| Change thumbs | In a one-thumb layout, touch one of the two keys in the empty side: over to the other thumb, or back to both | Only a touch right on them counts |
 | Take a word | Touch it on the word line. The one that space will write sits in a peach crescent | Delete right after a correction brings your own word back |
 
 The **arc** has a fixed order and voice in the middle, straight up, because a direction can be learned by the thumb and a list can't. Near the edge of the glass it leans inward so all five stay reachable. What is on it can be changed.

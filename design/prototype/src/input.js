@@ -70,6 +70,7 @@ let noteT; function note(t, c, ms = 1200) { S.note = { t, c }; drawLine(); clear
 
 /* ---------- keys ---------- */
 function setBoard(b) { S.board = b; S.panel = null; if (b !== 'edit') { S.selecting = false; if (S.field && S.field.sel != null) { S.field.sel = null; renderField(S.field); } } draw(false); neighbours(); }
+function setMode(m) { S.mode[S.device] = m; if (m === 'SPLIT' || m === 'FULL') S.wide[S.device] = m; S.panel = null; draw(true); neighbours(); if (S.field) changed(); syncBench(); }
 const home = () => S.field && PADS[S.field.kind] ? S.field.kind : 'letters';
 function act(k) {
   const c = k.cap;
@@ -79,6 +80,7 @@ function act(k) {
     case 'delete': del(); break; case 'enter': enter(); break;
     case 'sym': setBoard('sym'); break; case 'sym2': setBoard('sym2'); break; case 'abc': setBoard(S.board === home() ? 'letters' : home()); break;
     case 'emoji': openPanel('emoji'); break; case 'cmd': command(c.c); break;
+    case 'flip': setMode(S.mode[S.device] === 'ONE_RIGHT' ? 'ONE_LEFT' : 'ONE_RIGHT'); break; case 'wide': setMode(S.wide[S.device]); break;
     case 'shift': { const t = performance.now(); S.shift = S.shift === 2 ? 0 : t - (S.shiftAt || 0) < 350 ? 2 : S.shift ? 0 : 1; S.shiftAt = t; relabel(); break; }
   }
 }
@@ -119,7 +121,7 @@ function arcClose(go) { const on = ARC.on; ARC = null; GO.innerHTML = ''; KB.cla
 const F = new Map(); const buzz = () => { if (S.opt.buzz && navigator.vibrate) try { navigator.vibrate(6); } catch { } };
 function hit(x, y) {
   let b = null, bd = 1e9;
-  for (const k of K) { const a = k.rot * Math.PI / 180, dx = x - k.px, dy = y - k.py, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a), d = Math.max(Math.abs(u) - k.hw, Math.abs(v) - k.hh); if (d < bd) { bd = d; b = k; } }
+  for (const k of K) { const a = k.rot * Math.PI / 180, dx = x - k.px, dy = y - k.py, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a), d = Math.max(Math.abs(u) - k.hw, Math.abs(v) - k.hh); if (k.aside && d > 0) continue; if (d < bd) { bd = d; b = k; } }
   return bd < 26 ? b : null;
 }
 const press = (k, on) => k && k.el && k.el.classList.toggle('down', on);

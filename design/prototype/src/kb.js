@@ -7,7 +7,7 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden=
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const S = {
-  theme: 'day', finish: 'moonstone', device: 'cover', mode: { cover: 'FULL', main: 'SPLIT' },
+  theme: 'day', finish: 'moonstone', device: 'cover', mode: { cover: 'FULL', main: 'SPLIT' }, wide: { cover: 'FULL', main: 'SPLIT' },
   board: 'letters', back: 'letters', shift: 0, field: null, panel: null, live: null, note: null, tools: false,
   screen: 'chat', part: null, W: 475, H: 751,
   opt: { suggest: true, fix: true, smart: true, clips: true, inline: true, learnFit: true, still: false, next: true, emoji: true, glide: true, hints: true, popup: true, numrow: false, height: 1, cursor: true, slideDelete: true, dspace: true, hold: 260,
@@ -105,6 +105,13 @@ function solve() {
     for (const k of g) k.t = 5.6 - 3.9 * Math.pow((k.dist - a) / Math.max(1, b - a), .75);
   }
   if (S.finish === 'pebble') for (const k of K) { k.la = -Math.PI / 2 + k.rot * Math.PI / 180; k.t = 1.5; }
+  // in the empty side of a one-thumb layout: over to the other thumb, and back to both
+  if (caps && (md === 'ONE_LEFT' || md === 'ONE_RIGHT')) {
+    const right = md === 'ONE_RIGHT', end = r => K.filter(k => k.id[0] === 'r' && k.id[1] == r).reduce((a, k) => !a || (right ? k.px < a.px : k.px > a.px) ? k : a, null), e = [end(0), end(1)];
+    const back = S.wide[S.device] === 'SPLIT' ? 'layout' : 'curved', x = S.device === 'main' ? 34 : 26;
+    if (Math.min(...e.map(k => (right ? k.px : S.W - k.px) - k.hw)) > 60) [{ id: 'wide', cap: { k: 'wide', i: back, fn: 1 } }, { id: 'flip', cap: { k: 'flip', i: right ? 'left' : 'right', fn: 1 } }]
+      .forEach((a, i) => K.push({ ...a, aside: 1, c: 0, side: right ? 1 : 0, px: right ? x : S.W - x, py: e[i].py, hw: 19, hh: 20, rot: 0, la: S.finish === 'pebble' ? -Math.PI / 2 : Math.PI / 2, t: S.finish === 'pebble' ? 1.5 : 1.7 }));
+  }
   ISL = null;
   if (md === 'SPLIT') {
     const l = K.filter(k => k.c === 0), r = K.filter(k => k.c === 1);
@@ -153,7 +160,7 @@ function keyInner(k) {
   }
   return `<path class="shadow" d="${P}" style="transform:translate(${(-lx * 1.6).toFixed(1)}px,${(-ly * 1.2 + 1.8).toFixed(1)}px)"/><path class="rim" d="${P}" fill="url(#${c.go ? 'p' : 'r'}${i})"/><g class="stone" style="transform:translate(${ox.toFixed(2)}px,${oy.toFixed(2)}px);--sx:${(1 - 2.6 / ihw).toFixed(3)};--sy:${(1 - 2.6 / ihh).toFixed(3)}"><path class="body" d="${Q}"/><path class="glow" d="${Q}" fill="url(#w${i})"/></g>${face}`;
 }
-const NAMES = { delete: 'Delete', shift: 'Shift', space: 'Space', enter: 'Enter', emoji: 'Emoji', sym: 'Numbers and symbols', sym2: 'More symbols', abc: 'Letters' };
+const NAMES = { flip: 'Move the keys to the other thumb', wide: 'Back to both thumbs', delete: 'Delete', shift: 'Shift', space: 'Space', enter: 'Enter', emoji: 'Emoji', sym: 'Numbers and symbols', sym2: 'More symbols', abc: 'Letters' };
 function keyClass(k) {
   const c = k.cap; let s = 'key' + (c.fn ? ' fn' : '') + (c.go ? ' go' : '') + (c.k === 'space' ? ' space' : '') + (c.k === 'delete' ? ' delete' : '');
   if (c.k === 'shift') s += S.shift === 1 ? ' half' : S.shift === 2 ? ' full' : '';
@@ -235,4 +242,4 @@ function lineWords() {
 }
 
 /* ---------- parts of the keyboard, as doors into the app ---------- */
-function partOf(k) { const c = k.cap.k; return c === 'space' || c === 'delete' ? 'moves' : c === 'emoji' ? 'words' : c === 'sym' ? 'fit' : 'keys'; }
+function partOf(k) { const c = k.cap.k; return c === 'space' || c === 'delete' ? 'moves' : c === 'emoji' ? 'words' : c === 'sym' || c === 'flip' || c === 'wide' ? 'fit' : 'keys'; }

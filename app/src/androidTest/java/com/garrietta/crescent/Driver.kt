@@ -214,9 +214,10 @@ class Driver {
         SystemClock.sleep(60)
     }
 
-    fun type(s: String, gap: Long = 45) {
+    /** [dx], [dy]: thumbs that always land this far beside the middle of the key, px. */
+    fun type(s: String, gap: Long = 45, dx: Float = 0f, dy: Float = 0f) {
         for (c in s) {
-            tap(char(c))
+            tap(char(c)?.let { floatArrayOf(it[0] + dx, it[1] + dy) })
             SystemClock.sleep(gap)
         }
         pause(250)

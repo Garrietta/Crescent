@@ -14718,7 +14718,7 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden=
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const S = {
-  theme: 'day', finish: 'moonstone', device: 'cover', mode: { cover: 'FULL', main: 'SPLIT' },
+  theme: 'day', finish: 'moonstone', device: 'cover', mode: { cover: 'FULL', main: 'SPLIT' }, wide: { cover: 'FULL', main: 'SPLIT' },
   board: 'letters', back: 'letters', shift: 0, field: null, panel: null, live: null, note: null, tools: false,
   screen: 'chat', part: null, W: 475, H: 751,
   opt: { suggest: true, fix: true, smart: true, clips: true, inline: true, learnFit: true, still: false, next: true, emoji: true, glide: true, hints: true, popup: true, numrow: false, height: 1, cursor: true, slideDelete: true, dspace: true, hold: 260,
@@ -14816,6 +14816,13 @@ function solve() {
     for (const k of g) k.t = 5.6 - 3.9 * Math.pow((k.dist - a) / Math.max(1, b - a), .75);
   }
   if (S.finish === 'pebble') for (const k of K) { k.la = -Math.PI / 2 + k.rot * Math.PI / 180; k.t = 1.5; }
+  // in the empty side of a one-thumb layout: over to the other thumb, and back to both
+  if (caps && (md === 'ONE_LEFT' || md === 'ONE_RIGHT')) {
+    const right = md === 'ONE_RIGHT', end = r => K.filter(k => k.id[0] === 'r' && k.id[1] == r).reduce((a, k) => !a || (right ? k.px < a.px : k.px > a.px) ? k : a, null), e = [end(0), end(1)];
+    const back = S.wide[S.device] === 'SPLIT' ? 'layout' : 'curved', x = S.device === 'main' ? 34 : 26;
+    if (Math.min(...e.map(k => (right ? k.px : S.W - k.px) - k.hw)) > 60) [{ id: 'wide', cap: { k: 'wide', i: back, fn: 1 } }, { id: 'flip', cap: { k: 'flip', i: right ? 'left' : 'right', fn: 1 } }]
+      .forEach((a, i) => K.push({ ...a, aside: 1, c: 0, side: right ? 1 : 0, px: right ? x : S.W - x, py: e[i].py, hw: 19, hh: 20, rot: 0, la: S.finish === 'pebble' ? -Math.PI / 2 : Math.PI / 2, t: S.finish === 'pebble' ? 1.5 : 1.7 }));
+  }
   ISL = null;
   if (md === 'SPLIT') {
     const l = K.filter(k => k.c === 0), r = K.filter(k => k.c === 1);
@@ -14864,7 +14871,7 @@ function keyInner(k) {
   }
   return `<path class="shadow" d="${P}" style="transform:translate(${(-lx * 1.6).toFixed(1)}px,${(-ly * 1.2 + 1.8).toFixed(1)}px)"/><path class="rim" d="${P}" fill="url(#${c.go ? 'p' : 'r'}${i})"/><g class="stone" style="transform:translate(${ox.toFixed(2)}px,${oy.toFixed(2)}px);--sx:${(1 - 2.6 / ihw).toFixed(3)};--sy:${(1 - 2.6 / ihh).toFixed(3)}"><path class="body" d="${Q}"/><path class="glow" d="${Q}" fill="url(#w${i})"/></g>${face}`;
 }
-const NAMES = { delete: 'Delete', shift: 'Shift', space: 'Space', enter: 'Enter', emoji: 'Emoji', sym: 'Numbers and symbols', sym2: 'More symbols', abc: 'Letters' };
+const NAMES = { flip: 'Move the keys to the other thumb', wide: 'Back to both thumbs', delete: 'Delete', shift: 'Shift', space: 'Space', enter: 'Enter', emoji: 'Emoji', sym: 'Numbers and symbols', sym2: 'More symbols', abc: 'Letters' };
 function keyClass(k) {
   const c = k.cap; let s = 'key' + (c.fn ? ' fn' : '') + (c.go ? ' go' : '') + (c.k === 'space' ? ' space' : '') + (c.k === 'delete' ? ' delete' : '');
   if (c.k === 'shift') s += S.shift === 1 ? ' half' : S.shift === 2 ? ' full' : '';
@@ -14946,7 +14953,7 @@ function lineWords() {
 }
 
 /* ---------- parts of the keyboard, as doors into the app ---------- */
-function partOf(k) { const c = k.cap.k; return c === 'space' || c === 'delete' ? 'moves' : c === 'emoji' ? 'words' : c === 'sym' ? 'fit' : 'keys'; }
+function partOf(k) { const c = k.cap.k; return c === 'space' || c === 'delete' ? 'moves' : c === 'emoji' ? 'words' : c === 'sym' || c === 'flip' || c === 'wide' ? 'fit' : 'keys'; }
 /* Words: a small port of Crescent's corrector, next-word table and swipe decoder. */
 const DICT = new Map(), BYLEN = [], PRE = new Map(), CTX = new Map(), EMO = [];
 for (const l of WORDS.split('\n')) {
@@ -15130,6 +15137,7 @@ let noteT; function note(t, c, ms = 1200) { S.note = { t, c }; drawLine(); clear
 
 /* ---------- keys ---------- */
 function setBoard(b) { S.board = b; S.panel = null; if (b !== 'edit') { S.selecting = false; if (S.field && S.field.sel != null) { S.field.sel = null; renderField(S.field); } } draw(false); neighbours(); }
+function setMode(m) { S.mode[S.device] = m; if (m === 'SPLIT' || m === 'FULL') S.wide[S.device] = m; S.panel = null; draw(true); neighbours(); if (S.field) changed(); syncBench(); }
 const home = () => S.field && PADS[S.field.kind] ? S.field.kind : 'letters';
 function act(k) {
   const c = k.cap;
@@ -15139,6 +15147,7 @@ function act(k) {
     case 'delete': del(); break; case 'enter': enter(); break;
     case 'sym': setBoard('sym'); break; case 'sym2': setBoard('sym2'); break; case 'abc': setBoard(S.board === home() ? 'letters' : home()); break;
     case 'emoji': openPanel('emoji'); break; case 'cmd': command(c.c); break;
+    case 'flip': setMode(S.mode[S.device] === 'ONE_RIGHT' ? 'ONE_LEFT' : 'ONE_RIGHT'); break; case 'wide': setMode(S.wide[S.device]); break;
     case 'shift': { const t = performance.now(); S.shift = S.shift === 2 ? 0 : t - (S.shiftAt || 0) < 350 ? 2 : S.shift ? 0 : 1; S.shiftAt = t; relabel(); break; }
   }
 }
@@ -15179,7 +15188,7 @@ function arcClose(go) { const on = ARC.on; ARC = null; GO.innerHTML = ''; KB.cla
 const F = new Map(); const buzz = () => { if (S.opt.buzz && navigator.vibrate) try { navigator.vibrate(6); } catch { } };
 function hit(x, y) {
   let b = null, bd = 1e9;
-  for (const k of K) { const a = k.rot * Math.PI / 180, dx = x - k.px, dy = y - k.py, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a), d = Math.max(Math.abs(u) - k.hw, Math.abs(v) - k.hh); if (d < bd) { bd = d; b = k; } }
+  for (const k of K) { const a = k.rot * Math.PI / 180, dx = x - k.px, dy = y - k.py, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a), d = Math.max(Math.abs(u) - k.hw, Math.abs(v) - k.hh); if (k.aside && d > 0) continue; if (d < bd) { bd = d; b = k; } }
   return bd < 26 ? b : null;
 }
 const press = (k, on) => k && k.el && k.el.classList.toggle('down', on);
@@ -15354,7 +15363,7 @@ function bindPanels() {
     if (d.p === 'abc') setBoard(home()); if (d.p === 'space') space(); if (d.p === 'del') del();
     if (d.e && f) { S.recentE = [d.e, ...(S.recentE || []).filter(x => x !== d.e)]; put(f, d.e); }
     if (d.c != null) { const c = S.clips[+d.c]; if (e.target.closest('.ic') && !c.secret) { c.pin = !c.pin; c.ago = c.pin ? 'Pinned' : 'Just now'; drawPanel(); } else if (c.secret) note('Kept hidden. Paste it from the password field'); else if (f) { put(f, c.t); setBoard(home()); } }
-    if (d.m) { S.mode[S.device] = d.m; S.panel = null; draw(true); neighbours(); if (f) changed(); syncBench(); }
+    if (d.m) setMode(d.m);
   });
 }
 
@@ -15375,7 +15384,7 @@ const SHEET = {
   words: () => tog('fix', 'Fix typos', 'Delete right after a fix puts your own word back') + tog('suggest', 'Suggest words') + tog('next', 'Suggest the next word', 'And phrases you often use') + tog('emoji', 'Suggest emoji') + tog('caps', 'Start sentences with a capital') + tog('smart', 'Smart touch', 'A tap on the border of two letters goes to the one that fits') + head('Swiping') + tog('glide', 'Swipe to type', 'Slide from letter to letter without lifting') + head('Your words') + row('Words you taught it', `<button class="act" data-x="${S.learned?.size ? [...S.learned].slice(0, 4).join(', ') : 'None yet'}">Look</button>`) + row('Bring words from Gboard', '<button class="act" data-x="Opens the file picker">Choose</button>'),
   keys: () => row('Theme', seg('theme', S.theme === 'newmoon' ? 'night' : S.theme, [['day', 'Day'], ['night', 'Night']])) + `<button class="row" role="switch" aria-checked="${S.theme === 'newmoon'}" data-s="theme" data-v="${S.theme === 'newmoon' ? 'night' : 'newmoon'}"><div>New moon<small>True black instead of night blue</small></div><div class="sw"></div></button>` + row('Finish', seg('finish', S.finish, [['moonstone', 'Moonstone'], ['pebble', 'Pebble']])) + head('Size') + row('Key height', rng('height', .85, 1.25, .01)) + tog('numrow', 'Number row') + head('On the keys') + tog('hints', 'Symbols on the letters') + tog('popup', 'Show the key I press') + head('Feel') + row('Vibration strength', rng('buzz', 0, 100, 5)),
   moves: () => `<div class="row" style="display:block"><div>Tools on the arc<small>Touch a place to change what is there</small></div><div class="slots" style="margin-top:10px">${S.opt.arc.map((t, i) => `<button data-slot="${i}" aria-label="${TOOLS[t][1]}">${ic(TOOLS[t][0])}</button>`).join('')}</div></div>` + row('How long to hold', rng('hold', 160, 460, 20)) + tog('cursor', 'Slide on space to move the cursor', 'Keep going up or down to change lines') + tog('slideDelete', 'Slide left on delete to pick words') + tog('dspace', 'Two spaces make a full stop'),
-  voice: () => opt('engine', 'gemini', 'Gemini', 'Writes clean text as you would have typed it') + opt('engine', 'whisper', 'Whisper', 'Through Groq, OpenAI or your own server') + opt('engine', 'phone', 'The phone', 'Free, and can work offline') + head('How it is written') + tog('clean', 'Tidied up', 'Takes out “um”, adds punctuation') + row('Gemini API key', '<button class="act" data-x="Keys stay on this phone and out of its backups">Change</button>'),
+  voice: () => opt('engine', 'gemini', 'Gemini', 'Writes clean text as you would have typed it') + opt('engine', 'whisper', 'Whisper', 'Through Groq, OpenAI or your own server') + opt('engine', 'phone', 'The phone', 'Free, and can work offline') + head('Writing it down') + tog('clean', 'Tidied up', 'Takes out “um”, adds punctuation') + row('Gemini API key', '<button class="act" data-x="Keys stay on this phone and out of its backups">Change</button>'),
   fit: () => row('Layout', `<div class="seg">${(S.device === 'main' ? [['SPLIT', 'Split'], ['FULL', 'Curved'], ['ONE_LEFT', 'Left'], ['ONE_RIGHT', 'Right']] : [['FULL', 'Curved'], ['ONE_LEFT', 'Left'], ['ONE_RIGHT', 'Right']]).map(([a, b]) => `<button data-s="mode" data-v="${a}" aria-pressed="${S.mode[S.device] === a}">${b}</button>`).join('')}</div>`) + row('Typing test', '<button class="act" data-x="Eight short lines, in its own screen">Start</button>', '6 so far on this screen. Each one adds to the ones before') + row('Measure my thumbs', '<button class="act" data-x="Two sweeps with each thumb">Start</button>', 'Two sweeps with each thumb, about 30 seconds') + row('Undo the last change to my keys', '<button class="act" data-x="The keys are back where they were">Undo</button>') + tog('learnFit', 'Keep learning', 'Between sessions, keys creep toward where you hit them') + tog('still', 'Hold the keys still'),
   privacy: () => tog('clips', 'Keep what I copy') + row('Keep clips for', seg('keep', S.opt.keep, [['h', '1 hour'], ['d', '1 day'], ['all', 'Always']])) + tog('hide', 'Hide copied passwords', 'Shown as dots, and never kept') + head('Passwords') + tog('inline', 'Sign in from the keyboard', 'Your password manager’s logins, above the keys') + head('What it knows') + row('Delete everything it has learned', '<button class="act red" data-x="It asks once more, in the line itself">Delete</button>'),
   about: () => row('You have build 45', '<button class="act" data-x="That is the newest">Check now</button>', 'Looked an hour ago') + row('Crash reports', '<span style="color:var(--ink2)">None</span>') + row('Export my typing log', '<button class="act" data-x="Saved in Downloads/Crescent">Export</button>', 'Your layouts and tests. Never your keys or what you typed'),
@@ -15396,7 +15405,7 @@ function bindApp() {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.g === 'home') { S.map = true; S.field = null; S.sugg = []; appHome(); draw(false); } else if (d.g === 'find') appFind(); else if (d.g) { S.map = true; S.field = null; S.sugg = []; openPart(d.g); }
     if (d.t) { S.opt[d.t] = !S.opt[d.t]; refreshSheet(); }
-    if (d.s) { if (d.s === 'theme') setTheme(d.v); else if (d.s === 'finish') setFinish(d.v); else if (d.s === 'mode') { S.mode[S.device] = d.v; syncBench(); } else S.opt[d.s] = d.v; refreshSheet(); }
+    if (d.s) { if (d.s === 'theme') setTheme(d.v); else if (d.s === 'finish') setFinish(d.v); else if (d.s === 'mode') setMode(d.v); else S.opt[d.s] = d.v; refreshSheet(); }
     if (d.slot != null) { const a = ['clip', 'emoji', 'voice', 'edit', 'layout', 'settings', 'hide'], i = +d.slot, cur = a.indexOf(S.opt.arc[i]); let n = cur; do { n = (n + 1) % a.length; } while (S.opt.arc.includes(a[n]) && n !== cur); S.opt.arc[i] = a[n]; refreshSheet(); }
     if (d.x) toast(d.x);
   });
@@ -15467,7 +15476,7 @@ function start() {
   $('.tries').innerHTML = TRY.map((t, i) => `<li><button data-try="${i}">${ic(t[0])}<b>${t[1]}</b><span>${t[2]}</span></button></li>`).join('');
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-set],[data-try],[data-screen-pick],[data-state],[data-mask]'); if (!b) return; const d = b.dataset;
-    if (d.set) { const [k, v] = d.set.split(':'); if (k === 'theme') setTheme(v); if (k === 'finish') setFinish(v); if (k === 'device') setDevice(v); if (k === 'mode') { S.mode[S.device] = v; S.panel = null; draw(true); neighbours(); if (S.field) changed(); syncBench(); } }
+    if (d.set) { const [k, v] = d.set.split(':'); if (k === 'theme') setTheme(v); if (k === 'finish') setFinish(v); if (k === 'device') setDevice(v); if (k === 'mode') setMode(v); }
     if (d.screenPick) { DEMO.stop(); show(d.screenPick); }
     if (d.try) { const small = innerWidth <= 1080; if (small) $('.stage').scrollIntoView({ block: 'start', behavior: 'smooth' }); setTimeout(() => ghost(TRY[+d.try][3], b), small ? 420 : 0); }
     if (d.state) stateDemo(d.state);

@@ -2,6 +2,8 @@ package com.garrietta.crescent
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.garrietta.crescent.data.Prefs
+import com.garrietta.crescent.layout.LayoutRepository
+import com.garrietta.crescent.layout.Screen
 import com.garrietta.crescent.layout.LayoutStore
 import com.garrietta.crescent.layout.Posture
 import com.garrietta.crescent.settings.Part
@@ -111,7 +113,8 @@ class AppTour {
         var lines = 0
         while (lines < 9 && !d.seen(a, "Finish now").not()) {
             val line = d.onMain { target(a) } ?: break
-            d.type(line, 25)
+            // a person whose thumbs land high and to the right
+            d.type(line, 25, 21f, -18f)
             d.pause(900)
             lines++
         }
@@ -119,11 +122,25 @@ class AppTour {
         d.pause(3000)
         d.shot("test_results")
         d.check("the results are up", d.seen(a, "What it would change"))
+        fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
+        val before = keys()
         d.press(a, "Make these changes")
         d.pause(3000)
         d.shot("test_applied")
         d.check("the changes are made", d.seen(a, "Done"))
         d.same("the test is kept", 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
+        val after = keys()
+        val right = before.keys.map { after.getValue(it).x - before.getValue(it).x }.average()
+        val up = before.keys.map { after.getValue(it).y - before.getValue(it).y }.average()
+        d.check("the keys went to where the taps land", right > 0.25 && up > 0.15) { "%.2f mm right, %.2f mm up".format(right, up) }
+        d.log("the test moved the keys %.2f mm right, %.2f mm up".format(right, up))
+        d.press(a, "Undo")
+        d.pause(2500)
+        d.shot("test_undone")
+        val back = keys()
+        val off = before.keys.maxOf { kotlin.math.hypot(back.getValue(it).x - before.getValue(it).x, back.getValue(it).y - before.getValue(it).y) }
+        d.check("undo puts every key back", off < 0.05) { "one is $off mm away" }
+        d.check("the changes are offered again", d.seen(a, "Make these changes"))
         d.onMain { a.finish() }
         d.finish()
     }

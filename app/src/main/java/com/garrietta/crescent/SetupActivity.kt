@@ -134,6 +134,9 @@ class SetupActivity : PageActivity(), SweepView.Host {
         glass.near = step.near
         val thumb = if (step.right) "right" else "left"
         other.visibility = View.VISIBLE
+        // nothing to do again before the first sweep
+        go.visibility = if (step == Step.RIGHT_FAR && count == 0) View.GONE else View.VISIBLE
+        kit.dress(go, if (step == Step.HELLO || step == Step.DONE) Kit.Look.GO else Kit.Look.QUIET)
         when (step) {
             Step.HELLO -> {
                 title.text = "Fit Crescent to your thumbs"
@@ -155,7 +158,7 @@ class SetupActivity : PageActivity(), SweepView.Host {
                     count == 0 -> "Sweep up from the bottom edge and across, like a wiper. As far as it goes without a stretch"
                     else -> "Once more, the same way"
                 }
-                go.text = "Do this step again"
+                go.text = if (count == 0) "Do the last one again" else "Do this one again"
                 other.text = "Stop"
             }
         }
@@ -167,6 +170,8 @@ class SetupActivity : PageActivity(), SweepView.Host {
             Step.HELLO -> { restart(Step.RIGHT_FAR); show() }
             Step.DONE -> if (fit == null) { restart(Step.RIGHT_FAR); show() } else keep()
             else -> {
+                // with nothing done here yet, it is the one before that went wrong
+                if (count == 0) step = Step.entries[step.ordinal - 1]
                 when {
                     step.ask == SweepView.Ask.TAPS -> mine().rest.clear()
                     step.near -> mine().near.clear()
@@ -274,7 +279,7 @@ class SetupActivity : PageActivity(), SweepView.Host {
         val l = one(false, left) ?: return null
         val r = one(true, right) ?: return null
         val mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
-        val params = LayoutEngine.paramsFor(prefs, s.display, mode, LayoutStore(this).savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode))
+        val params = LayoutEngine.paramsFor(prefs, s.posture.id, s.display, mode, LayoutStore(this).savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode))
         val specs = Templates.forMode(mode, prefs.splitRowsFor(s.posture.id), prefs.splitSharedFor(s.posture.id))
         val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params, null, null)
         val scene = SceneBuilder.build(SceneSpec(

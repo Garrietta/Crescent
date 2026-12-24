@@ -226,4 +226,33 @@ public final class KeyFitTest {
             }
         }
     }
+
+    /** A word typed on another layout, learned here by builds before 46: its taps are nowhere near the others. */
+    @Test
+    public void tapsFromAnotherLayoutDontShapeAKey() {
+        LayoutSolver.Placed[] keys = row();
+        double[] here = cloud(20, 0, 0, 0.9, 5), there = cloud(6, 1.6 * P, 0.4 * H, 0.9, 6);
+        double[] both = java.util.Arrays.copyOf(here, here.length + there.length);
+        System.arraycopy(there, 0, both, here.length, there.length);
+        assertEquals("only the strays go", here.length, KeyFit.withoutStrays(both, P, H).length);
+        Map<String, double[]> s = new HashMap<>();
+        s.put("n", both);
+        KeyFit.Result r = KeyFit.fit(keys, s, freq(), true, GAP, P);
+        LayoutSolver.Placed n = keys[5], drawn = KeyFit.effective(keys, r, GAP)[5];
+        assertTrue("it keeps its size: " + drawn.w / n.w, drawn.w < 1.12 * n.w);
+        // two thumbs on one long space bar are not strays
+        double[] left = cloud(12, -0.3 * 28, 0, 1, 7), right = cloud(9, 0.3 * 28, 0, 1, 8), bar = java.util.Arrays.copyOf(left, left.length + right.length);
+        System.arraycopy(right, 0, bar, left.length, right.length);
+        assertEquals(bar.length, KeyFit.withoutStrays(bar, 28, H).length);
+    }
+
+    @Test
+    public void noKeyIsDrawnOutOfAllProportion() {
+        LayoutSolver.Placed[] keys = row();
+        Map<String, double[]> s = new HashMap<>();
+        s.put("n", cloud(60, 0.8 * P, 0, 3.5, 9));
+        LayoutSolver.Placed drawn = KeyFit.effective(keys, KeyFit.fit(keys, s, freq(), true, GAP, P), GAP)[5];
+        assertTrue(drawn.w <= KeyFit.WIDEST * P + 1e-9);
+        assertTrue(drawn.h <= KeyFit.TALLEST * H + 1e-9);
+    }
 }

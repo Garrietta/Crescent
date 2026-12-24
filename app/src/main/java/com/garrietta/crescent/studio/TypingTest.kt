@@ -121,15 +121,21 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
         said.addAll(hand)
         val moves = verdicts.filter { it.moves() }
         for (v in moves) said.add(v.why)
-        val sized = fit?.change?.entries?.sortedByDescending { abs(it.value) }?.filter { abs(it.value) >= 0.03 } ?: emptyList()
+        val sized = fit?.change?.entries?.sortedByDescending { abs(it.value) }?.filter { abs(it.value) >= SEEN } ?: emptyList()
         for ((slot, by) in sized.take(5)) {
             val pct = abs(by * 100).roundToInt()
             said.add(if (by > 0) "${name(slot)} grows $pct% where your taps for it land" else "${name(slot)} gives $pct% to a neighbour your taps land on")
         }
         if (sized.size > 5) said.add("${sized.size - 5} more keys change size a little")
+        val moved = if (hand.isNotEmpty() && reach != null) engine.previewReach(reach) else null
+        if (moved != null) {
+            // said plainly, or it reads as a promise the screen can't keep
+            val wanted = reach!!.damped(engine.pitchX).let { d -> listOfNotNull(d.left?.dy, d.right?.dy).minOrNull() ?: 0.0 }
+            val real = moved.map { k -> k.y - (engine.placed(k.slot)?.y ?: k.y) }.average()
+            if (wanted <= -0.5 && real > 0.4 * wanted) said.add("The bottom row already stands on the navigation bar, so the keys can't go much lower. Your touches count as if they had")
+        }
         changes = said
-        then = if (hand.isNotEmpty() && reach != null) engine.previewReach(reach) ?: now
-        else KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))
+        then = moved ?: KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))
     }
 
     /** The letters that were missed most. */
@@ -150,6 +156,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
 
     /** Makes the changes and saves them. Returns what was done, in words, and the keys as they are now. */
     fun apply(): Pair<String, Array<Placed>> {
+        engine.store.keepBefore(screen, "the typing test", prefs)
         engine.ingestTest(test.samples)
         val hand = reach?.let { try { engine.applyReachFit(it) } catch (_: Exception) { emptyList() } } ?: emptyList()
         val nudged = engine.tuneNow(3)
@@ -164,19 +171,31 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
             prefs.setSplitRowsFor(screen, rows)
             prefs.setSplitSharedFor(screen, both)
         }
-        engine.save()
+        engine.forgetSteps()
         prefs.bumpErgo()
         // read back what was saved: the moved keys, a fresh solve if a letter changed halves, the fitted shapes
-        engine.open(engine.posture, engine.display, engine.mode, engine.params.yMin)
+        reopen()
         val done = ArrayList<String>()
         if (hand.isNotEmpty()) done.add("moved the keyboard to your reach")
         for (v in moves) done.add("put ${v.letter.uppercase()} on " + when (v.to) { PadChoice.BOTH -> "both halves"; PadChoice.LEFT -> "the left half"; else -> "the right half" })
-        val shaped = engine.fitted?.shapes?.size ?: 0
+        val shaped = engine.fitted?.change?.count { abs(it.value) >= SEEN } ?: 0
         if (shaped > 0) done.add("fitted ${keys(shaped)} to your taps")
         if (nudged > 0) done.add("nudged ${keys(nudged)}")
         engine.markTestApplied(record.time, done.joinToString("; "))
         return (if (done.isEmpty()) "Not enough to go on yet. Another round will tell" else sentence(done)) to engine.stones()
     }
+
+    /** Everything as it was before [apply], the test's own taps kept for the next one to build on. Returns the keys. */
+    fun undo(): Array<Placed> {
+        if (engine.store.putBack(screen, prefs) != null) {
+            prefs.bumpErgo()
+            reopen()
+            engine.markTestApplied(record.time, "undone")
+        }
+        return engine.stones()
+    }
+
+    private fun reopen() { engine.open(engine.posture, engine.display, engine.mode, engine.params.yMin) }
 
     private fun keys(n: Int) = if (n == 1) "1 key" else "$n keys"
 
@@ -189,6 +208,9 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
     val speed get() = String.format(Locale.US, "%.0f words a minute", test.wpm)
 
     companion object {
+        /** A key that grew or shrank by less than this looks the same, so it isn't worth a line. */
+        private const val SEEN = 0.08
+
         /** A key's name for people. */
         fun name(slot: String): String {
             if (slot.startsWith(Templates.SPACE)) return "Space"

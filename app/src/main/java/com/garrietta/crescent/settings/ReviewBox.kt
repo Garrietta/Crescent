@@ -104,10 +104,12 @@ class ReviewBox(private val k: Kit, private val h: Host, private val inTest: Boo
     /** Whole halves first, then single keys on top, then sizes. Returns what was done, in words. */
     private fun make(shifts: Map<Int, DoubleArray>, moves: Map<String, DoubleArray>, settings: Map<String, String>): String {
         val e = engine()
+        e.store.keepBefore(e.posture.id, "the AI review", p)
         val done = ArrayList<String>()
         if (shifts.isNotEmpty() && e.applyShift(shifts)) done.add("moved the keyboard")
         val n = if (moves.isEmpty()) 0 else e.applyAdvice(moves)
         if (n > 0) done.add("moved $n ${if (n == 1) "key" else "keys"}")
+        e.forgetSteps()
         p.bumpErgo()
         if (AiTuner.applySettings(p, settings, h.screen().posture.id) > 0) done.add("changed the size")
         return when {

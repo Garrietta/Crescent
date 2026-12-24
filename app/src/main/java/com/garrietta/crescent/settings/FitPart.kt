@@ -18,6 +18,8 @@ import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Posture
 import com.garrietta.crescent.layout.Screen
 import com.garrietta.crescent.panels.LayoutPanel
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 /** Where the keys are, and why. Everything here is about the screen the phone is showing now. */
@@ -78,10 +80,19 @@ internal fun fitPart(h: Host): List<Group> {
                 } }
                 line
             },
-            Item("Undo the last change to my keys", "revert automatic adjustment tune back") { k ->
-                k.action("Undo the last change to my keys", null, "Undo") {
-                    change { e -> if (e.undoTune()) "The keys are back where they were" else "There is nothing to undo yet" }
+            Item("Undo the last change to my keys", "revert automatic adjustment tune back typing test review") { k ->
+                val line = k.action("Undo the last change to my keys", null, "Undo") {
+                    change { e ->
+                        if (e.undoTune()) "The keys are back where they were"
+                        else e.store.putBack(id, p)?.let { "This screen is as it was before $it" } ?: "There is nothing to undo yet"
+                    }
                 }
+                h.follow { h.later({
+                    val s = LayoutStore(h.activity)
+                    if (s.hasStep(id, mode().name)) "The last small move from everyday typing"
+                    else s.undoable(id)?.let { (what, at) -> "Back to before $what of ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))}" } ?: "Nothing to undo yet"
+                }) { r -> line.say(r.getOrDefault("")) } }
+                line
             },
         ),
         Group("As you type",

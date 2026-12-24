@@ -61,7 +61,7 @@ function start() {
   $('.tries').innerHTML = TRY.map((t, i) => `<li><button data-try="${i}">${ic(t[0])}<b>${t[1]}</b><span>${t[2]}</span></button></li>`).join('');
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-set],[data-try],[data-screen-pick],[data-state],[data-mask]'); if (!b) return; const d = b.dataset;
-    if (d.set) { const [k, v] = d.set.split(':'); if (k === 'theme') setTheme(v); if (k === 'finish') setFinish(v); if (k === 'device') setDevice(v); if (k === 'mode') { S.mode[S.device] = v; S.panel = null; draw(true); neighbours(); if (S.field) changed(); syncBench(); } }
+    if (d.set) { const [k, v] = d.set.split(':'); if (k === 'theme') setTheme(v); if (k === 'finish') setFinish(v); if (k === 'device') setDevice(v); if (k === 'mode') setMode(v); }
     if (d.screenPick) { DEMO.stop(); show(d.screenPick); }
     if (d.try) { const small = innerWidth <= 1080; if (small) $('.stage').scrollIntoView({ block: 'start', behavior: 'smooth' }); setTimeout(() => ghost(TRY[+d.try][3], b), small ? 420 : 0); }
     if (d.state) stateDemo(d.state);

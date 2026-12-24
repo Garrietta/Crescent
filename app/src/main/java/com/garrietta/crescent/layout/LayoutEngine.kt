@@ -91,7 +91,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         right = r ?: ThumbProfile.defaults(true, d.widthMm, d.heightMm)
         classifier.setOrientations(left.touchOrientation, right.touchOrientation)
         classifier.reset()
-        params = paramsFor(prefs, d, m, reserveMm)
+        params = paramsFor(prefs, p.id, d, m, reserveMm)
         specs = Templates.forMode(m, prefs.splitRowsFor(p.id), prefs.splitSharedFor(p.id))
         loadModeData()
         loadedKey = key
@@ -149,10 +149,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /** The saved layout was made for other thumb profiles or key size (and is being re-fitted to these). */
     private var refit = false
+    /** The saved layout was made for keys of quite another size: solved afresh, with what was learned about each key kept. */
+    private var resized = false
     private var savedPitch: DoubleArray? = null
 
     private fun loadModeData() {
         refit = false
+        resized = false
         savedPitch = null
         val o = store.load(posture.id)
         val md = o.optJSONObject("modes")?.optJSONObject(mode.name)
@@ -184,7 +187,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             // only the thumb profiles changed (a typing test elsewhere, or a reach reset): keep what was learned
             refit = refittable(saved)
             if (refit) savedPitch = pitchOf(saved)
-            if (saved == signature() || refit) {
+            // a much larger or smaller key gets a layout of its own, but a thumb that lands left of its keys still does
+            resized = !refit && saved != signature() && shapeKey(saved) == shapeKey(signature())
+            if (saved == signature() || refit || resized) {
                 val stats = md.optJSONObject("stats")
                 if (stats != null) {
                     val it = stats.keys()
@@ -194,6 +199,12 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
                     }
                 }
                 restored = LayoutStore.placedFromJson(md.optJSONArray("cur"))
+                if (resized) {
+                    // offsets are kept from the key's middle, so they hold wherever the key goes, as long as the same thumb types it
+                    val was = restored?.associate { it.slot to it.cluster } ?: emptyMap()
+                    for (k in specs) if (was[k.slot] != k.cluster) model.stats.remove(k.slot)
+                    restored = null
+                }
                 base = LayoutStore.placedFromJson(md.optJSONArray("base"))
                 prev = LayoutStore.placedFromJson(md.optJSONArray("prev"))
                 tunes = md.optInt("tunes", 0)
@@ -235,7 +246,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             layout = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null, null)
             base = layout.map { it.copy() }.toTypedArray()
             prev = null
-            model.stats.clear()
+            tunes = 0
+            if (!resized) model.stats.clear()
         }
         // a key that moved to the other half starts over: its taps came from the other thumb
         for (q in layout) {
@@ -707,9 +719,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         if (d.isEmpty()) return null
         val nl = d.left?.apply(left) ?: left
         val nr = d.right?.apply(right) ?: right
-        val kw = (prefs.keyWidth * d.widthScale.toFloat()).coerceIn(0.85f, 1.25f)
-        val kh = (prefs.keyHeight * d.heightScale.toFloat()).coerceIn(0.85f, 1.25f)
-        val np = paramsFor(prefs, display, mode, params.yMin, kw, kh)
+        val kw = (prefs.keyWidthFor(posture.id) * d.widthScale.toFloat()).coerceIn(0.85f, 1.25f)
+        val kh = (prefs.keyHeightFor(posture.id) * d.heightScale.toFloat()).coerceIn(0.85f, 1.25f)
+        val np = paramsFor(prefs, posture.id, display, mode, params.yMin, kw, kh)
         // every key moves where its thumb's taps say, then the solver re-fits rows and spacing to
         // the corrected reach (with those positions as targets, so it keeps the move)
         val start = layout.map { q ->
@@ -867,8 +879,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         for (q in layout) old[q.slot] = q
         model.rebase(layout, plan.layout)
         reexpress(old, plan.layout)
-        prefs.keyWidth = plan.keyWidth
-        prefs.keyHeight = plan.keyHeight
+        prefs.setKeyWidthFor(posture.id, plan.keyWidth)
+        prefs.setKeyHeightFor(posture.id, plan.keyHeight)
         left = plan.left
         right = plan.right
         params = plan.params
@@ -893,9 +905,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         s.mode = mode.name
         s.pitchX = params.pitchX
         s.pitchY = params.pitchY
-        s.keyScale = prefs.keyScale.toDouble()
-        s.keyHeight = prefs.keyHeight.toDouble()
-        s.keyWidth = prefs.keyWidth.toDouble()
+        s.keyScale = prefs.keyScaleFor(posture.id).toDouble()
+        s.keyHeight = prefs.keyHeightFor(posture.id).toDouble()
+        s.keyWidth = prefs.keyWidthFor(posture.id).toDouble()
         s.sculpt = prefs.sculpt.toDouble()
         if (mode == Mode.SPLIT) s.splitRows = prefs.splitRowsFor(posture.id)
         s.letters = behavior.letters()
@@ -1043,6 +1055,12 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         return true
     }
 
+    /** A change made in several steps is undone in one, from the copy kept before it ([LayoutStore.putBack]), so none of its steps is offered alone. */
+    fun forgetSteps() {
+        prev = null
+        save()
+    }
+
     fun resetToBase() {
         base?.let { b -> layout = b.map { it.copy() }.toTypedArray() }
         prev = null
@@ -1133,10 +1151,11 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             else listOf(Mode.SPLIT, Mode.ONE_RIGHT, Mode.ONE_LEFT, Mode.FULL)
 
         /** [keyWidth] and [keyHeight] can be ones being tried out rather than the ones in the settings. */
-        fun paramsFor(prefs: Prefs, d: DisplayMm, m: Mode, reserveMm: Double, keyWidth: Float = prefs.keyWidth, keyHeight: Float = prefs.keyHeight): LayoutSolver.Params {
+        fun paramsFor(prefs: Prefs, postureId: String, d: DisplayMm, m: Mode, reserveMm: Double,
+                      keyWidth: Float = prefs.keyWidthFor(postureId), keyHeight: Float = prefs.keyHeightFor(postureId)): LayoutSolver.Params {
             val w = d.widthMm
             val h = d.heightMm
-            val s = prefs.keyScale.toDouble()
+            val s = prefs.keyScaleFor(postureId).toDouble()
             val hs = keyHeight.toDouble()
             val ws = keyWidth.toDouble()
             val narrow = w < 100

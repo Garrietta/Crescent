@@ -258,6 +258,7 @@ class TrainActivity : PageActivity() {
     /** What was done with the results, once something was, and the keys after it. */
     private var made: String? = null
     private var after: Array<Placed>? = null
+    private var undoable = false
 
     private fun results() {
         val t = test ?: return
@@ -274,6 +275,7 @@ class TrainActivity : PageActivity() {
         report = null
         made = null
         after = null
+        undoable = false
         show()
         later({ TestReport(e, prefs, t) }) { r ->
             report = r.getOrNull()
@@ -328,6 +330,7 @@ class TrainActivity : PageActivity() {
                     go.text = "Moving the keys…"
                     later({ r.apply() }) { a ->
                         val (words, keys) = a.getOrNull() ?: return@later say("The changes couldn't be saved")
+                        undoable = true
                         made = words
                         after = keys
                         tell()
@@ -337,6 +340,16 @@ class TrainActivity : PageActivity() {
                 what.addView(go, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(6) })
             }
             what.addView(kit.button("Another round") { begin() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
+            if (said != null && undoable) what.addView(kit.button("Undo", Kit.Look.BARE) {
+                later({ r.undo() }) { u ->
+                    if (u.isFailure) return@later say("That couldn't be undone")
+                    made = null
+                    after = null
+                    undoable = false
+                    show()
+                    say("Everything is as it was before the test")
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(4) })
         }
         tell()
         cols.addView(what)
@@ -347,6 +360,8 @@ class TrainActivity : PageActivity() {
                 val s = screen()
                 later({ LayoutRepository.engine(this@TrainActivity, prefs, s).stones() }) { k ->
                     val keys = k.getOrNull() ?: return@later
+                    // the review kept its own copy to go back to, which is undone on the Fit page
+                    undoable = false
                     made = words
                     after = keys
                     tell()

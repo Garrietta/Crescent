@@ -65,11 +65,9 @@ object AiTuner {
     fun encodeSettings(advice: TuneAdvisor.Advice, postureId: String? = null): String {
         val parts = advice.settings.map { "${it.key}=${it.value}" }.toMutableList()
         for ((h, d) in advice.shifts) parts.add("shift$h=${d[0]},${d[1]}")
-        if (advice.splitRows != null || advice.shifts.isNotEmpty()) {
-            advice.splitRows?.let { parts.add("splitRows=${it.joinToString(",")}") }
-            // a split or a shift belongs to the screen it was reviewed on
-            if (postureId != null) parts.add("posture=$postureId")
-        }
+        advice.splitRows?.let { parts.add("splitRows=${it.joinToString(",")}") }
+        // all of it belongs to the screen it was reviewed on
+        if (parts.isNotEmpty() && postureId != null) parts.add("posture=$postureId")
         return parts.joinToString(";")
     }
 
@@ -95,15 +93,16 @@ object AiTuner {
     fun decodeSettings(s: String): Map<String, String> =
         s.split(";").mapNotNull { p -> p.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 
-    /** Applies size / shape / split suggestions to the settings (re-solves the layout); a split goes to its screen. */
+    /** Applies size / shape / split suggestions to the settings of the screen they are about (re-solves its layout). */
     fun applySettings(prefs: Prefs, settings: Map<String, String>, postureId: String): Int {
         var n = 0
-        settings["keyScale"]?.toFloatOrNull()?.let { prefs.keyScale = it.coerceIn(0.8f, 1.3f); n++ }
-        settings["keyHeight"]?.toFloatOrNull()?.let { prefs.keyHeight = it.coerceIn(0.85f, 1.25f); n++ }
-        settings["keyWidth"]?.toFloatOrNull()?.let { prefs.keyWidth = it.coerceIn(0.85f, 1.25f); n++ }
+        val screen = settings["posture"] ?: postureId
+        settings["keyScale"]?.toFloatOrNull()?.let { prefs.setKeyScaleFor(screen, it); n++ }
+        settings["keyHeight"]?.toFloatOrNull()?.let { prefs.setKeyHeightFor(screen, it); n++ }
+        settings["keyWidth"]?.toFloatOrNull()?.let { prefs.setKeyWidthFor(screen, it); n++ }
         settings["sculpt"]?.toFloatOrNull()?.let { prefs.sculpt = it.coerceIn(0f, 1.6f); n++ }
         settings["splitRows"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 3 }?.let {
-            prefs.setSplitRowsFor(settings["posture"] ?: postureId, it.toIntArray())
+            prefs.setSplitRowsFor(screen, it.toIntArray())
             n++
         }
         if (n > 0) prefs.bumpErgo()

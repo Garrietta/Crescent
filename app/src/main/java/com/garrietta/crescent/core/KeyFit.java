@@ -93,7 +93,8 @@ public final class KeyFit {
             mid[a] = v[m / 2];
             for (int i = 0; i < m; i++) v[i] = Math.abs(uv[2 * i + a] - mid[a]);
             java.util.Arrays.sort(v);
-            far[a] = Math.max(3 * 1.4826 * v[m / 2], 0.6 * (a == 0 ? w : h));
+            // two thumbs share a space bar, each on its own end of it
+            far[a] = Math.max(3 * 1.4826 * v[m / 2], a == 1 ? 0.6 * h : (w > 1.5 * h ? 0.8 : 0.6) * w);
         }
         double[] out = new double[uv.length];
         int n = 0;

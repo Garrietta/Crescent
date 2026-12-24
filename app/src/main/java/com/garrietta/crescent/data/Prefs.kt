@@ -76,6 +76,16 @@ class Prefs(context: Context) {
     var keyHeight: Float get() = flt("keyHeight", 1f); set(v) = setFlt("keyHeight", v)
     /** Key width on its own (1 = as Key size gives it); the typing test can adjust it. */
     var keyWidth: Float get() = flt("keyWidth", 1f); set(v) = setFlt("keyWidth", v)
+
+    // Key size belongs to a screen since build 46: a typing test on the folded phone used to resize
+    // the unfolded one too. A screen without a size of its own has the one there used to be for all.
+    fun keyScaleFor(postureId: String): Float = flt("keyScale_$postureId", keyScale)
+    fun keyHeightFor(postureId: String): Float = flt("keyHeight_$postureId", keyHeight)
+    fun keyWidthFor(postureId: String): Float = flt("keyWidth_$postureId", keyWidth)
+    fun setKeyScaleFor(postureId: String, v: Float) = setFlt("keyScale_$postureId", v.coerceIn(0.8f, 1.3f))
+    fun setKeyHeightFor(postureId: String, v: Float) = setFlt("keyHeight_$postureId", v.coerceIn(0.85f, 1.25f))
+    fun setKeyWidthFor(postureId: String, v: Float) = setFlt("keyWidth_$postureId", v.coerceIn(0.85f, 1.25f))
+
     /** 0 = plain grid, 1 = default ergonomic fit, 1.6 = strongly sculpted. */
     var sculpt: Float get() = flt("sculpt", 1f); set(v) = setFlt("sculpt", v)
     /** Split layout: y sits on the left half, b on the right half (older setting, seeds splitRows). */

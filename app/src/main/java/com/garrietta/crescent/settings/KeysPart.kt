@@ -3,6 +3,8 @@ package com.garrietta.crescent.settings
 /** How the keys look, and how they feel. */
 internal fun keysPart(h: Host): List<Group> {
     val p = h.prefs
+    val id = h.screen().posture.id
+    fun percent(v: Float) = Math.round(v * 100)
     return listOf(
         Group(null,
             Item("Theme", "dark light colour color day night mode auto") { k ->
@@ -18,23 +20,23 @@ internal fun keysPart(h: Host): List<Group> {
                 k.choice("Enter's colour", null, listOf("orange" to "Peach", "dynamic" to "From wallpaper"), { p.accent }) { p.accent = it; h.redraw() }
             },
         ),
-        Group("Size",
+        Group("Size on this screen",
             Item("Key height", "taller shorter keyboard height resize") { k ->
-                k.slider("Key height", 85, 125, 1, { (p.keyHeight * 100).toInt() }, { "$it%" }, { p.keyHeight = it / 100f; h.refit() }) { p.keyHeight = it / 100f; h.refit() }
+                k.slider("Key height", 85, 125, 1, { percent(p.keyHeightFor(id)) }, { "$it%" }, { p.setKeyHeightFor(id, it / 100f); h.refit() }) { p.setKeyHeightFor(id, it / 100f); h.refit() }
             },
             Item("Key width", "wider narrower resize") { k ->
-                k.slider("Key width", 85, 125, 1, { (p.keyWidth * 100).toInt() }, { "$it%" }, { p.keyWidth = it / 100f; h.refit() }) { p.keyWidth = it / 100f; h.refit() }
+                k.slider("Key width", 85, 125, 1, { percent(p.keyWidthFor(id)) }, { "$it%" }, { p.setKeyWidthFor(id, it / 100f); h.refit() }) { p.setKeyWidthFor(id, it / 100f); h.refit() }
             },
             Item("Key size", "bigger smaller scale resize") { k ->
-                k.slider("Key size", 80, 130, 1, { (p.keyScale * 100).toInt() }, { "$it%" }, { p.keyScale = it / 100f; h.refit() }) { p.keyScale = it / 100f; h.refit() }
-            },
-            Item("Number row", "digits numbers top row") { k ->
-                k.toggle("Number row", null, { p.numberRow }) { p.numberRow = it; h.refit() }
+                k.slider("Key size", 80, 130, 1, { percent(p.keyScaleFor(id)) }, { "$it%" }, { p.setKeyScaleFor(id, it / 100f); h.refit() }) { p.setKeyScaleFor(id, it / 100f); h.refit() }
             },
         ),
         Group("On the keys",
             Item("Symbols on the letters", "hints long press corner characters") { k ->
                 k.toggle("Symbols on the letters", "Hold a letter, or pull it down, to type the one in its corner", { p.showHints }) { p.showHints = it; h.repaint() }
+            },
+            Item("Number row", "digits numbers top row") { k ->
+                k.toggle("Number row", null, { p.numberRow }) { p.numberRow = it; h.refit() }
             },
             Item("Show the key I press", "popup preview bubble") { k ->
                 k.toggle("Show the key I press", null, { p.keyPopup }) { p.keyPopup = it }

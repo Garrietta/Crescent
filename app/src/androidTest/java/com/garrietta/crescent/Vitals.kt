@@ -192,6 +192,11 @@ class Vitals {
         val alloc = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a0
         out("$label typing keys=$n busy/key=%.2fms worst=%.1fms p99msg=%.1fms tapToText p50=%.0fms p95=%.0fms alloc/key=%.1fKB".format(
             b.total() / n, b.worst(), pct(b.ms, 0.99), pct(lat, 0.5), pct(lat, 0.95), alloc / 1024.0 / n))
+        // once more with nothing watching: the watching makes garbage of its own
+        val a1 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+        var quiet = 0
+        for (c in text) spots[c]?.let { tap(it[0], it[1], 24); SystemClock.sleep(60); quiet++ }
+        out("$label garbage/key=%.1fKB, the app typed into included".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a1) / 1024.0 / quiet))
         out("$label text=" + onMain { field.text.toString().takeLast(100).replace('\n', '|') })
 
         // changing layout

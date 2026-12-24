@@ -1,5 +1,5 @@
-"""One source for every icon. Writes the prototype's table, and with icons.py <res/drawable> the app's vector drawables."""
-import json, os, sys
+"""One source for every icon. Writes the prototype's table, and with icons.py <res/drawable> the vector drawables the app uses."""
+import glob, json, os, re, sys
 I={
 'mic':["M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3Z","M5.5 11.5a6.5 6.5 0 0 0 13 0","M12 18v3"],
 'clip':["M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2","M9.8 3h4.4a.8.8 0 0 1 .8.8v1.6a.8.8 0 0 1-.8.8H9.800a.8.8 0 0 1-.8-.8V3.800a.8.8 0 0 1 .8-.8Z","M9 12h6M9 16h4"],
@@ -52,7 +52,12 @@ if __name__=='__main__':
     open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'prototype/src/icons.js'),'w').write(js)
     if len(sys.argv)>1:
         out=sys.argv[1]; os.makedirs(out,exist_ok=True)
+        main=os.path.normpath(os.path.join(out,'../..'))
+        used=set(re.findall(r'\bic_(\w+)',''.join(open(f).read() for f in glob.glob(main+'/java/**/*.kt',recursive=True)+glob.glob(main+'/res/xml/*.xml')+[main+'/AndroidManifest.xml'])))
         for k,v in I.items():
+            if k not in used:
+                if os.path.exists(f'{out}/ic_{k}.xml'): os.remove(f'{out}/ic_{k}.xml')
+                continue
             p=''.join(f'\n    <path android:pathData="{d}" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>' for d in v)
             open(f'{out}/ic_{k}.xml','w').write(f'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">{p}\n</vector>\n')
     print(len(I),'icons')

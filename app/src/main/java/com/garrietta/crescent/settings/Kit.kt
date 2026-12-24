@@ -81,24 +81,30 @@ class Kit(val context: Context, val theme: Theme) {
 
     // ------------------------------------------------------------------ buttons
 
-    fun button(label: String, look: Look = Look.QUIET, act: () -> Unit) = text(label, 16f, when (look) {
-        Look.GO -> pal.onGo
-        Look.DANGER -> pal.danger
-        Look.BARE -> pal.live
-        Look.QUIET -> pal.ink
-    }, true).apply {
+    fun button(label: String, look: Look = Look.QUIET, act: () -> Unit) = text(label, 16f, bold = true).apply {
         gravity = Gravity.CENTER
         minHeight = dp(48)
+        dress(this, look)
+        button(this)
+        setOnClickListener { act() }
+    }
+
+    /** Peach is for what commits, so a button can change its look with what it does. */
+    fun dress(v: TextView, look: Look) {
+        v.setTextColor(when (look) {
+            Look.GO -> pal.onGo
+            Look.DANGER -> pal.danger
+            Look.BARE -> pal.live
+            Look.QUIET -> pal.ink
+        })
         val side = if (look == Look.BARE) dp(6) else dp(18)
-        setPadding(side, dp(8), side, dp(8))
-        background = pressed(when (look) {
+        v.setPadding(side, dp(8), side, dp(8))
+        v.background = pressed(when (look) {
             Look.GO -> GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(pal.goTop, pal.goBottom)).apply { cornerRadius = dp(15).toFloat() }
             Look.BARE -> null
             Look.DANGER -> shape(pal.dangerSoft, 15f)
             Look.QUIET -> shape(pal.app2, 15f)
         }, 15f)
-        button(this)
-        setOnClickListener { act() }
     }
 
     fun iconButton(icon: Int, name: String, color: Int = pal.ink, act: () -> Unit) = ImageView(context).apply {

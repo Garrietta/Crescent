@@ -324,7 +324,7 @@ class KeyboardTour {
         val id = Posture.current(d.ctx).id
         val before = d.onMain { d.deckNow()!!.scene!!.keys.associate { it.id to it.cx } }
         for (scale in listOf(1.06f, 0.97f, 1f)) {
-            p.keyScale = scale
+            p.setKeyScaleFor(id, scale)
             p.bumpErgo()
             d.focus(a, "multiline")
             d.focus(a, "text")

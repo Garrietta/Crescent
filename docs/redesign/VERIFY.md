@@ -11,7 +11,8 @@ Install `Crescent-preview.apk` from the [preview release](https://github.com/Gar
 5. **Slide on space, slide left on delete.** Nothing should happen by accident in ordinary typing. If the arc or the cursor ever opens when you only wanted a space, make **How long to hold** longer in *Space and delete*, or switch the slide off, and tell me.
 6. **A sign-in.** Your password manager's logins should sit above the keys.
 7. **Copy a password from it.** The keyboard should show dots.
-8. **Open Crescent.** Touch the space bar, a letter, the word line. Try *Finish* under *Keys and look*: Pebble is the look you had.
+8. **Take one typing test** on the unfolded screen, make its changes, then touch **Undo**. The folded keyboard should not have changed at all.
+9. **Open Crescent.** Touch the space bar, a letter, the word line. Try *Finish* under *Keys and look*: Pebble is the look you had.
 
 ## Build and test
 
@@ -35,7 +36,7 @@ adb shell am instrument -w -e class com.garrietta.crescent.VitalsHere com.garrie
 adb logcat -d -s VITALS
 ```
 
-It opens the keyboard four times, types two hundred keys, changes layout, and prints main-thread time, garbage and tap-to-text per key. For frames while you type yourself:
+It opens the keyboard four times, types two hundred keys, changes layout, and prints main-thread time, garbage and tap-to-text per key. How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
 
 ```
 adb shell dumpsys gfxinfo com.garrietta.crescent reset
@@ -51,6 +52,7 @@ The budgets those numbers are held to are in [AUDIT.md](AUDIT.md#budgets).
 |---|---|
 | Thumb measurements, layouts, what was learned, typing tests | Same files, same format (`ergo_*.json`, `tests_*.json`). A layout keeps the height it was saved with, so no key moves |
 | Settings and API keys | Same store, same names. New settings only add names |
+| Key size, width and height | Each screen starts from the one size you had, and keeps its own from the first change on |
 | Words, phrases, swipes, email addresses, clips | Same files, same format |
 | Keyboard, setup and test ids | `com.garrietta.crescent/.CrescentIME` and the four other root classes keep their names, so Android keeps Crescent switched on |
 | Updates | Same `latest` release, same `Crescent-<build>.apk` |

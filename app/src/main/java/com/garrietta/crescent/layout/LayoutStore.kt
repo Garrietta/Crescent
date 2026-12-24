@@ -7,6 +7,7 @@ import com.garrietta.crescent.core.ReachFit
 import com.garrietta.crescent.core.ThumbProfile
 import org.json.JSONArray
 import org.json.JSONObject
+import com.garrietta.crescent.data.Prefs
 import com.garrietta.crescent.data.SafeFile
 import java.io.File
 import java.util.Locale
@@ -203,6 +204,55 @@ class LayoutStore(private val context: Context) {
         return l != null && r != null && l.calibrated && r.calibrated
     }
 
+    // ------------------------------------------------------------------ as it was before
+
+    private fun beforeFile(postureId: String) = File(context.filesDir, "before_$postureId.json")
+
+    /**
+     * Keeps a screen's whole fit, and the settings that belong to it, before [what] (a typing test,
+     * an AI review) changes them. Such a change moves the thumbs' reach, every key, the key size and
+     * the split at once; this makes undoing it one step.
+     */
+    fun keepBefore(postureId: String, what: String, prefs: Prefs) {
+        val o = JSONObject()
+        o.put("what", what)
+        o.put("at", System.currentTimeMillis())
+        o.put("fit", load(postureId))
+        o.put("size", fromDoubles(doubleArrayOf(prefs.keyScaleFor(postureId).toDouble(), prefs.keyHeightFor(postureId).toDouble(), prefs.keyWidthFor(postureId).toDouble())))
+        o.put("sculpt", prefs.sculpt.toDouble())
+        o.put("split", JSONArray().apply { prefs.splitRowsFor(postureId).forEach { put(it) } })
+        o.put("shared", JSONArray().apply { prefs.splitSharedFor(postureId).forEach { put(it) } })
+        SafeFile.write(beforeFile(postureId), o.toString())
+    }
+
+    private fun before(postureId: String): JSONObject? = try {
+        SafeFile.read(beforeFile(postureId))?.let { JSONObject(it) }?.takeIf { it.optJSONObject("fit") != null }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** What [putBack] would undo, and when that was done; null when there is nothing to undo. */
+    fun undoable(postureId: String): Pair<String, Long>? = before(postureId)?.let { it.optString("what") to it.optLong("at") }
+
+    /** Everything as it was before the last test or review here. Returns what was undone, or null. The caller bumps the version. */
+    fun putBack(postureId: String, prefs: Prefs): String? {
+        val o = before(postureId) ?: return null
+        save(postureId, o.getJSONObject("fit"))
+        toDoubles(o.optJSONArray("size"))?.takeIf { it.size == 3 && it.all { v -> v.isFinite() } }?.let {
+            prefs.setKeyScaleFor(postureId, it[0].toFloat())
+            prefs.setKeyHeightFor(postureId, it[1].toFloat())
+            prefs.setKeyWidthFor(postureId, it[2].toFloat())
+        }
+        o.optDouble("sculpt").takeIf { it.isFinite() }?.let { prefs.sculpt = it.toFloat() }
+        o.optJSONArray("split")?.takeIf { it.length() == 3 }?.let { a -> prefs.setSplitRowsFor(postureId, IntArray(3) { a.optInt(it) }) }
+        o.optJSONArray("shared")?.takeIf { it.length() == 3 }?.let { a -> prefs.setSplitSharedFor(postureId, BooleanArray(3) { a.optBoolean(it) }) }
+        beforeFile(postureId).delete()
+        return o.optString("what")
+    }
+
+    /** Whether everyday tuning last moved keys of this layout, which the engine can undo by itself. */
+    fun hasStep(postureId: String, mode: String): Boolean = load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.optJSONArray("prev") != null
+
     /** New calibration: stores the profiles and discards layouts built for the old ones. */
     fun saveProfiles(postureId: String, left: ThumbProfile, right: ThumbProfile) {
         val o = load(postureId)
@@ -217,6 +267,7 @@ class LayoutStore(private val context: Context) {
         o.remove("reachRev")
         o.remove("reachMemory2")
         save(postureId, o)
+        beforeFile(postureId).delete()
     }
 
     /** What the last applied typing test measured and moved, per thumb, for this keyboard mode. */
@@ -277,12 +328,14 @@ class LayoutStore(private val context: Context) {
         o.remove("reachMemory2")
         o.put("reachRev", o.optInt("reachRev", 0) + 1)
         save(postureId, o)
+        beforeFile(postureId).delete()
         return true
     }
 
     fun forgetCalibration(postureId: String) {
         awaitWrites()
         file(postureId).delete()
+        beforeFile(postureId).delete()
     }
 
     /** Drops learned typing data and tuned layouts, keeps the thumb calibration. */
@@ -290,6 +343,7 @@ class LayoutStore(private val context: Context) {
         val o = load(postureId)
         o.remove("modes")
         save(postureId, o)
+        beforeFile(postureId).delete()
     }
 
     fun summary(postureId: String): String {

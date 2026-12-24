@@ -13,6 +13,7 @@ Everything you reach for more than once a day is one thumb-slide from the space 
 | Pull a letter down | Type the character in its corner |
 | Slide off shift or 123 onto a key | One capital or one symbol, and straight back |
 | Slide from letter to letter | Swipe a word |
+| Touch a key in the empty side of a one-thumb layout | Move the keys to the other thumb, or go back to both |
 | Hold a suggestion | Keep it as your word, or never see it again |
 
 ## Install

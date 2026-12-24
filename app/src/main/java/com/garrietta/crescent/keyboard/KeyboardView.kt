@@ -224,7 +224,9 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         }
         val words = if (dim == Dim.CURSOR) 0.13f else back
         if (c.isHardwareAccelerated) {
-            if (!stonesValid || !legendsValid) record(s, art)
+            // Android throws a drawing away once a frame goes by without it (a panel was open, the keyboard
+            // was hidden), so having recorded it is not enough: it has to be still there
+            if (!stonesValid || !legendsValid || !stones.hasDisplayList() || !legends.hasDisplayList()) record(s, art)
             if (stones.alpha != back) stones.alpha = back
             if (legends.alpha != words) legends.alpha = words
             c.drawRenderNode(stones)
@@ -268,7 +270,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         val w = s.width
         val h = s.height
         for (node in arrayOf(stones, legends)) {
-            if (if (node === stones) stonesValid else legendsValid) continue
+            if (node.hasDisplayList() && (if (node === stones) stonesValid else legendsValid)) continue
             node.setPosition(0, 0, w, h)
             // stones are many soft paths, so they are kept as a picture; letters come from the glyph
             // cache anyway, and a second picture that size would cost ten megabytes unfolded

@@ -44,7 +44,7 @@ class KeyboardTour {
     private fun layouts(label: String) {
         val a = d.lab()
         val f = d.focus(a, "text")
-        d.shot("${label}_first")
+        d.portrait("${label}_first")
         bottom("$label first")
         val modes = if (label == "cover") listOf("Right thumb", "Left thumb", "Curved") else listOf("Curved", "Right thumb", "Left thumb", "Split")
         val was = HashMap<Mode, Map<String, FloatArray>>()
@@ -66,7 +66,7 @@ class KeyboardTour {
             bottom("$label $m")
             if (round == 0) {
                 was[now] = keys
-                d.shot("${label}_layout_$now")
+                d.portrait("${label}_layout_$now")
             } else {
                 // words typed on the other layouts since must not have moved anything here
                 val first = was.getValue(now)
@@ -266,6 +266,7 @@ class KeyboardTour {
         abc?.let { v -> d.tap(d.onMain { IntArray(2).also { v.getLocationOnScreen(it) }.let { floatArrayOf(it[0] + v.width / 2f, it[1] + v.height / 2f) } }) }
         d.pause(300)
         d.check("$label: ABC brings the letters back", d.onMain { d.deckNow()?.panelOpen == false })
+        d.whole("$label after the emoji panel")
 
         // a tap on space stays a space, however slow the arc is
         d.clear(f)
@@ -274,11 +275,11 @@ class KeyboardTour {
 
         arc(3)
         d.same("$label: the arc opens the edit board", Board.EDIT, d.onMain { d.deckNow()?.scene?.board })
-        d.shot("${label}_board_edit")
+        d.portrait("${label}_board_edit")
         d.onMain { a.getSystemService(android.content.ClipboardManager::class.java)!!.setPrimaryClip(android.content.ClipData.newPlainText("t", "a copied line")) }
         d.pause(500)
         d.focus(a, "multiline")
-        d.shot("${label}_clip_offer")
+        d.portrait("${label}_clip_offer")
         arc(0)
         d.shot("${label}_panel_clip")
         d.check("$label: the arc opens the clipboard", d.onMain { d.deckNow()?.panelOpen == true })
@@ -287,6 +288,39 @@ class KeyboardTour {
 
     @Test fun e_toolsFolded() { d.folded(); tools("cover"); d.finish() }
     @Test fun e_toolsUnfolded() { d.unfolded(); tools("main"); d.finish() }
+
+    /** Whatever was over the keys, or hid them, or changed what they say: they are all there again afterwards. */
+    private fun comeBack(label: String) {
+        val a = d.lab()
+        d.focus(a, "text")
+        for (round in 1..2) {
+            d.tap(d.key(KeyKind.SYMBOLS)); d.pause(300)
+            d.whole("$label $round: symbols")
+            d.tap(d.key(KeyKind.LETTERS)); d.pause(300)
+            d.whole("$label $round: letters again")
+            // hidden for a while, and Android wanting its memory back
+            d.onMain { a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)!!.hideSoftInputFromWindow(a.fields.getValue("text").windowToken, 0) }
+            d.pause(1200)
+            d.sh("am send-trim-memory ${d.ctx.packageName} RUNNING_CRITICAL")
+            d.pause(300)
+            d.focus(a, if (round == 1) "search" else "text")
+            d.whole("$label $round: shown again")
+            d.tap(d.key(KeyKind.SHIFT)); d.pause(250)
+            d.whole("$label $round: a capital")
+            d.type("a")
+            d.whole("$label $round: and small letters")
+            // both views made anew, as folding the phone does
+            d.sh("wm density 400"); d.pause(1800)
+            d.sh("wm density 420"); d.pause(1800)
+            d.focus(a, "multiline")
+            d.whole("$label $round: after the screen changed and changed back")
+            d.focus(a, "text")
+        }
+        d.onMain { a.finish() }
+    }
+
+    @Test fun e_comeBackFolded() { d.folded(); comeBack("cover"); d.finish() }
+    @Test fun e_comeBackUnfolded() { d.unfolded(); comeBack("main"); d.finish() }
 
     /** Every look, on both screens, as a person would see it. */
     @Test fun f_looks() {
@@ -303,7 +337,7 @@ class KeyboardTour {
                 d.focus(a, "text")
                 d.type("se")
                 d.pause(300)
-                d.shot("look_${label}_$name")
+                d.portrait("look_${label}_$name")
                 d.onMain { a.finish() }
                 d.pause(500)
             }

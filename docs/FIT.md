@@ -39,6 +39,7 @@ Every press is logged relative to the key centre and broken down relative to the
 - **Strain:** the gyroscope and the gravity sensor measure how much the phone twists and tilts away from your normal grip in the moment around each tap. Stretching for a hard key shows up as a jolt. Strain is stored in a per-thumb polar map, so a hard zone stays hard for any key that might move into it.
 - **Misses:** backspace followed by a neighbouring key teaches where your aim for the intended key really lands.
 - **Where it was typed:** a word teaches the layout it was typed on and no other, even when you change layout in the middle of it.
+- **It stays learned.** Folding the phone, a restart of the keyboard, another navigation bar, a new key size: none of them erases any of it.
 - **Which thumb:** worked out from the position, the angle of the contact ellipse (learned during setup), and timing. A tap far from the previous one within ~140 ms was made by the other thumb.
 
 ### Two speeds of adaptation

@@ -6,7 +6,7 @@ key and types again, folds and unfolds once more, and goes back. Both APKs need 
 number, so that either installs over the other. Reads the keyboard's own files, so adb has to be
 allowed to be root: any google_apis emulator is.
 """
-import json, math, re, subprocess, sys, time
+import json, math, re, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 PKG = "com.garrietta.crescent"
@@ -117,6 +117,26 @@ def shot(name):
         f.write(adb("exec-out", "screencap", "-p", raw=True))
 
 
+def unseen(f, w, h):
+    """The keys that are not there to see: from beside the letter down over the key's lower edge, all is one colour."""
+    raw = adb("exec-out", "screencap", raw=True)
+    sw, sh, _, _ = struct.unpack("<4I", raw[:16])
+    px = w / (float(f["sig"].split("|")[3]) + 1.2)
+
+    def look(x, y):
+        i = 16 + 4 * (min(max(int(y), 0), sh - 1) * sw + min(max(int(x), 0), sw - 1))
+        return raw[i:i + 3]
+
+    gone = []
+    for slot, (kx, ky, rot, kw, kh, *_) in f["keys"].items():
+        c, s = math.cos(-rot), math.sin(-rot)
+        hw, hh = kw * px / 2 - 5, kh * px / 2 - 5
+        line = [look(kx * px + u * c - v * s, h - ky * px + u * s + v * c) for u, v in ((-0.55 * hw, hh * 1.25 * i / 40) for i in range(41))]
+        if max(sum(abs(a - b) for a, b in zip(p, line[0])) for p in line) < 14:
+            gone.append(slot)
+    return gone
+
+
 def turn(which, words, before):
     """Uses the installed build on both screens. Returns what it saved."""
     after = {}
@@ -134,6 +154,8 @@ def turn(which, words, before):
         if f is None:
             check(f"{which}, {posture}: it saved a layout", False)
             continue
+        gone = unseen(f, w, h)
+        check(f"{which}, {posture}: every key is there to see", not gone, " ".join(gone))
         type_on(f, w, h, words)
         got = typed()
         check(f"{which}, {posture}: every key typed is the key meant", all(x in got for x in words), got)

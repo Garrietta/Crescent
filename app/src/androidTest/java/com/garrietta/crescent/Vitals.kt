@@ -201,6 +201,10 @@ class Vitals {
         var quiet = 0
         for (c in text) spots[c]?.let { tap(it[0], it[1], 24); SystemClock.sleep(60); quiet++ }
         out("$label garbage/key=%.1fKB, the app typed into included".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a1) / 1024.0 / quiet))
+        // what the app typed into makes by itself: the same letters, put there without a keyboard
+        val a2 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+        for (c in text) { onMain { field.append(c.toString()) }; SystemClock.sleep(60) }
+        out("$label garbage/letter without a keyboard=%.1fKB".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a2) / 1024.0 / text.length))
         out("$label text=" + onMain { field.text.toString().takeLast(100).replace('\n', '|') })
 
         // changing layout

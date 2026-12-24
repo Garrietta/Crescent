@@ -35,7 +35,7 @@ data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int
     /** Would a layout made with [reserve] mm under it still clear this screen's navigation bar, without floating? */
     fun suits(reserve: Double): Boolean {
         val nav = navPx / display.pxPerMmY.toDouble()
-        return reserve >= nav + 0.4 && reserve <= 2 * nav + 6.0
+        return reserve >= nav && reserve <= 2 * nav + 6.0
     }
 
     companion object {
@@ -262,7 +262,7 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
          * already open will write its own copy back over it.
          */
         fun engine(context: Context, prefs: Prefs, s: Screen, mode: Mode = LayoutEngine.modeFor(prefs, s.posture, s.display)): LayoutEngine {
-            LayoutStore(context).keepFromBefore(s.posture.id, prefs)
+            LayoutStore(context).keepFromBefore(s.posture.id, LayoutEngine.modeFor(prefs, s.posture, s.display), s.display, prefs)
             val e = LayoutEngine(context, prefs)
             e.open(s.posture, s.display, mode, reserve(e.store, s, mode))
             return e

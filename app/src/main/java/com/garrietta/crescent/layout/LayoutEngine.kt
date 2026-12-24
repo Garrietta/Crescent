@@ -25,6 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -1183,6 +1184,30 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             val from = maxOf(low - 0.05, high - areaMm - 0.05)
             val to = minOf(low + 0.05, high - areaMm + 0.05)
             return if (from < to) (from + to) / 2 else low
+        }
+
+        /**
+         * The key width and height that give a saved layout the size it has, when the ones set now
+         * would give another; null when there is nothing to change.
+         */
+        fun sizeOf(sig: String, prefs: Prefs, postureId: String, d: DisplayMm, m: Mode): Pair<Float, Float>? {
+            val f = sig.split("|")
+            val px = f.getOrNull(0)?.toDoubleOrNull() ?: return null
+            val py = f.getOrNull(1)?.toDoubleOrNull() ?: return null
+            val now = paramsFor(prefs, postureId, d, m, 0.0)
+            fun same(a: Double, b: Double) = abs(a - b) < 0.0051
+            if (same(now.pitchX, px) && same(now.pitchY, py)) return null
+            // both only ever grow with their setting, so the one that gives this size is found by halving
+            fun find(want: Double, stay: Float, pitch: (Float) -> Double): Float {
+                for (plain in floatArrayOf(stay, 1f)) if (same(pitch(plain), want)) return plain
+                var lo = 0.85f
+                var hi = 1.25f
+                repeat(24) { val mid = (lo + hi) / 2; if (pitch(mid) < want) lo = mid else hi = mid }
+                return if (same(pitch(hi), want)) hi else stay
+            }
+            val width = find(px, prefs.keyWidthFor(postureId)) { paramsFor(prefs, postureId, d, m, 0.0, keyWidth = it).pitchX }
+            val height = find(py, prefs.keyHeightFor(postureId)) { paramsFor(prefs, postureId, d, m, 0.0, keyHeight = it).pitchY }
+            return width to height
         }
 
         fun paramsFor(prefs: Prefs, postureId: String, d: DisplayMm, m: Mode, reserveMm: Double,

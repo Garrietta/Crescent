@@ -50,7 +50,7 @@ The budgets those numbers are held to are in [AUDIT.md](AUDIT.md#budgets), with 
 
 | | |
 |---|---|
-| Thumb measurements, layouts, what was learned, typing tests | Same files, same format (`ergo_*.json`, `tests_*.json`). A layout keeps the height it was saved with, so no key moves |
+| Thumb measurements, layouts, what was learned, typing tests | Same files, same format (`ergo_*.json`, `tests_*.json`). A layout keeps the height it was saved with, so no key moves; if the navigation bar changes, it goes up or down as it is. Checked both ways with files written by build 45's own code: `CarriesOver` |
 | Settings and API keys | Same store, same names. New settings only add names |
 | Key size, width and height | Each screen starts from the one size you had, and keeps its own from the first change on |
 | Words, phrases, swipes, email addresses, clips | Same files, same format |
@@ -58,7 +58,7 @@ The budgets those numbers are held to are in [AUDIT.md](AUDIT.md#budgets), with 
 | Updates | Same `latest` release, same `Crescent-<build>.apk` |
 | Typing log | Same `crescent-typing-log/1` |
 
-Nothing has to be migrated by hand. Three looks are gone: tiles, freeform shapes, and pads that flow down to the edge. Whatever you had chosen is still stored, just not read. *One plate* survives as a switch in **Fit**.
+Nothing has to be migrated by hand. The fit of each screen is also kept aside once, as the update found it: **Fit**, **Undo the last change to my keys** goes back to it. Three looks are gone: tiles, freeform shapes, and pads that flow down to the edge. Whatever you had chosen is still stored, just not read. *One plate* survives as a switch in **Fit**.
 
 ## Going back
 

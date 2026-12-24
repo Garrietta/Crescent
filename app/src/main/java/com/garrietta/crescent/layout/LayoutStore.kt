@@ -226,13 +226,20 @@ class LayoutStore(private val context: Context) {
     }
 
     /**
-     * Once per screen: the fit as the build before the redesign left it. Opening it is meant to
-     * change nothing, but if a key does end up somewhere strange, the same Undo sends it back.
+     * Once per screen, for a fit made before each screen had a key size of its own. It keeps the
+     * size it was last seen with, whatever a typing test on the other screen has done to the one
+     * they shared. And it is put aside as it is: opening it is meant to change nothing, but if a
+     * key does end up somewhere strange, the same Undo sends it back.
      */
-    fun keepFromBefore(postureId: String, prefs: Prefs) {
+    fun keepFromBefore(postureId: String, mode: LayoutSolver.Mode, d: DisplayMm, prefs: Prefs) {
         if (prefs.seen("kept_$postureId")) return
         prefs.markSeen("kept_$postureId")
-        if (file(postureId).exists() && !beforeFile(postureId).exists()) keepBefore(postureId, "the update", prefs)
+        val sig = load(postureId).optJSONObject("modes")?.optJSONObject(mode.name)?.optString("sig") ?: return
+        LayoutEngine.sizeOf(sig, prefs, postureId, d, mode)?.let { (width, height) ->
+            prefs.setKeyWidthFor(postureId, width)
+            prefs.setKeyHeightFor(postureId, height)
+        }
+        if (!beforeFile(postureId).exists()) keepBefore(postureId, "the update", prefs)
     }
 
     private fun before(postureId: String): JSONObject? = try {

@@ -187,9 +187,9 @@ class LayoutStore(private val context: Context) {
         SafeFile.write(file(postureId), o.toString())
     }
 
-    /** The free height under the keys that a saved layout was made with, mm (the yMin of its signature), if there is one. */
-    fun savedReserve(postureId: String, mode: String): Double? =
-        load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.optString("sig")?.split('|')?.getOrNull(4)?.toDoubleOrNull()
+    /** The free height under the keys that a saved layout was made with, mm, if there is one. */
+    fun savedReserve(postureId: String, mode: String, d: DisplayMm?): Double? =
+        load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.optString("sig")?.let { LayoutEngine.reserveOf(it, d?.let(LayoutEngine::areaMm)) }
 
     fun profiles(postureId: String): Pair<ThumbProfile?, ThumbProfile?> {
         val o = load(postureId)
@@ -223,6 +223,16 @@ class LayoutStore(private val context: Context) {
         o.put("split", JSONArray().apply { prefs.splitRowsFor(postureId).forEach { put(it) } })
         o.put("shared", JSONArray().apply { prefs.splitSharedFor(postureId).forEach { put(it) } })
         SafeFile.write(beforeFile(postureId), o.toString())
+    }
+
+    /**
+     * Once per screen: the fit as the build before the redesign left it. Opening it is meant to
+     * change nothing, but if a key does end up somewhere strange, the same Undo sends it back.
+     */
+    fun keepFromBefore(postureId: String, prefs: Prefs) {
+        if (prefs.seen("kept_$postureId")) return
+        prefs.markSeen("kept_$postureId")
+        if (file(postureId).exists() && !beforeFile(postureId).exists()) keepBefore(postureId, "the update", prefs)
     }
 
     private fun before(postureId: String): JSONObject? = try {

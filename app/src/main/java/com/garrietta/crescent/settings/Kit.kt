@@ -137,6 +137,7 @@ class Kit(val context: Context, val theme: Theme) {
     class Line(kit: Kit, title: String, detail: String?) : LinearLayout(kit.context) {
         val title: TextView = kit.text(title)
         val detail: TextView = kit.note(detail ?: "")
+        internal var verb: View? = null
         private val words = kit.column()
 
         init {
@@ -155,6 +156,12 @@ class Kit(val context: Context, val theme: Theme) {
             detail.text = s
             detail.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE
         }
+
+        /** Whether there is anything for it to do now. */
+        fun can(on: Boolean) {
+            isEnabled = on
+            verb?.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        }
     }
 
     private fun gapBefore(v: View) = v.apply {
@@ -164,6 +171,7 @@ class Kit(val context: Context, val theme: Theme) {
     /** Does one thing: [verb] names it. */
     fun action(title: String, detail: String?, verb: String, look: Look = Look.BARE, act: () -> Unit): Line = Line(this, title, detail).apply {
         val b = button(verb, look, act)
+        this.verb = b
         if (look == Look.BARE) {
             // the word is the sign, the whole line is the button
             b.isClickable = false

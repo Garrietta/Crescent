@@ -62,7 +62,7 @@ object TypingLog {
             s.put("keyScale", prefs.keyScaleFor(p.id).toDouble())
             s.put("keyHeight", prefs.keyHeightFor(p.id).toDouble())
             s.put("keyWidth", prefs.keyWidthFor(p.id).toDouble())
-            s.put("reserveMm", store.savedReserve(p.id, mode) ?: prefs.reserveMm(p.id).toDouble())
+            s.put("reserveMm", store.savedReserve(p.id, mode, null) ?: prefs.reserveMm(p.id).toDouble())
             s.put("fit", store.load(p.id))
             s.put("tests", store.testsJson(p.id))
             screens.put(p.id, s)

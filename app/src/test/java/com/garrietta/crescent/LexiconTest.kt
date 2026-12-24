@@ -1,6 +1,7 @@
 package com.garrietta.crescent
 
 import com.garrietta.crescent.core.Corrector
+import com.garrietta.crescent.core.SwipeDecoder
 import com.garrietta.crescent.suggest.Lexicon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,5 +63,27 @@ class LexiconTest {
         assertFalse("bugger" in kept)
         assertTrue("bollocks" in kept)
         assertTrue("blocked beats kept", "bugger" in words.quiet(setOf("bugger"), setOf("bugger"), true))
+    }
+
+    @Test fun aSwipeStillHasEnoughToOfferWithoutThem() {
+        val keys = HashMap<Char, FloatArray>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 0.5f, "zxcvbnm" to 1.5f).forEachIndexed { row, (letters, indent) ->
+            letters.forEachIndexed { i, c -> keys[c] = floatArrayOf(indent + i, row.toFloat()) }
+        }
+        val quiet = words.quiet(emptySet(), emptySet(), allowed = false)
+        val decoder = SwipeDecoder(words.dict)
+        var met = 0
+        for (w in listOf("as", "shut", "count", "duck", "tips", "class", "back", "sick")) {
+            val path = w.zipWithNext().flatMap { (a, b) -> (0..8).flatMap { s ->
+                val (p, q) = keys.getValue(a) to keys.getValue(b)
+                listOf(p[0] + (q[0] - p[0]) * s / 8f, p[1] + (q[1] - p[1]) * s / 8f)
+            } }.toFloatArray()
+            val all = decoder.decode(path, keys, 1f, 8, null)
+            met += all.count { it in quiet }
+            val left = all.filter { it !in quiet }
+            assertEquals("$w: $all", w, left.first())
+            assertTrue("$w: $left", left.size >= 3)
+        }
+        assertTrue("the decoder by itself does come up with them", met > 0)
     }
 }

@@ -51,7 +51,8 @@ Every file of the app was read, and the app was run on an Android 15 emulator at
 | M18 | A word left off early became a stranger: "tomorr" became "Timor" | `Corrector` | A common word that is nearly all there, exactly, is finished |
 | M19 | Changing the key size by more than 10% threw away everything learned about each key | `Ergo.refittable` | The layout is still made afresh, but where your thumb lands on each key is kept |
 | M20 | A typing test could not be undone, only the last of its small steps | `ErgoEngine.undoTune` | **Undo** on the results and on the Fit page puts the whole screen back: reach, keys, size and split. `LayoutStore.keepBefore` |
-| M21 | A test promised to move the keys down when they already stood on the navigation bar | `describeReach` | It says so, and your touches count as if they had moved |
+| M21 | A slip in "poem" or "cape" could be corrected into a strong word, and swiping "as" offered one | `Corrector`, `SwipeDecoder`, `words.txt` | 136 words are only ever typed, never offered. A switch lets the milder part back in, and a word you keep yourself is yours. `strong.txt`, `Lexicon.quiet`, tested |
+| M22 | A test promised to move the keys down when they already stood on the navigation bar | `describeReach` | It says so, and your touches count as if they had moved |
 
 ## Low, and dead code
 
@@ -93,9 +94,10 @@ What the keyboard is held to on a Fold, and how to read each number on the phone
 | Clipboard history | Text | **Pictures too**, expiry, hidden passwords |
 | Emoji search | Yes | Yes; **skin tones and emoji suggestions** |
 | Spell checker for other apps | No | **Yes** |
+| Swear words kept out of suggestions | No | **Yes**, with a switch |
 | Vibration strength, key sound, popup | On or off | **Strength too** |
 | One-handed layouts, key size, themes | Yes | Yes, with keys beside a one-thumb layout to change thumbs or go back to both |
 | Voice typing | Yes | Yes |
 | TalkBack | No | **Yes** |
 
-**Not built, and why.** Languages other than English: the word list, letter model and swipe decoder would each need their own data. GIF and sticker search needs a service with an account. A floating keyboard fights the fitted layout. Handwriting and Translate need Google's models. On the lock screen after a restart, Android uses Samsung's keyboard until the first unlock.
+**Not built, and why.** Languages other than English: the word list, letter model and swipe decoder would each need their own data. GIF and sticker search needs a service with an account. A floating keyboard fights the fitted layout. Handwriting and Translate need Google's models. Names from your contacts would need a permission a keyboard is better off without; a name you type three times, or add under **Words**, is learned. On the lock screen after a restart, Android uses Samsung's keyboard until the first unlock.

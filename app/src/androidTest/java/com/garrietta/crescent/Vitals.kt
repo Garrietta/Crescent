@@ -141,6 +141,10 @@ class Vitals {
         SystemClock.sleep(1000)
         val field = act.fields.getValue("multiline")
         val imm = act.getSystemService(InputMethodManager::class.java)!!
+        // on a fresh install Android can take a while to notice the field; asking too early asks nobody
+        onMain { field.requestFocus() }
+        val served = SystemClock.uptimeMillis() + 15000
+        while (!onMain { imm.isActive(field) && act.hasWindowFocus() } && SystemClock.uptimeMillis() < served) SystemClock.sleep(50)
 
         // opening the keyboard: first time, then warm
         for (k in 0 until 4) {

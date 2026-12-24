@@ -90,8 +90,12 @@ internal fun fitPart(h: Host): List<Group> {
                 h.follow { h.later({
                     val s = LayoutStore(h.activity)
                     if (s.hasStep(id, mode().name)) "The last small move from everyday typing"
-                    else s.undoable(id)?.let { (what, at) -> "Back to before $what of ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))}" } ?: "Nothing to undo yet"
-                }) { r -> line.say(r.getOrDefault("")) } }
+                    else s.undoable(id)?.let { (what, at) -> "Back to before $what of ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))}" }
+                }) { r ->
+                    val step = r.getOrNull()
+                    line.say(step ?: "Nothing to undo yet")
+                    line.can(step != null)
+                } }
                 line
             },
         ),

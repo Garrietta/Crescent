@@ -138,6 +138,20 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         return rx in 0.9..1.1 && ry in 0.9..1.1
     }
 
+    /**
+     * The room under the keys belongs to the navigation bar, not to the fit: when it is all that
+     * changed, the layout goes up or down as it is. How far, and the signature it then has.
+     */
+    private fun lifted(saved: String): Pair<Double, String> {
+        val was = saved.split("|").toMutableList()
+        val now = signature().split("|")
+        if (was.size < 6 || (was[4] == now[4] && was[5] == now[5])) return 0.0 to saved
+        val from = reserveOf(saved, params.yMax - params.yMin) ?: return 0.0 to saved
+        was[4] = now[4]
+        was[5] = now[5]
+        return params.yMin - from to was.joinToString("|")
+    }
+
     private fun baseSignature(): String = String.format(
         Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d|c%b|v%b%s",
         params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
@@ -183,7 +197,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             StrainField.fromArray(LayoutStore.toDoubles(md.optJSONArray("fieldR")))?.let { model.fieldR = it }
             model.sensorMean = md.optDouble("sensorMean", Double.NaN)
             model.totalTaps = md.optInt("taps", 0)
-            val saved = md.optString("sig")
+            val (lift, saved) = lifted(md.optString("sig"))
+            fun placed(name: String) = LayoutStore.placedFromJson(md.optJSONArray(name))?.also { if (lift != 0.0) for (q in it) q.y += lift }
             // only the thumb profiles changed (a typing test elsewhere, or a reach reset): keep what was learned
             refit = refittable(saved)
             if (refit) savedPitch = pitchOf(saved)
@@ -198,15 +213,15 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
                         model.stats[k] = AdaptiveModel.KeyStat.fromArray(LayoutStore.toDoubles(stats.optJSONArray(k)))
                     }
                 }
-                restored = LayoutStore.placedFromJson(md.optJSONArray("cur"))
+                restored = placed("cur")
                 if (resized) {
                     // offsets are kept from the key's middle, so they hold wherever the key goes, as long as the same thumb types it
                     val was = restored?.associate { it.slot to it.cluster } ?: emptyMap()
                     for (k in specs) if (was[k.slot] != k.cluster) model.stats.remove(k.slot)
                     restored = null
                 }
-                base = LayoutStore.placedFromJson(md.optJSONArray("base"))
-                prev = LayoutStore.placedFromJson(md.optJSONArray("prev"))
+                base = placed("base")
+                prev = placed("prev")
                 tunes = md.optInt("tunes", 0)
             }
         }
@@ -1151,10 +1166,28 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             else listOf(Mode.SPLIT, Mode.ONE_RIGHT, Mode.ONE_LEFT, Mode.FULL)
 
         /** [keyWidth] and [keyHeight] can be ones being tried out rather than the ones in the settings. */
+        /** The most height the keys may take, mm. */
+        fun areaMm(d: DisplayMm): Double = d.heightMm * (if (d.heightMm > d.widthMm) 0.40 else 0.50)
+
+        /**
+         * The room under the keys that a layout was saved with. Its signature has it, and where the
+         * keys may end, both rounded to a tenth of a millimetre; this is a height that rounds to both,
+         * so the layout is recognised again, here and by the builds before this one. [areaMm] is the
+         * room between the two, if it is known.
+         */
+        fun reserveOf(sig: String, areaMm: Double?): Double? {
+            val f = sig.split("|")
+            val low = f.getOrNull(4)?.toDoubleOrNull() ?: return null
+            val high = f.getOrNull(5)?.toDoubleOrNull()
+            if (high == null || areaMm == null) return low
+            val from = maxOf(low - 0.05, high - areaMm - 0.05)
+            val to = minOf(low + 0.05, high - areaMm + 0.05)
+            return if (from < to) (from + to) / 2 else low
+        }
+
         fun paramsFor(prefs: Prefs, postureId: String, d: DisplayMm, m: Mode, reserveMm: Double,
                       keyWidth: Float = prefs.keyWidthFor(postureId), keyHeight: Float = prefs.keyHeightFor(postureId)): LayoutSolver.Params {
             val w = d.widthMm
-            val h = d.heightMm
             val s = prefs.keyScaleFor(postureId).toDouble()
             val hs = keyHeight.toDouble()
             val ws = keyWidth.toDouble()
@@ -1174,8 +1207,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             val heightBase = Geo.clamp(min(size, cap), 4.5, 12.0)
             val px = Geo.clamp(min(size * ws, cap), 4.5, 12.0)
             var py = heightBase * (if (narrow) 1.34 else 1.16) * hs
-            val maxFrac = if (h > w) 0.40 else 0.50
-            val areaH = h * maxFrac
+            val areaH = areaMm(d)
             py = min(py, areaH / 4.35)
             val p = LayoutSolver.Params()
             p.pitchX = px

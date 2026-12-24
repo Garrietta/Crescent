@@ -24,6 +24,7 @@ tests() { # tests <class or nothing>
 if [ -n "$FILTER" ]; then
   tests "$FILTER" 1500
 else
+  tests "$PKG.CarriesOver" 200
   tests "$PKG.KeyboardTour,$PKG.AppTour" 1500
   tests "$PKG.LayoutFuzz" 900
   # timings on a clean install, without animations, as the baseline was taken

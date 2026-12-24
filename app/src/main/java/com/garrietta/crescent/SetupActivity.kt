@@ -24,6 +24,7 @@ import com.garrietta.crescent.keyboard.SceneBuilder
 import com.garrietta.crescent.keyboard.SceneSpec
 import com.garrietta.crescent.keyboard.Tool
 import com.garrietta.crescent.layout.LayoutEngine
+import com.garrietta.crescent.layout.LayoutRepository
 import com.garrietta.crescent.layout.LayoutStore
 import com.garrietta.crescent.layout.Posture
 import com.garrietta.crescent.layout.Screen
@@ -279,7 +280,7 @@ class SetupActivity : PageActivity(), SweepView.Host {
         val l = one(false, left) ?: return null
         val r = one(true, right) ?: return null
         val mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
-        val params = LayoutEngine.paramsFor(prefs, s.posture.id, s.display, mode, LayoutStore(this).savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode))
+        val params = LayoutEngine.paramsFor(prefs, s.posture.id, s.display, mode, LayoutRepository.reserve(LayoutStore(this), s, mode))
         val specs = Templates.forMode(mode, prefs.splitRowsFor(s.posture.id), prefs.splitSharedFor(s.posture.id))
         val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params, null, null)
         val scene = SceneBuilder.build(SceneSpec(

@@ -106,7 +106,7 @@ class LayoutSwitchHunt {
         val field = act.fields.getValue("text")
         onMain {
             field.requestFocus()
-            act.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
+            act.getSystemService(InputMethodManager::class.java)!!.showSoftInput(field, 0)
         }
         var v = waitKv()
         SystemClock.sleep(900)

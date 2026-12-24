@@ -216,6 +216,15 @@ class KeyboardTour {
                 d.pause(200)
                 d.same("$label: digits in $name", "12", d.text(f).filter { it.isDigit() })
             }
+            if (name == "text" || name == "password" || name == "incognito") {
+                val before = d.taught()
+                d.type("well then ")
+                d.pause(700)
+                val now = d.taught()
+                if (name == "text") d.check("$label: everyday typing teaches it", now > before) { "$before taps before, $now after" }
+                else d.same("$label: typing in $name teaches it nothing", before, now)
+                d.clear(f)
+            }
             if (name == "password") {
                 d.type("teh ")
                 d.pause(200)

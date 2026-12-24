@@ -221,6 +221,12 @@ class Driver {
 
     fun notice(): String? = onMain { deckNow()?.line?.let { l -> l.javaClass.getDeclaredField("notice").apply { isAccessible = true }.get(l) as String? } }
 
+    /** How many taps have taught this layout something. */
+    fun taught(): Int = onMain {
+        val ime = deckNow()!!.context as CrescentIME
+        (CrescentIME::class.java.getDeclaredField("ready").apply { isAccessible = true }.get(ime) as com.garrietta.crescent.layout.Ready).engine.model.totalTaps
+    }
+
     // ------------------------------------------------------------------ thumbs
 
     private fun send(down: Long, action: Int, x: Float, y: Float) {

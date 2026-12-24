@@ -130,8 +130,8 @@ class Vitals {
 
     private fun out(s: String) = android.util.Log.i("VITALS", s)
 
-    /** [w] = 0 leaves the screen as it is. */
-    internal fun run(label: String, w: Int, h: Int) {
+    /** [w] = 0 leaves the screen as it is. In a [quiet] field nothing of it is learned. */
+    internal fun run(label: String, w: Int, h: Int, quiet: Boolean = false) {
         if (w > 0) {
             sh("wm size ${w}x$h"); sh("wm density 420"); SystemClock.sleep(2500)
         }
@@ -140,6 +140,7 @@ class Vitals {
         val act = inst.startActivitySync(Intent(ctx, LabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LabActivity
         SystemClock.sleep(1000)
         val field = act.fields.getValue("multiline")
+        if (quiet) onMain { field.imeOptions = field.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
         val imm = act.getSystemService(InputMethodManager::class.java)!!
         // on a fresh install Android can take a while to notice the field; asking too early asks nobody
         onMain { field.requestFocus() }
@@ -243,10 +244,4 @@ class Vitals {
         run("main", 2392, 1804)
         sh("wm size reset"); sh("wm density reset")
     }
-}
-
-/** The same on a real phone, folded or unfolded as it is held: see docs/redesign/VERIFY.md. */
-@RunWith(AndroidJUnit4::class)
-class VitalsHere {
-    @Test fun here() = Vitals().run("here", 0, 0)
 }

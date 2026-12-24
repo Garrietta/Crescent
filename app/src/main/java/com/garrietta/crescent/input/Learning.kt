@@ -37,7 +37,7 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
         main.postDelayed({ try { step() } catch (_: Exception) { } }, DELAY_MS)
     }
 
-    /** A key was typed. [secret]: nothing about which letters is kept. */
+    /** A key was typed. In a password or private field that teaches nothing, not even how the key was hit. */
     fun tap(scene: KeyScene, key: SceneKey, touch: Touch, typed: Char, letter: Boolean, field: Field) {
         sensors.wake()
         val e = engine()
@@ -47,7 +47,8 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
         }
         val x = scene.mmX(touch.x)
         val y = scene.mmY(touch.y)
-        if (letter && !field.password) push(typed, x, y) else clear()
+        if (letter && !field.password) push(typed, x, y) else clear() // where a word was tapped, for correcting it; gone with the word
+        if (field.secret && !field.training) return
         if (e == null || !scene.board.fitted || key.row < 0) return // grids and the number row aren't fitted
         val at = SystemClock.elapsedRealtimeNanos() - (SystemClock.uptimeMillis() - touch.time) * 1_000_000L
         val inTest = field.training && TrainingBus.listener != null
@@ -62,8 +63,7 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
             val right = e.observe(key.id, x, y, touch.orientation.toDouble(), touch.time)
             when {
                 inTest -> TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, key.id, typed, x, y, strain, right, touch.time, e.mode))
-                letter && !field.password -> learn(learner.letter(WordLearner.Tap(key.id, typed, x, y, strain, right, touch.time)))
-                letter -> {} // nothing typed in a password field is kept, not even which word it was
+                letter -> learn(learner.letter(WordLearner.Tap(key.id, typed, x, y, strain, right, touch.time)))
                 else -> e.learnKey(key.id, x, y, right, strain)
             }
         }

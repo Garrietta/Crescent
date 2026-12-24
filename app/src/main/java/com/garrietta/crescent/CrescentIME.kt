@@ -283,7 +283,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         }
         open(travel = false)
         greet()
-        sensors.wanted = (prefs.learning || field.training) && !field.password
+        sensors.wanted = field.training || prefs.learning && !field.secret
         sensors.wake()
         refreshWords()
         timeFirst(d)

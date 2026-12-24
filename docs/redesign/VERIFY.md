@@ -27,16 +27,17 @@ GitHub runs all of it on every push to `redesign`: **Preview APK** for the first
 
 ## Measure
 
-On your phone, with USB debugging on. Do it folded, then unfolded.
+On your phone, with USB debugging on. Do it folded, then unfolded. The number has to be that of the build on the phone, or Android won't install over it.
 
 ```
+CRESCENT_BUILD=45 ./gradlew assembleDebug assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -e class com.garrietta.crescent.VitalsHere com.garrietta.crescent.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s VITALS
 ```
 
-It opens the keyboard four times, types two hundred keys, changes layout, and prints main-thread time, garbage and tap-to-text per key. How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
+It opens the keyboard four times, types two hundred keys in a private field, which teaches it nothing, changes layout and back, and prints main-thread time, garbage and tap-to-text per key. Install the preview or the release over it again afterwards: a debug build is slower. How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
 
 ```
 adb shell dumpsys gfxinfo com.garrietta.crescent reset

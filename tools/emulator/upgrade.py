@@ -2,9 +2,9 @@
 """upgrade.py <the build people have> <this build> <out>: the update, as it happens on a phone.
 
 Types on the release people have, folded and unfolded, installs this build over it, looks at every
-key and types again, then goes back and does it once more. Both APKs need the same build number, so
-that either installs over the other. Reads the keyboard's own files, so adb has to be allowed to be
-root: any google_apis emulator is.
+key and types again, folds and unfolds once more, and goes back. Both APKs need the same build
+number, so that either installs over the other. Reads the keyboard's own files, so adb has to be
+allowed to be root: any google_apis emulator is.
 """
 import json, math, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -149,6 +149,16 @@ def turn(which, words, before):
     return after
 
 
+def settle():
+    """The first change of size also changes the height of Android's navigation bar; get that over with."""
+    for _, w, h, _ in SCREENS + SCREENS:
+        adb("shell", "wm", "size", f"{w}x{h}")
+        adb("shell", "wm", "density", "420")
+        time.sleep(2)
+        adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+        time.sleep(2)
+
+
 def install(apk, name):
     r = adb("install", "-r", apk)
     check(f"{name} installs", "Success" in r, r.strip()[-200:])
@@ -160,6 +170,7 @@ time.sleep(3)
 adb("wait-for-device")
 adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 adb("uninstall", PKG)
+settle()
 adb("logcat", "-c")
 install(old_apk, "the build people have")
 adb("shell", "ime", "enable", IME)
@@ -169,8 +180,11 @@ first = turn("before", ["the", "quick", "brown", "fox", "jumps", "over", "lazy",
 install(new_apk, "this build, over it,")
 check("Crescent is still the keyboard", IME in adb("shell", "settings", "get", "secure", "default_input_method"))
 second = turn("updated", ["hello", "world"], first)
+adb("shell", "kill", *adb("shell", "pidof", PKG).split())  # Android does this whenever it needs the room
+time.sleep(3)
+turn("restarted", ["and", "again"], second)
 install(old_apk, "the build before, back over this one,")
-turn("back", ["hello", "again"], second)
+turn("back", ["hello", "there"], {})
 log = adb("logcat", "-d", "-v", "time")
 crash = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or ("AndroidRuntime" in l and PKG in l)]
 check("nothing crashed", not crash, crash[:3])

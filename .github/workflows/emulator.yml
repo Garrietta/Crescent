@@ -27,6 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p apks out/shots
+          for i in $(seq 40); do gh release view preview --json body --jq .body | grep -q 72074581ddd4cd07703c9b70db05a3fad55ec097 && break; sleep 15; done
           gh release download latest --pattern 'Crescent-*.apk' --dir apks
           gh release download preview --pattern 'Crescent-preview.apk' --dir apks
           ls -la apks; sha256sum apks/*
@@ -42,7 +43,7 @@ jobs:
           heap-size: 512M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 tools/emulator/upgrade.py apks/Crescent-45.apk apks/Crescent-preview.apk out
+          script: bash tools/emulator/both.sh
       - name: Publish what it saw
         if: always()
         run: |

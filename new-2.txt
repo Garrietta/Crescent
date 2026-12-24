@@ -1,0 +1,53 @@
+12-24 22:10:50.875 D/AndroidRuntime( 7852): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-24 22:10:50.878 I/AndroidRuntime( 7852): Using default boot image
+12-24 22:10:50.878 I/AndroidRuntime( 7852): Leaving lock profiling enabled
+12-24 22:10:50.968 D/AndroidRuntime( 7852): Calling main entry com.android.commands.am.Am
+12-24 22:10:57.778 I/VITALS  ( 7863): main open#0 visible=1201ms busy=1484ms worst=1134ms
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0  94% of 376 looks: android: performDraw
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   1% of 376 looks: android: show
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   1% of 376 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   0% of 376 looks: android: relayoutWindow
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   0% of 376 looks: CrescentIME.onCreateInputView > KeyboardDeck.<init> [KeyboardDeck.<init>]
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   0% of 376 looks: android: Class.getNameNative
+12-24 22:10:57.779 I/VITALS  ( 7863): main open#0   0% of 376 looks: android: NativeAllocationRegistry.applyFreeFunction
+12-24 22:10:57.780 I/VITALS  ( 7863): main open#0   0% of 376 looks: CrescentIME.onCreateInputView [CrescentIME.onCreateInputView]
+12-24 22:10:57.780 I/VITALS  ( 7863): main open#0   0% of 376 looks: CrescentIME.onCreateInputView > CrescentIME.screen > Screen.of [BinderProxy.transactNative]
+12-24 22:10:57.780 I/VITALS  ( 7863): main open#0   0% of 376 looks: android: Binder.flushPendingCommands
+12-24 22:10:59.424 I/VITALS  ( 7863): main open#1 visible=43ms busy=47ms worst=27ms
+12-24 22:11:01.081 I/VITALS  ( 7863): main open#2 visible=56ms busy=51ms worst=40ms
+12-24 22:11:02.732 I/VITALS  ( 7863): main open#3 visible=50ms busy=30ms worst=19ms
+12-24 22:11:46.294 I/VITALS  ( 7863): main typing keys=190 busy/key=49.61ms worst=70.2ms p99msg=41.7ms tapToText p50=73ms p95=102ms alloc/key=112.3KB
+12-24 22:11:46.325 I/VITALS  ( 7863): main frames=759 for 190 keys p50=38ms p90=65ms gpu p50=4950ms p90=4950ms slow: ui=150 uploads=22 draw=624
+12-24 22:12:01.655 I/VITALS  ( 7863): main garbage/key=83.9KB, the app typed into included
+12-24 22:12:08.652 I/VITALS  ( 7863): main garbage/letter without a keyboard=54.2KB
+12-24 22:12:08.652 I/VITALS  ( 7863): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 22:12:09.774 I/VITALS  ( 7863): main layoutSwitch#0  87% of 80 looks: android: performDraw
+12-24 22:12:09.774 I/VITALS  ( 7863): main layoutSwitch#0   8% of 80 looks: android: relayoutWindow
+12-24 22:12:09.774 I/VITALS  ( 7863): main layoutSwitch#0   1% of 80 looks: android: SurfaceControl.nativeApplyTransaction
+12-24 22:12:09.774 I/VITALS  ( 7863): main layoutSwitch#0   1% of 80 looks: android: DisplayEventReceiver.nativeGetLatestVsyncEventData
+12-24 22:12:09.774 I/VITALS  ( 7863): main layoutSwitch#0   1% of 80 looks: Vitals.run > Ready.neighbours > Corrector.build [Corrector$Neighbours.build]
+12-24 22:12:13.085 I/VITALS  ( 7863): main layoutSwitch worst=262/56/46/76ms busy=301/64/62/89ms
+12-24 22:12:13.099 I/VITALS  ( 7863): main pss=73MB java=23752KB native=20192KB graphics=0KB height=1075
+12-24 22:12:20.107 I/VITALS  ( 7863): cover open#0 visible=166ms busy=420ms worst=97ms
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0  57% of 73 looks: android: performDraw
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0  35% of 73 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0   1% of 73 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0   1% of 73 looks: android: SurfaceControl.nativeApplyTransaction
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0   1% of 73 looks: android: EventLog.writeEvent
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0   1% of 73 looks: CrescentIME.onStartInputView > Field.of [StringsKt__StringsKt.contains]
+12-24 22:12:20.108 I/VITALS  ( 7863): cover open#0   1% of 73 looks: android: performMeasure
+12-24 22:12:21.749 I/VITALS  ( 7863): cover open#1 visible=39ms busy=23ms worst=10ms
+12-24 22:12:23.397 I/VITALS  ( 7863): cover open#2 visible=47ms busy=26ms worst=10ms
+12-24 22:12:25.054 I/VITALS  ( 7863): cover open#3 visible=55ms busy=39ms worst=10ms
+12-24 22:12:59.767 I/VITALS  ( 7863): cover typing keys=190 busy/key=34.38ms worst=62.8ms p99msg=29.4ms tapToText p50=53ms p95=82ms alloc/key=114.4KB
+12-24 22:12:59.808 I/VITALS  ( 7863): cover frames=758 for 190 keys p50=31ms p90=48ms gpu p50=20ms p90=4950ms slow: ui=143 uploads=9 draw=574
+12-24 22:13:13.127 I/VITALS  ( 7863): cover garbage/key=85.9KB, the app typed into included
+12-24 22:13:19.424 I/VITALS  ( 7863): cover garbage/letter without a keyboard=51.2KB
+12-24 22:13:19.424 I/VITALS  ( 7863): cover text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 22:13:20.531 I/VITALS  ( 7863): cover layoutSwitch#0  82% of 17 looks: android: performDraw
+12-24 22:13:20.531 I/VITALS  ( 7863): cover layoutSwitch#0   5% of 17 looks: android: ThreadLocalWorkSource.restore
+12-24 22:13:20.531 I/VITALS  ( 7863): cover layoutSwitch#0   5% of 17 looks: android: relayoutWindow
+12-24 22:13:20.531 I/VITALS  ( 7863): cover layoutSwitch#0   5% of 17 looks: android: Integer.equals
+12-24 22:13:23.838 I/VITALS  ( 7863): cover layoutSwitch worst=72/54/78/45ms busy=81/66/85/56ms
+12-24 22:13:23.852 I/VITALS  ( 7863): cover pss=75MB java=23792KB native=21748KB graphics=0KB height=970
+12-24 22:13:24.692 I/AndroidRuntime( 7852): VM exiting with result code 0.

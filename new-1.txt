@@ -1,0 +1,62 @@
+12-24 22:01:20.788 D/AndroidRuntime( 5502): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-24 22:01:20.804 I/AndroidRuntime( 5502): Using default boot image
+12-24 22:01:20.804 I/AndroidRuntime( 5502): Leaving lock profiling enabled
+12-24 22:01:20.994 D/AndroidRuntime( 5502): Calling main entry com.android.commands.am.Am
+12-24 22:01:28.623 I/VITALS  ( 5517): main open#0 visible=1431ms busy=1408ms worst=1129ms
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0  86% of 390 looks: android: performDraw
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   9% of 390 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   1% of 390 looks: android: BinderProxy.transactNative
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: CrescentIME.onCreateInputView > KeyboardDeck.<init> > KeyboardView.<init> [KeyboardView.<init>]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: android: EventLog.writeEvent
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: KeyboardView.onDraw > StonePainter.draw > StonePainter.make [LinearGradient.<init>]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: android: relayoutWindow
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: android: Class.getName
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: CrescentIME.run > CrescentIME.$r8$lambda$ctr7-0VzbfFRhRa8IkQcA0rC7WM > CrescentIME.timeFirst$lambda$12 [Log.println_native]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: CrescentIME.onStartInputView > Field.of [String.equals]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: KeyboardView.onDraw > KeyboardView.stone > StonePainter.draw [NativeAllocationRegistry.registerNativeAllocation]
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: android: SystemSensorManager$SensorEventQueue.dispatchSensorEvent
+12-24 22:01:28.624 I/VITALS  ( 5517): main open#0   0% of 390 looks: android: show
+12-24 22:01:30.273 I/VITALS  ( 5517): main open#1 visible=42ms busy=48ms worst=31ms
+12-24 22:01:31.932 I/VITALS  ( 5517): main open#2 visible=57ms busy=53ms worst=33ms
+12-24 22:01:33.570 I/VITALS  ( 5517): main open#3 visible=37ms busy=41ms worst=23ms
+12-24 22:02:16.868 I/VITALS  ( 5517): main typing keys=190 busy/key=46.53ms worst=65.0ms p99msg=40.0ms tapToText p50=74ms p95=101ms alloc/key=113.1KB
+12-24 22:02:16.888 I/VITALS  ( 5517): main frames=758 for 190 keys p50=38ms p90=65ms gpu p50=4950ms p90=4950ms slow: ui=167 uploads=21 draw=635
+12-24 22:02:32.218 I/VITALS  ( 5517): main garbage/key=83.9KB, the app typed into included
+12-24 22:02:38.727 I/VITALS  ( 5517): main garbage/letter without a keyboard=50.2KB
+12-24 22:02:38.735 I/VITALS  ( 5517): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 22:02:39.854 I/VITALS  ( 5517): main layoutSwitch#0  90% of 61 looks: android: performDraw
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: android: Math.min
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: android: StringBuilder.toString
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: android: Object.internalClone
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: android: DisplayEventReceiver.nativeGetLatestVsyncEventData
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: android: relayoutWindow
+12-24 22:02:39.855 I/VITALS  ( 5517): main layoutSwitch#0   1% of 61 looks: KeyboardView.onDraw > KeyboardView.legend > KeyboardView.label [BaseRecordingCanvas.nDrawText]
+12-24 22:02:43.174 I/VITALS  ( 5517): main layoutSwitch worst=272/54/63/81ms busy=294/65/72/91ms
+12-24 22:02:43.198 I/VITALS  ( 5517): main pss=69MB java=21560KB native=20160KB graphics=0KB height=1075
+12-24 22:02:50.175 I/VITALS  ( 5517): cover open#0 visible=182ms busy=490ms worst=95ms
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0  64% of 95 looks: android: performDraw
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0  27% of 95 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: android: SurfaceControl.nativeApplyTransaction
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: CrescentIME.run > LayoutRepository.cached > LayoutRepository.keyOf [AbstractStringBuilder.append]
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: android: InsetsAnimationThreadControlRunner.updateSurfacePosition
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: android: relayoutWindow
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: android: Message.recycleUnchecked
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: android: performMeasure
+12-24 22:02:50.177 I/VITALS  ( 5517): cover open#0   1% of 95 looks: CrescentIME.onCreateInputView > CrescentIME.screen > Screen.of [BinderProxy.transactNative]
+12-24 22:02:51.833 I/VITALS  ( 5517): cover open#1 visible=55ms busy=31ms worst=9ms
+12-24 22:02:53.467 I/VITALS  ( 5517): cover open#2 visible=32ms busy=30ms worst=8ms
+12-24 22:02:55.124 I/VITALS  ( 5517): cover open#3 visible=53ms busy=23ms worst=10ms
+12-24 22:03:29.148 I/VITALS  ( 5517): cover typing keys=190 busy/key=31.24ms worst=65.1ms p99msg=27.2ms tapToText p50=54ms p95=76ms alloc/key=114.0KB
+12-24 22:03:29.181 I/VITALS  ( 5517): cover frames=758 for 190 keys p50=29ms p90=44ms gpu p50=19ms p90=4950ms slow: ui=106 uploads=3 draw=556
+12-24 22:03:41.964 I/VITALS  ( 5517): cover garbage/key=87.2KB, the app typed into included
+12-24 22:03:48.047 I/VITALS  ( 5517): cover garbage/letter without a keyboard=49.5KB
+12-24 22:03:48.048 I/VITALS  ( 5517): cover text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 22:03:49.156 I/VITALS  ( 5517): cover layoutSwitch#0  77% of 18 looks: android: performDraw
+12-24 22:03:49.156 I/VITALS  ( 5517): cover layoutSwitch#0   5% of 18 looks: android: StringLatin1.newString
+12-24 22:03:49.156 I/VITALS  ( 5517): cover layoutSwitch#0   5% of 18 looks: android: BinderProxy.transactNative
+12-24 22:03:49.156 I/VITALS  ( 5517): cover layoutSwitch#0   5% of 18 looks: android: relayoutWindow
+12-24 22:03:49.156 I/VITALS  ( 5517): cover layoutSwitch#0   5% of 18 looks: KeyboardView.onDraw > KeyboardView.stone > StonePainter.draw [NativeAllocationRegistry$CleanerThunk.<init>]
+12-24 22:03:52.462 I/VITALS  ( 5517): cover layoutSwitch worst=72/40/46/38ms busy=83/53/62/68ms
+12-24 22:03:52.476 I/VITALS  ( 5517): cover pss=67MB java=17052KB native=21800KB graphics=0KB height=970
+12-24 22:03:53.362 I/AndroidRuntime( 5502): VM exiting with result code 0.

@@ -1,0 +1,67 @@
+12-24 21:54:31.553 D/AndroidRuntime( 2625): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-24 21:54:31.557 I/AndroidRuntime( 2625): Using default boot image
+12-24 21:54:31.557 I/AndroidRuntime( 2625): Leaving lock profiling enabled
+12-24 21:54:31.968 D/AndroidRuntime( 2625): Calling main entry com.android.commands.am.Am
+12-24 21:54:45.148 I/VITALS  ( 2644): main open#0 visible=2790ms busy=3703ms worst=1814ms
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0  60% of 428 looks: android: performDraw
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0   2% of 428 looks: KeyboardView.onLayout > PadArc.fitsWidth > PadArc.segDist2 [Math.min]
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0   1% of 428 looks: android: relayoutWindow
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0   1% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Double.doubleToRawLongBits]
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0   1% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Math.max]
+12-24 21:54:45.187 I/VITALS  ( 2644): main open#0   1% of 428 looks: KeyboardView.onLayout > PadArc.fitsWidth > PadArc.resample [PadArc.resample]
+12-24 21:54:45.188 I/VITALS  ( 2644): main open#0   1% of 428 looks: KeyboardView.onLayout > PadArc.fitsWidth > PadArc.sample [Math.abs]
+12-24 21:54:45.189 I/VITALS  ( 2644): main open#0   1% of 428 looks: CrescentIME.onCreateInputView > ThumbProfile.binValue > Geo.lerp [Geo.lerp]
+12-24 21:54:45.190 I/VITALS  ( 2644): main open#0   1% of 428 looks: KeyboardView.onLayout > PadArc.fitsWidth > PadArc.sample [Double.doubleToRawLongBits]
+12-24 21:54:45.195 I/VITALS  ( 2644): main open#0   0% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Double.longBitsToDouble]
+12-24 21:54:45.195 I/VITALS  ( 2644): main open#0   0% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [LayoutSolver$Solver.run]
+12-24 21:54:45.195 I/VITALS  ( 2644): main open#0   0% of 428 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Math.abs]
+12-24 21:54:45.195 I/VITALS  ( 2644): main open#0   0% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Math.abs]
+12-24 21:54:45.195 I/VITALS  ( 2644): main open#0   0% of 428 looks: CrescentIME.onCreateInputView > LayoutSolver.run > LayoutSolver.clampAll [Double.doubleToRawLongBits]
+12-24 21:54:45.196 I/VITALS  ( 2644): main open#0   0% of 428 looks: KeyboardView.run > ErgoStore.access$awaitWrites > ErgoStore.awaitWrites [Unsafe.park]
+12-24 21:54:45.196 I/VITALS  ( 2644): main open#0   0% of 428 looks: KeyboardView.onLayout > PadArc.curve > PadArc.sample [PadArc.sample]
+12-24 21:54:47.000 I/VITALS  ( 2644): main open#1 visible=5ms busy=231ms worst=155ms
+12-24 21:54:48.611 I/VITALS  ( 2644): main open#2 visible=3ms busy=251ms worst=138ms
+12-24 21:54:50.219 I/VITALS  ( 2644): main open#3 visible=5ms busy=304ms worst=164ms
+12-24 21:58:07.333 I/VITALS  ( 2644): main typing keys=190 busy/key=645.09ms worst=415.4ms p99msg=260.3ms tapToText p50=506ms p95=735ms alloc/key=161.9KB
+12-24 21:58:07.649 I/VITALS  ( 2644): main frames=885 for 190 keys p50=200ms p90=400ms gpu p50=4950ms p90=4950ms slow: ui=579 uploads=77 draw=862
+12-24 21:59:13.803 I/VITALS  ( 2644): main garbage/key=105.8KB, the app typed into included
+12-24 21:59:28.171 I/VITALS  ( 2644): main garbage/letter without a keyboard=89.6KB
+12-24 21:59:28.203 I/VITALS  ( 2644): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0  61% of 227 looks: android: performDraw
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   7% of 227 looks: Vitals.run > ErgoStore.access$awaitWrites > ErgoStore.awaitWrites [Unsafe.park]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   2% of 227 looks: Vitals.run > LayoutSolver.solve > LayoutSolver.run [Math.max]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Double.doubleToRawLongBits]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: KeyboardView.run > ErgoStore.access$awaitWrites > ErgoStore.awaitWrites [Unsafe.park]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: Vitals.run > LayoutSolver.solve > LayoutSolver.run [Double.doubleToRawLongBits]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: KeyboardView.run > ThumbProfile.comfortCost > ThumbProfile.bandIn [ThumbProfile.bandIn]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: Vitals.run > ErgoStore.load > ErgoStore.loadNow [String.charAt]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   1% of 227 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Math.abs]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: KeyboardView.run > ErgoStore.load > ErgoStore.loadNow [String.indexOf]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: Vitals.run > ErgoStore.load > ErgoStore.loadNow [String.fastSubstring]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Math.max]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: Vitals.run > ThumbProfile.comfortCost > ThumbProfile.radius [ThumbProfile.radius]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: Vitals.run > LayoutSolver.solve > LayoutSolver.run [LayoutSolver$Solver.run]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: KeyboardView.run > ThumbProfile.comfortCost > ThumbProfile.bandOut [ThumbProfile.bandOut]
+12-24 21:59:29.619 I/VITALS  ( 2644): main layoutSwitch#0   0% of 227 looks: android: relayoutWindow
+12-24 21:59:34.096 I/VITALS  ( 2644): main layoutSwitch worst=292/132/137/715ms busy=1137/401/395/2050ms
+12-24 21:59:34.299 I/VITALS  ( 2644): main pss=68MB java=22052KB native=19972KB graphics=0KB height=1144
+12-24 21:59:42.196 I/VITALS  ( 2644): cover open#0 visible=337ms busy=779ms worst=186ms
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0  52% of 182 looks: android: performDraw
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   3% of 182 looks: CrescentIME.onCreateInputView > ErgoStore.access$awaitWrites > ErgoStore.awaitWrites [Unsafe.park]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   3% of 182 looks: CrescentIME.onStartInputView > LayoutSolver.solve > LayoutSolver.run [LayoutSolver$Solver.run]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Math.max]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onStartInputView > LayoutSolver.solve > LayoutSolver.run [Math.abs]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Double.doubleToRawLongBits]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [Math.max]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onCreateInputView > LayoutSolver.run > LayoutSolver.clampAll [Math.abs]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > ThumbProfile.comfortCost > ThumbProfile.bandIn [ThumbProfile.bandIn]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [Double.longBitsToDouble]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onCreateInputView > LayoutSolver.solve > LayoutSolver.run [LayoutSolver$Solver.run]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > ThumbProfile.comfortCost > ThumbProfile.radius [ThumbProfile.radius]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onStartInputView > ThumbProfile.comfortCost > ThumbProfile.radius [ThumbProfile.radius]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > ErgoStore.access$awaitWrites > ErgoStore.awaitWrites [Unsafe.park]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: KeyboardView.run > LayoutSolver.solve > LayoutSolver.run [LayoutSolver$Solver.run]
+12-24 21:59:42.199 I/VITALS  ( 2644): cover open#0   1% of 182 looks: CrescentIME.onStartInputView > ThumbProfile.comfortCost > ThumbProfile.bandIn [ThumbProfile.bandIn]
+12-24 21:59:43.935 I/VITALS  ( 2644): cover open#1 visible=134ms busy=147ms worst=123ms
+12-24 21:59:45.678 I/VITALS  ( 2644): cover open#2 visible=142ms busy=147ms worst=137ms
+12-24 21:59:47.435 I/VITALS  ( 2644): cover open#3 visible=155ms busy=176ms worst=142ms

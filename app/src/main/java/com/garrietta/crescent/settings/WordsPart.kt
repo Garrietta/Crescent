@@ -140,7 +140,7 @@ private fun yourWords(k: Kit, h: Host): View {
         field.input.setText("")
         h.say("“$w” is one of your words")
     }
-    field = k.field("Your words", "Add or find a word", "") { show() }
+    field = k.field("Add or find a word", "A name, a street, slang", "") { show() }
     field.input.imeOptions = EditorInfo.IME_ACTION_DONE
     field.input.setOnEditorActionListener { _, _, _ -> add(); true }
     // the field and Add side by side

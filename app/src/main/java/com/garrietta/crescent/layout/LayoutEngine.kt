@@ -35,10 +35,10 @@ typealias Mode = LayoutSolver.Mode
  * The ergonomic brain used by the keyboard: picks the posture & mode, builds or
  * restores the fitted layout, records taps, and tunes the layout between sessions.
  */
-class LayoutEngine(private val context: Context, private val prefs: Prefs) {
+class LayoutEngine(context: Context, private val prefs: Prefs) {
     val store = LayoutStore(context)
-    var posture: Posture = Posture.current(context); private set
-    var display: DisplayMm = DisplayMm.of(context); private set
+    lateinit var posture: Posture; private set
+    lateinit var display: DisplayMm; private set
     var mode: Mode = Mode.FULL; private set
     var left: ThumbProfile = ThumbProfile.defaults(false, 74.0, 118.0); private set
     var right: ThumbProfile = ThumbProfile.defaults(true, 74.0, 118.0); private set
@@ -72,21 +72,13 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
     val pitchY: Double get() = params.pitchY
     val canUndo: Boolean get() = prev != null
 
-    /**
-     * Loads the layout for the current screen and mode. [force] reloads even when nothing
-     * changed, without saving first: for going back after a layout failed to open (the engine
-     * may hold half of the failed one, which must not be saved over anything).
-     */
-    fun refresh(reserveMm: Double, force: Boolean = false, want: Mode? = null): Boolean =
-        open(Posture.current(context), DisplayMm.of(context), want, reserveMm, force)
-
-    /** As [refresh], for a screen and layout given rather than looked up, so it can run before the keyboard shows them. */
-    fun open(p: Posture, d: DisplayMm, want: Mode?, reserveMm: Double, force: Boolean = false): Boolean {
+    /** Loads (or solves) the layout for a screen and mode. False when it was already the one loaded. */
+    fun open(p: Posture, d: DisplayMm, want: Mode?, reserveMm: Double): Boolean {
         val m = want?.takeIf { it in modeCycle(d) } ?: modeFor(prefs, p, d)
         val key = String.format(Locale.US, "%s|%s|%d|%.1f|%dx%d", p.id, m.name, prefs.ergoVersion, reserveMm, d.widthPx, d.heightPx)
-        if (!force && key == loadedKey && layout.isNotEmpty()) return false
+        if (key == loadedKey && layout.isNotEmpty()) return false
         // If settings or setup changed the data on disk (version bump), theirs wins: don't overwrite it.
-        if (!force && loadedKey.isNotEmpty() && loadedVersion == prefs.ergoVersion) save()
+        if (loadedKey.isNotEmpty() && loadedVersion == prefs.ergoVersion) save()
         loadedKey = ""
         loadedVersion = prefs.ergoVersion
         posture = p
@@ -258,9 +250,18 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
 
     /** Key tiles (filling the space without overlaps), display mm. */
     var tiles: KeyCells.Result? = null; private set
-    val cells: Map<String, DoubleArray> get() = tiles?.tiles ?: emptyMap()
 
     private fun index() {
+        val sound = LayoutSolver.inOrder(layout, mode, params)
+        if (sound !== layout) {
+            // a layout saved by an older build, or one tuned a step too far: put right, and what was learned goes with it
+            val old = HashMap<String, Placed>()
+            for (q in layout) old[q.slot] = q
+            model.rebase(layout, sound)
+            reexpress(old, sound)
+            layout = sound
+            base = base?.let { LayoutSolver.inOrder(it, mode, params) }
+        }
         bySlot.clear()
         for (q in layout) bySlot[q.slot] = q
         val freq = HashMap<String, Double>()
@@ -325,21 +326,6 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
 
     fun placed(slot: String): Placed? = bySlot[slot]
 
-    /** What to draw. As keycaps, keys fan out around the thumb that types them. */
-    fun visualLayout(caps: Boolean): Array<Placed> = layout
-
-    /** Top edge of the keys (mm above the display bottom). */
-    fun topEdgeMm(): Double = LayoutSolver.topEdge(layout)
-
-    // -------------------------------------------------------------- reach-shaped pads
-    //
-    //  - a key's half is Placed.cluster in SPLIT mode, else the side of the board
-    //    centre its centre is on;
-    //  - keycap corners come from the full w x h rotated slot, so a pad encloses it;
-    //  - the inner keys are, per row, the key nearest the board centre on that half;
-    //  - the toolbar base is LayoutSolver.topEdge(layout); angles are the profile's
-    //    local phi (radians).
-
     /** Where taps on this key centre and how they spread: {offX, offY, varXX, varYY, varXY, n} (mm). */
     fun touchModelMm(slot: String): DoubleArray = model.touchModel(slot, params.pitchX, params.pitchY)
 
@@ -355,10 +341,17 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
     fun observe(slot: String, x: Double, y: Double, orientation: Double, timeMs: Long): Double =
         classify(slot, x, y, orientation, timeMs)
 
+    /** Whether a tap can have hit this key where it is. One that can't was made on some other layout and says nothing here. */
+    private fun landedOn(k: Placed, x: Double, y: Double): Boolean {
+        val l = KeyFit.toLocal(k, x, y)
+        return kotlin.math.abs(l[0]) <= k.w / 2 + 0.75 * params.pitchX && kotlin.math.abs(l[1]) <= k.h / 2 + 0.75 * params.pitchY
+    }
+
     /** A tap on a key that isn't a letter: it was meant for the key it hit. */
     fun learnKey(slot: String, x: Double, y: Double, pRight: Double, strainRaw: Double) {
         if (!prefs.learning) return
         val k = bySlot[slot] ?: return
+        if (!landedOn(k, x, y)) return
         model.recordTap(slot, x, y, k.x, k.y, params.pitchX, params.pitchY, strainRaw, pRight, left, right)
         keepForShape(k, x, y)
     }
@@ -415,6 +408,7 @@ class LayoutEngine(private val context: Context, private val prefs: Prefs) {
         for (s in samples) {
             val t = s.tap
             val hit = bySlot[t.slot] ?: continue
+            if (!landedOn(hit, t.x, t.y)) continue
             if (!s.miss) {
                 behavior.hit(t.slot)
                 model.recordTap(t.slot, t.x, t.y, hit.x, hit.y, params.pitchX, params.pitchY, t.strain, t.pRight, left, right, s.weight)

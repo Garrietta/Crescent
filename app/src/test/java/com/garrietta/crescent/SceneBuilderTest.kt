@@ -111,6 +111,31 @@ class SceneBuilderTest {
         }
     }
 
+    @Test fun aOneThumbLayoutHasItsTwoWaysOutInTheEmptySide() {
+        for (cover in listOf(true, false)) for (m in Mode.entries) {
+            if (cover && m == Mode.SPLIT) continue
+            val s = if (cover) Scenes.cover(m) else Scenes.main(m)
+            val out = s.keys.filter { it.cap.kind.aside }
+            if (m == Mode.SPLIT || m == Mode.FULL) {
+                assertTrue("$m needs none", out.isEmpty())
+                continue
+            }
+            assertEquals("$m, cover $cover", setOf(KeyKind.FLIP, KeyKind.WIDE), out.map { it.cap.kind }.toSet())
+            for (k in out) {
+                if (m == Mode.ONE_RIGHT) assertTrue(k.cx < s.width * 0.1f) else assertTrue(k.cx > s.width * 0.9f)
+                assertEquals("a touch right on it", k.id, s.literal(k.cx, k.cy, 26f)?.id)
+                // a careless touch beside it is never a change of layout
+                for ((dx, dy) in listOf(k.hw + 2f to 0f, -k.hw - 2f to 0f, 0f to k.hh + 2f, 0f to -k.hh - 2f)) {
+                    val hit = s.literal(k.cx + dx, k.cy + dy, 26f)
+                    assertTrue("beside ${k.id}: ${hit?.id}", hit == null || !hit.cap.kind.aside)
+                }
+            }
+            // and it stays clear of the letters
+            val room = out.minOf { k -> s.keys.filter { !it.cap.kind.aside }.minOf { maxOf(Math.abs(it.cx - k.cx) - it.hw - k.hw, Math.abs(it.cy - k.cy) - it.hh - k.hh) } }
+            assertTrue("$m, cover $cover: $room dp to the nearest letter", room >= 12f)
+        }
+    }
+
     @Test fun splitPadsHoldTheirKeysAndLeaveTheMiddleOpen() {
         for (d in listOf(1f, 2.625f)) {
             val s = Scenes.main(density = d)

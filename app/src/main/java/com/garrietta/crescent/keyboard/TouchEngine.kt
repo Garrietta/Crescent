@@ -120,7 +120,6 @@ class TouchEngine(private val host: Host, private val timers: Timers, private va
 
     val busy: Boolean get() = live.isNotEmpty()
     fun find(id: Int): Finger? = live.firstOrNull { it.id == id }
-    fun isDown(k: SceneKey): Boolean = live.any { (it.key.id == k.id && it.mode != Mode.ARC && it.mode != Mode.SWIPE) || it.over?.id == k.id }
 
     fun down(id: Int, t: Touch) {
         // rolling from one thumb to the other: what the first one typed is in before this one's key

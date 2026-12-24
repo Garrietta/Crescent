@@ -479,17 +479,23 @@ class MoonDot(private val kit: Kit) : View(kit.context) {
 @SuppressLint("ViewConstructor")
 class Segments(private val kit: Kit, options: List<Pair<String, String>>, private val get: () -> String, set: (String) -> Unit) : LinearLayout(kit.context) {
     private val all = ArrayList<Pair<String, TextView>>()
+    /** The widest name, written the way the chosen one is, px. */
+    private val widest: Float by lazy {
+        val p = Paint().apply { typeface = kit.theme.type.bold; textSize = all[0].second.textSize }
+        all.maxOf { (_, v) -> p.measureText(v.text.toString()) }
+    }
+    private var fittedTo = -1
 
     init {
         orientation = HORIZONTAL
         setPadding(kit.dp(4), kit.dp(4), kit.dp(4), kit.dp(4))
         background = kit.shape(kit.pal.app2, 15f)
         for ((id, name) in options) {
-            val v = kit.text(name, 15.5f).apply {
+            val v = kit.text(name, SIZE).apply {
                 gravity = Gravity.CENTER
                 minHeight = kit.dp(42)
                 maxLines = 2
-                setPadding(kit.dp(12), kit.dp(5), kit.dp(12), kit.dp(5))
+                setPadding(kit.dp(ROOM), kit.dp(5), kit.dp(ROOM), kit.dp(5))
                 setOnClickListener {
                     if (get() == id) return@setOnClickListener
                     set(id)
@@ -512,12 +518,26 @@ class Segments(private val kit: Kit, options: List<Pair<String, String>>, privat
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         // beside a title it is as wide as its longest word times the count, so all stay equal
-        if (MeasureSpec.getMode(widthSpec) != MeasureSpec.EXACTLY) {
-            val each = all.maxOf { (_, v) -> v.paint.measureText(v.text.toString()).toInt() + 2 * kit.dp(12) + kit.dp(2) }
-            val w = each * all.size + paddingLeft + paddingRight
-            val room = MeasureSpec.getSize(widthSpec)
-            super.onMeasure(MeasureSpec.makeMeasureSpec(if (room > 0) minOf(w, room) else w, MeasureSpec.EXACTLY), heightSpec)
-        } else super.onMeasure(widthSpec, heightSpec)
+        val room = MeasureSpec.getSize(widthSpec)
+        val w = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) room else {
+            val each = widest.toInt() + 2 * kit.dp(ROOM) + kit.dp(2)
+            (each * all.size + paddingLeft + paddingRight).let { if (room > 0) minOf(it, room) else it }
+        }
+        fit((w - paddingLeft - paddingRight) / all.size)
+        super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightSpec)
+    }
+
+    /** Four names in a narrow column stand closer and a little smaller rather than break in two. */
+    private fun fit(cell: Int) {
+        if (cell <= 0 || cell == fittedTo) return
+        fittedTo = cell
+        val tight = widest + 2 * kit.dp(ROOM) > cell
+        val size = if (tight) (SIZE * (cell - 2 * kit.dp(5)) / widest).coerceIn(12.5f, SIZE) else SIZE
+        val side = kit.dp(if (tight) 3 else ROOM)
+        for ((_, v) in all) {
+            v.textSize = size
+            v.setPadding(side, v.paddingTop, side, v.paddingBottom)
+        }
     }
 
     fun paint() {
@@ -528,6 +548,12 @@ class Segments(private val kit: Kit, options: List<Pair<String, String>>, privat
             v.typeface = if (on) kit.theme.type.bold else kit.theme.type.regular
             v.background = if (on) kit.shape(kit.pal.ink, 11f) else kit.pressed(null, 11f)
         }
+    }
+
+    private companion object {
+        const val SIZE = 15.5f
+        /** Beside each name, dp. */
+        const val ROOM = 12
     }
 }
 

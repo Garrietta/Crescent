@@ -94,12 +94,12 @@ abstract class Panel(context: Context, protected val theme: Theme, protected val
             }
             true
         }
+        // the panel can close under a finger that is still down
+        v.addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(gone: View) {}
+            override fun onViewDetachedFromWindow(gone: View) { v.removeCallbacks(r) }
+        })
         return v
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        removeCallbacks(null)
     }
 }
 

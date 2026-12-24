@@ -18,7 +18,7 @@ internal fun privacyPart(h: Host): List<Group> {
                 k.toggle("Keep what I copy", "So you can paste more than the last thing", { p.clipboardHistory }) { p.clipboardHistory = it }
             },
             Item("Keep clips for", "clipboard expire delete time") { k ->
-                k.choice("Keep clips for", "Pinned ones stay", listOf("60" to "1 hour", "1440" to "1 day", "0" to "Until pushed out"), { nearestKeep(p.clipKeepMinutes) }) { p.clipKeepMinutes = it.toInt() }
+                k.choice("Keep clips for", "Pinned ones always stay", listOf("60" to "1 hour", "1440" to "1 day", "0" to "Until full"), { nearestKeep(p.clipKeepMinutes) }) { p.clipKeepMinutes = it.toInt() }
             },
             Item("Hide copied passwords", "sensitive clipboard dots") { k ->
                 k.toggle("Hide copied passwords", "Shown as dots, and never kept", { p.hideSensitive }) { p.hideSensitive = it }

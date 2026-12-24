@@ -132,22 +132,6 @@ class Prefs(context: Context) {
     var freeform: Boolean get() = bool("freeform", false); set(v) = setBool("freeform", v)
 
     /**
-     * "caps": tidy keycaps whose size and place follow the fit; "free": the freeform shapes
-     * fitted to the taps; "tiles": tiles that fill the space. The old trapezoid switch was tiles.
-     */
-    var keyStyle: String
-        get() = when {
-            tileKeys || trapezoidShape -> "tiles"
-            freeform -> "free"
-            else -> "caps"
-        }
-        set(v) {
-            tileKeys = v == "tiles"
-            trapezoidShape = false
-            freeform = v == "free"
-        }
-
-    /**
      * Behind the keys: "pads" (a rounded pad per half), "flow" (runs down to the navigation bar)
      * or "solid" (one plate across the whole width). One choice for what used to be three switches.
      */
@@ -163,12 +147,14 @@ class Prefs(context: Context) {
     fun bumpErgo() { ergoVersion = ergoVersion + 1 }
 
     fun modeFor(postureId: String, def: String): String = str("mode_$postureId", def)
-    fun setModeFor(postureId: String, mode: String) = setStr("mode_$postureId", mode)
-    fun bottomGapMm(postureId: String): Float = flt("gap_$postureId", 0f)
-    fun setBottomGapMm(postureId: String, v: Float) = setFlt("gap_$postureId", v)
+    fun setModeFor(postureId: String, mode: String) {
+        setStr("mode_$postureId", mode)
+        if (!mode.startsWith("ONE_")) setStr("wide_$postureId", mode)
+    }
+    /** The two-thumb layout last chosen on a screen, for going back to it from a one-thumb one. */
+    fun wideModeFor(postureId: String): String = str("wide_$postureId", modeFor(postureId, ""))
+    /** The height left free under the keys, as builds before 46 kept it. Now it is in each saved layout (LayoutStore.savedReserve). */
     fun reserveMm(postureId: String): Float = flt("reserve_$postureId", 2f)
-    fun hasReserve(postureId: String): Boolean = sp.contains("reserve_$postureId")
-    fun setReserveMm(postureId: String, v: Float) = setFlt("reserve_$postureId", v)
 
     // ---- dictation
     /** "gemini", "whisper", "google" or "gboard". */
@@ -279,7 +265,7 @@ class Prefs(context: Context) {
     }
 
     /**
-     * Logins from the autofill service (a password manager) as chips on the toolbar. Off: the
+     * Logins from the autofill service (a password manager) as chips on the word line. Off: the
      * keyboard asks for none, and Android shows its own pop-up under the field instead.
      */
     var inlineAutofill: Boolean get() = bool("inlineAutofill", true); set(v) = setBool("inlineAutofill", v)

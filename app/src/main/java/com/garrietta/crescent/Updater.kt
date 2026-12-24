@@ -52,7 +52,6 @@ object Updater {
         val apkUrl: String,
         val apkName: String,
         val size: Long,
-        val publishedAt: String,
         val notes: String,
         /** SHA-256 of the file as GitHub received it; "" from a server that doesn't say. */
         val sha256: String = "",
@@ -84,7 +83,7 @@ object Updater {
                 val name = a.optString("name")
                 val build = UpdateCheck.buildOf(name) ?: continue
                 return Release(build, a.optString("browser_download_url"), name, a.optLong("size", -1L),
-                    o.optString("published_at"), o.optString("body"), a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 } ?: "")
+                    o.optString("body"), a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 } ?: "")
             }
             throw IOException("The release has no Crescent APK")
         } finally {

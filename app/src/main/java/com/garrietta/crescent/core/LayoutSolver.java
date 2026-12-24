@@ -236,7 +236,84 @@ public final class LayoutSolver {
             plain.updateRotations();
             out = plain.export();
         }
-        return out;
+        return inOrder(out, mode, p);
+    }
+
+    /** Keys put back in order stand this share of touching apart, as the solver's own springs aim for. */
+    public static final double ROW_FLOOR = 0.92;
+    /** Closer than this share of touching (or further than this over the edge, mm) and a row is put right. */
+    private static final double ROW_BROKEN = 0.78, OVER_EDGE = 0.5;
+
+    /**
+     * The last word on every row: its keys stand in reading order, on the screen, and never on top
+     * of each other. Everything in the solver is a spring, and a thumb near the edge of a narrow
+     * screen could push a wide key straight through its neighbour: in the one-thumb layouts M and
+     * delete changed places, and M typed nothing. A row too long for the screen gets narrower keys,
+     * all by the same share. A row that was fine is left exactly as it is, and when all are, the
+     * same array comes back.
+     */
+    public static Placed[] inOrder(Placed[] keys, Mode mode, Params p) {
+        Placed[] out = null;
+        for (int g = 0; g < (mode == Mode.SPLIT ? 2 : 1); g++) {
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = new ArrayList<>();
+                for (int i = 0; i < keys.length; i++) {
+                    if (keys[i].row == r && (mode != Mode.SPLIT || keys[i].cluster == g)) row.add(i);
+                }
+                int m = row.size();
+                if (m == 0) continue;
+                row.sort(Comparator.comparingDouble(i -> keys[i].gx));
+                double[] x = new double[m], need = new double[m], lo = new double[m], hi = new double[m];
+                double f = 1;
+                for (int pass = 0; pass < 2; pass++) {
+                    double wide = 0, turned = 0; // what shrinks with the keys, and what their height adds
+                    for (int k = 0; k < m; k++) {
+                        Placed q = keys[row.get(k)];
+                        double c = Math.abs(Math.cos(q.rot)), s = Math.abs(Math.sin(q.rot));
+                        double ex = 0.5 * (f * q.w * c + q.h * s);
+                        x[k] = q.x;
+                        lo[k] = p.xMin + ex;
+                        hi[k] = p.xMax - ex;
+                        if (k == 0 || k == m - 1) {
+                            wide += 0.5 * q.w * c * (m == 1 ? 2 : 1);
+                            turned += 0.5 * q.h * s * (m == 1 ? 2 : 1);
+                        }
+                        if (k > 0) {
+                            Placed o = keys[row.get(k - 1)];
+                            double t = ROW_FLOOR * 0.5 * (q.w + o.w) * Math.cos(0.5 * (q.rot + o.rot));
+                            need[k] = f * t;
+                            wide += t;
+                        }
+                    }
+                    double room = p.xMax - p.xMin - turned;
+                    if (pass == 1 || wide <= room + 1e-6 || room <= 0) break;
+                    f = room / wide;
+                }
+                boolean fine = true;
+                for (int k = 0; k < m && fine; k++) {
+                    fine = x[k] >= lo[k] - OVER_EDGE && x[k] <= hi[k] + OVER_EDGE
+                            && (k == 0 || x[k] - x[k - 1] >= need[k] / f * ROW_BROKEN / ROW_FLOOR);
+                }
+                if (fine) continue;
+                // pushed to the right first, and to the left first: half way between is just as good and favours neither end
+                double[] a = x.clone(), b = x.clone();
+                for (int k = 0; k < m; k++) a[k] = Math.max(Math.max(a[k], lo[k]), k == 0 ? lo[k] : a[k - 1] + need[k]);
+                for (int k = m - 1; k >= 0; k--) a[k] = Math.min(Math.min(a[k], hi[k]), k == m - 1 ? hi[k] : a[k + 1] - need[k + 1]);
+                for (int k = m - 1; k >= 0; k--) b[k] = Math.min(Math.min(b[k], hi[k]), k == m - 1 ? hi[k] : b[k + 1] - need[k + 1]);
+                for (int k = 0; k < m; k++) b[k] = Math.max(Math.max(b[k], lo[k]), k == 0 ? lo[k] : b[k - 1] + need[k]);
+                if (out == null) out = keys.clone();
+                for (int k = 0; k < m; k++) {
+                    Placed q = keys[row.get(k)];
+                    double nx = 0.5 * (a[k] + b[k]);
+                    double s = Math.abs(Math.sin(q.rot)), c = Math.abs(Math.cos(q.rot));
+                    double ey = 0.5 * (f * q.w * s + q.h * c);
+                    double ny = q.y + (nx - q.x) * Math.tan(q.rot); // along its row
+                    if (p.yMin + ey <= p.yMax - ey) ny = Geo.clamp(ny, p.yMin + ey, p.yMax - ey);
+                    out[row.get(k)] = new Placed(q.slot, nx, ny, q.rot, q.w * f, q.h, q.cluster, q.row, q.gx);
+                }
+            }
+        }
+        return out == null ? keys : out;
     }
 
     private static Params plainParams(Params p) {
@@ -258,14 +335,6 @@ public final class LayoutSolver {
                     || Double.isInfinite(q.x) || Double.isInfinite(q.y)) return false;
         }
         return true;
-    }
-
-    /** Thumb comfort cost for a single point, mixing both thumbs by pRight (used by tools/tests). */
-    public static double pointCost(double x, double y, double pRight, ThumbProfile left, ThumbProfile right) {
-        double c = 0;
-        if (pRight < 1) c += (1 - pRight) * left.comfortCost(x, y);
-        if (pRight > 0) c += pRight * right.comfortCost(x, y);
-        return c;
     }
 
     // ------------------------------------------------------------------ solver
@@ -1018,27 +1087,5 @@ public final class LayoutSolver {
         if (ax[0] == 3) return ax[1];
         if (ax[0] == 4) return ax[3];
         return 0;
-    }
-
-    /** Largest distance any key moved between two layouts (mm). */
-    public static double maxShift(Placed[] a, Placed[] b) {
-        Map<String, Placed> m = new HashMap<>();
-        for (Placed q : a) m.put(q.slot, q);
-        double mx = 0;
-        for (Placed q : b) {
-            Placed o = m.get(q.slot);
-            if (o != null) mx = Math.max(mx, Geo.hypot(q.x - o.x, q.y - o.y));
-        }
-        return mx;
-    }
-
-    /** Top edge (max y) of a layout including key rotation. */
-    public static double topEdge(Placed[] keys) {
-        double top = -Double.MAX_VALUE;
-        for (Placed q : keys) {
-            double c = Math.abs(Math.cos(q.rot)), s = Math.abs(Math.sin(q.rot));
-            top = Math.max(top, q.y + 0.5 * (q.w * s + q.h * c));
-        }
-        return top;
     }
 }

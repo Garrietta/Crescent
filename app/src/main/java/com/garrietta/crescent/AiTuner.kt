@@ -35,11 +35,11 @@ object AiTuner {
     fun providerStatus(prefs: Prefs): String {
         val p = provider(prefs)
         return when {
-            p == Provider.GEMINI -> "Uses your Gemini key (${prefs.geminiModel})."
-            p == Provider.GROQ -> "Uses your Groq / OpenAI-compatible key (${chatModel(prefs)})."
-            prefs.aiTuneProvider == "gemini" -> "Add a Gemini API key under Voice & AI dictation."
-            prefs.aiTuneProvider == "groq" -> "Add a Groq API key under Voice & AI dictation."
-            else -> "Add a Gemini or Groq API key under Voice & AI dictation to use this."
+            p == Provider.GEMINI -> "Uses your Gemini key (${prefs.geminiModel})"
+            p == Provider.GROQ -> "Uses your Groq key (${chatModel(prefs)})"
+            prefs.aiTuneProvider == "gemini" -> "Add a Gemini key under Voice first"
+            prefs.aiTuneProvider == "groq" -> "Add a Groq key under Voice first"
+            else -> "Add a Gemini or Groq key under Voice first"
         }
     }
 

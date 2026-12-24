@@ -309,6 +309,8 @@ public final class Corrector {
         if (own == 0) {
             List<Candidate> all = top(t, 1, maxCostFor(t.length()), taps, ctx);
             Candidate b = all.isEmpty() || all.get(0).freq < 250 ? null : all.get(0);
+            Candidate early = b == null || b.cost > UNFINISHED ? unfinished(t) : null;
+            if (early != null) return early;
             if (b == null || b.cost > 0.9) {
                 String two = split(t);
                 if (two != null) return new Candidate(two, 0.9, SPLIT_FREQ);
@@ -325,6 +327,27 @@ public final class Corrector {
         List<Candidate> all = top(t, 1, 0.65, taps, ctx);
         Candidate b = all.isEmpty() ? null : all.get(0);
         return (b != null && b.freq >= own + 200) ? b : null;
+    }
+
+    /** What leaving the end off a word costs. */
+    private static final double UNFINISHED = 0.55;
+
+    /**
+     * A common word left off a little early ("tomorr", "someth"): most of it is there, exactly, and
+     * nothing else it could be the start of is nearly as common. Null if that isn't what it is.
+     */
+    private Candidate unfinished(String t) {
+        if (t.length() < 5) return null;
+        List<String> ends = dict.complete(t, 4);
+        if (ends.isEmpty()) return null;
+        String w = ends.get(0);
+        int f = dict.frequency(w);
+        if (f < 440 || w.length() - t.length() > Math.min(3, t.length() / 2)) return null;
+        for (String other : ends) {
+            // "restaurants" doesn't speak against "restaurant", but "definition" does against "definitely"
+            if (!other.startsWith(w) && dict.frequency(other) > f - 60) return null;
+        }
+        return new Candidate(w, UNFINISHED, f);
     }
 
     /** Two very common words run together, with the space put back; null if that isn't what it is. */

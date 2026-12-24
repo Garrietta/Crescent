@@ -79,6 +79,7 @@ class KeyScene(
     private val decoder: Array<TouchDecoder.Key>,
 ) {
     val byId: Map<String, SceneKey> = keys.associateBy { it.id }
+    private val aside = keys.filter { it.cap.kind.aside }
     private val decoderIndex: Map<String, Int> = decoder.indices.associateBy { decoder[it].slot }
     val split get() = mode == Mode.SPLIT
 
@@ -89,10 +90,12 @@ class KeyScene(
 
     /** The key at a point as drawn: the cell it is in, else the nearest stone within [reach] px. */
     fun literal(x: Float, y: Float, reach: Float): SceneKey? {
+        for (k in aside) if (k.outside(x, y) <= 0) return k
         for (k in keys) if (k.cell != null && inside(k.cell, x, y)) return k
         var best: SceneKey? = null
         var d = Float.MAX_VALUE
         for (k in keys) {
+            if (k.cap.kind.aside) continue
             val o = k.outside(x, y)
             if (o < d) {
                 d = o
@@ -196,12 +199,16 @@ class SceneSpec(
     val lightAbove: Boolean,
     /** The split keyboard is two pads with the app between them; false: one plate across the screen. */
     val open: Boolean = true,
+    /** The two-thumb layout to go back to from a one-thumb one; null leaves out the keys beside it. */
+    val wide: Mode? = null,
 )
 
 object SceneBuilder {
     private const val LIT_NEAR = 5.4f
     private const val LIT_FAR = 1.7f
     private const val PAD_KEY_MM = 14.4
+    /** The least a stone keeps from the edge of the glass, dp. */
+    private const val EDGE = 1.5f
     private const val PAD_MARGIN_MM = 1.4
 
     /** A key before its light is worked out: mm, y up. */
@@ -224,8 +231,18 @@ object SceneBuilder {
         val caps = raw.map { r ->
             val hw = max(4f * dp, (r.stone.w * px).toFloat() / 2 - Space.KEY_GAP * dp / 2)
             val hh = max(4f * dp, (r.stone.h * py).toFloat() / 2 - Space.ROW_GAP * dp / 2)
-            StoneGap.Cap((r.stone.x * px - s.originX).toFloat(), (height - r.stone.y * py).toFloat(), (-Math.toDegrees(r.stone.rot)).toFloat(),
-                hw, hh, 100 * dp, STONE_ROUND, hw * 0.72f, hh * 0.8f)
+            var x = (r.stone.x * px - s.originX).toFloat()
+            var half = hw
+            // a stone fitted out over the edge of the glass ends at it, and stays whole
+            val turn = r.stone.rot.toFloat()
+            val reach = abs(cos(turn)) * hw + abs(sin(turn)) * hh
+            val over = max(EDGE * dp - (x - reach), x + reach - (s.widthPx - EDGE * dp))
+            if (over > 0 && over < hw) {
+                half = hw - over / 2 / abs(cos(turn))
+                x += if (x < s.widthPx / 2f) over / 2 else -over / 2
+            }
+            StoneGap.Cap(x, (height - r.stone.y * py).toFloat(), (-Math.toDegrees(r.stone.rot)).toFloat(),
+                half, hh, 100 * dp, STONE_ROUND, half * 0.72f, hh * 0.8f)
         }
         if (s.board.fitted) StoneGap.enforce(caps, 2.6f * dp)
 
@@ -275,8 +292,37 @@ object SceneBuilder {
             spans = listOf(LineSpan(edge, s.widthPx - edge))
             pads = emptyList()
         }
-        return KeyScene(s.board, s.mode, s.widthPx, height, keys, lineTop, keysTop, spans, pads, s.originX, px, py, decoder)
+        return KeyScene(s.board, s.mode, s.widthPx, height, keys + aside(s, keys, dp), lineTop, keysTop, spans, pads, s.originX, px, py, decoder)
     }
+
+    /**
+     * What stands in the empty side of a one-thumb layout, beside the top two rows where the most
+     * room is: bring the keys over here, and back to both thumbs. The other hand is usually right
+     * there, holding the phone. Left out when the keys need the room.
+     */
+    private fun aside(s: SceneSpec, keys: List<SceneKey>, dp: Float): List<SceneKey> {
+        if (s.wide == null || !s.board.fitted || (s.mode != Mode.ONE_RIGHT && s.mode != Mode.ONE_LEFT)) return emptyList()
+        val right = s.mode == Mode.ONE_RIGHT
+        val beside = (0..1).map { row ->
+            val end = keys.filter { it.row == row }.let { r -> if (right) r.minByOrNull { it.cx } else r.maxByOrNull { it.cx } } ?: return emptyList()
+            val free = corners(end, 0f).minOf { (x, _) -> if (right) x else s.widthPx - x }
+            if (free < ASIDE_ROOM * dp) return emptyList()
+            end to free
+        }
+        val x = (if (beside.minOf { it.second } > 2 * ASIDE_ROOM * dp) 34f else 26f) * dp
+        val caps = listOf(if (s.wide == Mode.SPLIT) Pages.TO_SPLIT else Pages.TO_CURVED, if (right) Pages.TO_LEFT else Pages.TO_RIGHT)
+        return caps.mapIndexed { i, cap ->
+            val cx = if (right) x else s.widthPx - x
+            val cy = beside[i].first.cy
+            SceneKey(if (i == 0) "wide" else "flip", cap, 0, ASIDE_ROW, cx, cy, 19 * dp, 20 * dp, 0f, 0f, if (s.lightAbove) -1f else 1f,
+                (if (s.lightAbove) 1.3f else LIT_FAR) * dp, null, cx, cy)
+        }
+    }
+
+    /** The row the two keys beside a one-thumb layout are given, apart from the number row's -1. */
+    const val ASIDE_ROW = -2
+    /** Free width a row must leave for them, dp. */
+    private const val ASIDE_ROOM = 60f
 
     const val STONE_ROUND = 0.86f
 
@@ -362,7 +408,7 @@ object SceneBuilder {
 
     /**
      * One pad of the split keyboard. Its inner edge keeps the character of the line drawn for it
-     * by hand on Dec 9 (core.PadArc): widest a little past half way down, and back in under the
+     * by hand on Dec 9: widest a little past half way down, and back in under the
      * space bar to four fifths of that. Along the top it runs flat over the word line, and its
      * outer side always reaches the top, so an app that paints the space it leaves for the
      * keyboard can't show above it. It is made just wide enough to leave every key some room.

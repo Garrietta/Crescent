@@ -426,9 +426,18 @@ class Typist(private val port: TextPort, private val rules: Rules, private val w
 
     // ------------------------------------------------------------------ shift
 
+    /** What the keys were last told. A letter uses a capital up by itself, so comparing before and after one step isn't enough. */
+    private var told = ShiftKey.State.OFF
+
+    private fun tell() {
+        if (shift.state() == told) return
+        told = shift.state()
+        listener.onShift()
+    }
+
     fun tapShift(time: Long) {
         shift.tap(time)
-        listener.onShift()
+        tell()
     }
 
     private fun edited() {
@@ -439,10 +448,8 @@ class Typist(private val port: TextPort, private val rules: Rules, private val w
     }
 
     fun updateShift() {
-        if (shift.state() == ShiftKey.State.LOCK) return
-        val was = shift.state()
-        shift.auto(rules.autoCap && rules.capField && port.wantsCapital())
-        if (shift.state() != was) listener.onShift()
+        if (shift.state() != ShiftKey.State.LOCK) shift.auto(rules.autoCap && rules.capField && port.wantsCapital())
+        tell()
     }
 
     companion object {

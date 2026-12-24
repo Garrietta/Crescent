@@ -3,8 +3,13 @@ package com.garrietta.crescent.keyboard
 import com.garrietta.crescent.R
 import com.garrietta.crescent.core.Templates
 
-/** What a key does. */
-enum class KeyKind { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, SYMBOLS_MORE, LETTERS, EMOJI, COMMAND }
+/** What a key does. The last two stand in the empty side of a one-thumb layout: bring the keys over, and back to both thumbs. */
+enum class KeyKind {
+    CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, SYMBOLS_MORE, LETTERS, EMOJI, COMMAND, FLIP, WIDE;
+
+    /** Not for typing: only a touch right on it counts, never one that lands near. */
+    val aside: Boolean get() = this == FLIP || this == WIDE
+}
 
 /** The keys of the edit board. */
 enum class Command(val icon: Int, val label: String) {
@@ -88,6 +93,10 @@ object Pages {
     val DELETE = KeyCap(KeyKind.DELETE, "", icon = R.drawable.ic_delete, name = "Delete")
     val SHIFT = KeyCap(KeyKind.SHIFT, "", icon = R.drawable.ic_shift, name = "Shift")
     val EMOJI = KeyCap(KeyKind.EMOJI, "", icon = R.drawable.ic_emoji, name = "Emoji")
+    val TO_LEFT = KeyCap(KeyKind.FLIP, "", icon = R.drawable.ic_left, name = "Move the keys to the left thumb")
+    val TO_RIGHT = KeyCap(KeyKind.FLIP, "", icon = R.drawable.ic_right, name = "Move the keys to the right thumb")
+    val TO_SPLIT = KeyCap(KeyKind.WIDE, "", icon = R.drawable.ic_layout, name = "Back to the split keyboard")
+    val TO_CURVED = KeyCap(KeyKind.WIDE, "", icon = R.drawable.ic_curved, name = "Back to both thumbs")
     private val LETTERS = KeyCap(KeyKind.LETTERS, "ABC", name = "Letters")
     private val SYMBOLS = KeyCap(KeyKind.SYMBOLS, "123", name = "Numbers and symbols")
     private val MORE = KeyCap(KeyKind.SYMBOLS_MORE, "=\\<", name = "More symbols")

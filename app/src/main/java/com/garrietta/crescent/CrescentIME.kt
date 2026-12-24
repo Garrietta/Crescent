@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -137,7 +138,13 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
 
     // ------------------------------------------------------------------ life
 
+    /** How the very first keyboard went, ms, for anyone measuring: adb logcat -s Crescent. */
+    private var serviceMs = 0L
+    private var viewMs = 0L
+    private var askedAt = 0L
+
     override fun onCreate() {
+        val t = SystemClock.elapsedRealtime()
         super.onCreate()
         CrashLog.install(this)
         prefs = Prefs(this)
@@ -154,6 +161,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         // both start now, side by side, so they are ready by the time the window is
         language.load { refreshWords() }
         screen().let { repo.warm(it, repo.modeFor(it)) }
+        serviceMs = SystemClock.elapsedRealtime() - t
     }
 
     override fun onDestroy() {
@@ -173,6 +181,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
     private fun screen(): Screen = deck?.let { Screen.of(this, it.navPx, it.placedWidth, it.placedX) } ?: Screen.of(this)
 
     override fun onCreateInputView(): View {
+        val t = SystemClock.elapsedRealtime()
         val d = KeyboardDeck(this, this, this)
         deck = d
         edgeToEdge()
@@ -185,7 +194,20 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         val r = repo.cached(s, mode) ?: repo.openNow(s, mode, FIRST_WAIT_MS)
         if (r != null) use(r, false) else open(travel = false)
         autofill.viewReady()
+        if (viewMs == 0L) {
+            viewMs = SystemClock.elapsedRealtime() - t
+            askedAt = t
+        }
         return d
+    }
+
+    private fun timeFirst(d: View) {
+        val asked = askedAt
+        if (asked == 0L) return
+        askedAt = 0L
+        d.viewTreeObserver.registerFrameCommitCallback {
+            Log.i("Crescent", "first keyboard: service $serviceMs ms, view $viewMs ms, on the glass ${SystemClock.elapsedRealtime() - asked} ms after it was asked for")
+        }
     }
 
     /**
@@ -264,6 +286,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         sensors.wanted = (prefs.learning || field.training) && !field.password
         sensors.wake()
         refreshWords()
+        timeFirst(d)
     }
 
     override fun onFinishInput() {
@@ -580,6 +603,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
             KeyKind.LETTERS -> setBoard(Board.LETTERS)
             KeyKind.EMOJI -> openEmoji()
             KeyKind.COMMAND -> command(cap.command!!)
+            KeyKind.FLIP -> setMode(if (ready?.engine?.mode == Mode.ONE_RIGHT) Mode.ONE_LEFT else Mode.ONE_RIGHT)
+            KeyKind.WIDE -> setMode(LayoutRepository.wideMode(prefs, screen()))
             KeyKind.DELETE -> onDelete(touch, 0) // from TalkBack, which has no finger down
         }
     }

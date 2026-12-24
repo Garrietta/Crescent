@@ -10,6 +10,7 @@ IME=$PKG/.CrescentIME
 adb wait-for-device
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global hidden_api_policy 1
+adb shell settings put secure immersive_mode_confirmations confirmed # Android's own "Viewing full screen" card would cover the thumb measuring
 adb shell rm -rf /data/local/tmp/shots; adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -62,6 +63,7 @@ release() {
   else echo "release: WRONG, typing “vibr” did not find Vibration" | tee -a "$OUT/release.txt"; return 1; fi
   adb shell dumpsys meminfo $PKG > "$OUT/release_meminfo.txt" || true
   adb shell dumpsys gfxinfo $PKG > "$OUT/release_gfxinfo.txt" || true
+  adb logcat -d -s Crescent:I | tee -a "$OUT/release.txt"
   # started again cold, a few times
   for i in 1 2 3; do adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.SettingsActivity | grep TotalTime | tee -a "$OUT/release.txt"; sleep 2; done
 }

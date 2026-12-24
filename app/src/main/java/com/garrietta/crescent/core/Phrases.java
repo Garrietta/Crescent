@@ -260,10 +260,6 @@ public final class Phrases {
         return typed == null ? null : shortcuts.get(typed.trim().toLowerCase());
     }
 
-    public int shortcutCount() {
-        return shortcuts.size();
-    }
-
     // ------------------------------------------------------------------ Gboard's personal dictionary
 
     /** What an imported dictionary held. */

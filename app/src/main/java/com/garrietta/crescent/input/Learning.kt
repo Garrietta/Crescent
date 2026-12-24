@@ -29,6 +29,9 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
     private val letters = StringBuilder()
     private var xs = DoubleArray(24)
     private var ys = DoubleArray(24)
+    /** The layout [letters] were tapped on, and the one the taps the learner holds back were made on. */
+    private var typedOn: LayoutEngine? = null
+    private var heldFor: LayoutEngine? = null
 
     private fun later(step: () -> Unit) {
         main.postDelayed({ try { step() } catch (_: Exception) { } }, DELAY_MS)
@@ -37,18 +40,28 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
     /** A key was typed. [secret]: nothing about which letters is kept. */
     fun tap(scene: KeyScene, key: SceneKey, touch: Touch, typed: Char, letter: Boolean, field: Field) {
         sensors.wake()
+        val e = engine()
+        if (e !== typedOn) {
+            clear()
+            typedOn = e
+        }
         val x = scene.mmX(touch.x)
         val y = scene.mmY(touch.y)
         if (letter && !field.password) push(typed, x, y) else clear()
-        if (!scene.board.fitted || key.row < 0) return // grids and the number row aren't fitted
+        if (e == null || !scene.board.fitted || key.row < 0) return // grids and the number row aren't fitted
         val at = SystemClock.elapsedRealtimeNanos() - (SystemClock.uptimeMillis() - touch.time) * 1_000_000L
-        val e = engine() ?: return
         val inTest = field.training && TrainingBus.listener != null
         later {
+            if (heldFor !== e) {
+                // the last word was typed on another layout: it teaches that one, never this one
+                learner.breakWord()
+                learn(learner.flush())
+                heldFor = e
+            }
             val strain = sensors.strainAt(at)
             val right = e.observe(key.id, x, y, touch.orientation.toDouble(), touch.time)
             when {
-                inTest -> TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, key.id, typed, x, y, strain, right, touch.time))
+                inTest -> TrainingBus.post(TrainingBus.Event(TrainingBus.CHAR, key.id, typed, x, y, strain, right, touch.time, e.mode))
                 letter && !field.password -> learn(learner.letter(WordLearner.Tap(key.id, typed, x, y, strain, right, touch.time)))
                 letter -> {} // nothing typed in a password field is kept, not even which word it was
                 else -> e.learnKey(key.id, x, y, right, strain)
@@ -62,7 +75,8 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
             // where delete was pressed, so the test can tell an accident from a correction
             val x = if (scene != null && touch != null) scene.mmX(touch.x) else Double.NaN
             val y = if (scene != null && touch != null) scene.mmY(touch.y) else Double.NaN
-            later { TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "r2c8", '\b', x, y, 0.0, 0.5, time)) }
+            val mode = engine()?.mode
+            later { TrainingBus.post(TrainingBus.Event(TrainingBus.DELETE, "r2c8", '\b', x, y, 0.0, 0.5, time, mode)) }
         } else later { learner.delete(time) }
     }
 
@@ -92,9 +106,10 @@ class Learning(private val sensors: MotionSensor, private val engine: () -> Layo
     }
 
     private fun learn(samples: List<WordLearner.Sample>) {
-        val e = engine() ?: return
+        val e = heldFor ?: return
         if (samples.isEmpty()) return
         e.learnWords(samples)
+        if (e !== engine()) return
         val models = HashMap<String, DoubleArray>()
         for (s in samples) for (slot in listOf(s.tap.slot, e.slotForChar(s.intended, s.tap.x))) {
             if (slot != null && slot !in models) models[slot] = e.touchModelMm(slot)

@@ -179,7 +179,8 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         val t = theme ?: return
         val art = painter ?: return
         fill.color = t.palette.canvas
-        if (s.pads.isEmpty()) c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) else {
+        // a panel lies on one plate, whatever the keys lie on
+        if (s.pads.isEmpty() || covered) c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill) else {
             if (padFor !== s) {
                 padPath.rewind()
                 for (p in s.pads) {
@@ -328,11 +329,11 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
             }
             KeyKind.CHAR -> {
                 val up = shift != ShiftKey.State.OFF && cap.isLetter
-                val size = if (!scene!!.board.fitted) Type.LEGEND_PAD else if (k.row < 0) Type.LEGEND_SMALL else Type.LEGEND
+                val size = if (!scene!!.board.fitted) Type.LEGEND_PAD else if (k.row == -1) Type.LEGEND_SMALL else Type.LEGEND
                 val s = if (cap.label == " ") "␣" else if (up) cap.label.uppercase() else cap.label
                 label(c, s, if (cap.quiet) size - 3f else size, 0f, pal.legend, t.type.medium)
                 val h = cap.hint
-                if (h != null && showHints && !(k.row == 0 && scene!!.keys.any { it.row < 0 })) {
+                if (h != null && showHints && !(k.row == 0 && scene!!.keys.any { it.row == -1 })) {
                     text.color = pal.hint
                     text.typeface = t.type.medium
                     text.textSize = dp(Type.HINT)

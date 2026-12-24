@@ -28,8 +28,6 @@ public final class AdaptiveModel {
         public double nL, nR;             // thumb attribution
         public double uses;               // presses, for personal key frequency
         public double vn, sxx, syy, sxy;  // weight and summed second moments of the offsets, for spread
-        double lastDx, lastDy, lastW, lastStrain;
-        boolean hasLast;
 
         public double[] toArray() {
             return new double[]{n, sx, sy, strainSum, strainN, nL, nR, uses, vn, sxx, syy, sxy};
@@ -128,34 +126,12 @@ public final class AdaptiveModel {
 
         k.strainSum += strain;
         k.strainN += 1;
-        k.lastDx = dx;
-        k.lastDy = dy;
-        k.lastW = w;
-        k.lastStrain = strain;
-        k.hasLast = true;
 
         if (pRight > 0.02) fieldR.add(right.localPhi(kx, ky), right.radius(kx, ky), strain, pRight * w);
         if (pRight < 0.98) fieldL.add(left.localPhi(kx, ky), left.radius(kx, ky), strain, (1 - pRight) * w);
         tapsSinceTune++;
         totalTaps++;
         return strain;
-    }
-
-    /** The last press on this key was a mistake (deleted right away): forget its aim sample. */
-    public void undoLast(String slot) {
-        KeyStat k = stats.get(slot);
-        if (k == null || !k.hasLast) return;
-        k.n = Math.max(0, k.n - k.lastW);
-        k.sx -= k.lastDx * k.lastW;
-        k.sy -= k.lastDy * k.lastW;
-        k.vn = Math.max(0, k.vn - k.lastW);
-        k.sxx = Math.max(0, k.sxx - k.lastDx * k.lastDx * k.lastW);
-        k.syy = Math.max(0, k.syy - k.lastDy * k.lastDy * k.lastW);
-        k.sxy -= k.lastDx * k.lastDy * k.lastW;
-        k.strainSum -= k.lastStrain;
-        k.strainN = Math.max(0, k.strainN - 1);
-        k.uses = Math.max(0, k.uses - 1);
-        k.hasLast = false;
     }
 
     /**
@@ -304,7 +280,6 @@ public final class AdaptiveModel {
             k.n *= 0.6; k.sx *= 0.6; k.sy *= 0.6;
             k.vn *= 0.6; k.sxx *= 0.6; k.syy *= 0.6; k.sxy *= 0.6;
             k.strainSum *= 0.8; k.strainN *= 0.8;
-            k.hasLast = false;
         }
         fieldL.decay(0.97);
         fieldR.decay(0.97);
@@ -331,7 +306,6 @@ public final class AdaptiveModel {
             k.sxy += -mx * ay * k.vn - my * ax * k.vn + k.vn * mx * my;
             k.sx -= k.n * mx;
             k.sy -= k.n * my;
-            k.hasLast = false;
         }
     }
 
@@ -350,17 +324,5 @@ public final class AdaptiveModel {
             s.freq = Geo.lerp(s.freq, personal, blend);
             s.pRight = learnedPRight(s.slot, s.pRight);
         }
-    }
-
-    /** Mean aim error magnitude over keys with data (mm) - a convergence indicator. */
-    public double meanAimError() {
-        double sum = 0;
-        int c = 0;
-        for (KeyStat k : stats.values()) {
-            if (k.n < 3) continue;
-            sum += Geo.hypot(k.sx / k.n, k.sy / k.n);
-            c++;
-        }
-        return c == 0 ? 0 : sum / c;
     }
 }

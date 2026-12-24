@@ -65,7 +65,7 @@ internal fun voicePart(h: Host): List<Group> {
                 ), { p.dictEngine }) { p.dictEngine = it; h.redraw() }
             },
         ),
-        Group("How it is written",
+        Group("Writing it down",
             Item("How it is written", "style clean verbatim word for word") { k ->
                 k.choice("How it is written", null, listOf("clean" to "Tidied up", "verbatim" to "Word for word"), { p.dictStyle }) { p.dictStyle = it }
             },

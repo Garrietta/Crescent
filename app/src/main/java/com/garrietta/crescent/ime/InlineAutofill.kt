@@ -43,7 +43,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
     @SuppressLint("RestrictedApi")
     fun request(theme: Theme): InlineSuggestionsRequest? {
         if (!prefs.inlineAutofill) {
-            note("autofill field · chips off in Settings, so Android's pop-up is used")
+            note("logins are off in the keyboard, so Android showed its own pop-up")
             return null
         }
         val p = theme.palette
@@ -61,10 +61,10 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
             val spec = InlinePresentationSpec.Builder(Size(px(48f), h), Size(px(420f), h))
                 .setStyle(UiVersions.newStylesBuilder().addStyle(style).build()).build()
             val r = InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
-            note("autofill field · chips requested, no answer from the service")
+            note("the keyboard asked for logins and none came")
             r
         } catch (e: Exception) {
-            note("autofill field · couldn't set up the chips (${e.javaClass.simpleName})")
+            note("the keyboard couldn't ask for logins (${e.javaClass.simpleName})")
             null
         }
     }
@@ -77,7 +77,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
         }
         val my = ++seq
         val n = list.count { !it.info.isPinned }
-        note("autofill field · the service sent " + if (n == 0) "only its own button" else "$n suggestion${if (n == 1) "" else "s"}", replace = true)
+        note(if (n == 0) "only the password manager's own button came" else if (n == 1) "one login came" else "$n logins came", replace = true)
         if (deck() == null) pending = list else show(list, my)
         return true
     }
@@ -102,7 +102,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
             done = true
             val got = views.filterNotNull()
             if (got.isEmpty()) {
-                note("autofill field · the service sent ${order.size}, but none could be drawn", replace = true)
+                note("${order.size} came, but none could be drawn", replace = true)
                 return
             }
             d.chipRow.removeAllViews()
@@ -139,7 +139,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
             val pm = service.packageManager
             val app = pkg?.let { try { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() } catch (_: Exception) { it } } ?: "an app"
             val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
-            prefs.noteAutofill("$time · $app · $what", replace)
+            prefs.noteAutofill("$time in $app: $what", replace)
         } catch (_: Exception) {
         }
     }

@@ -49,6 +49,8 @@ public final class KeyFit {
     public static final double CLOUD = 1.8;
     /** A shape that differs from the rectangle by less than this (fraction of its area) is left alone. */
     public static final double CHANGE = 0.02;
+    /** The most a key may be drawn wider and taller than its place, however far its taps spread. */
+    public static final double WIDEST = 1.5, TALLEST = 1.3;
     /** Usage weighting: share ∝ frequency^this (mild, so no key bullies its neighbours). */
     public static final double PRIOR_POWER = 0.5;
     /**
@@ -74,6 +76,34 @@ public final class KeyFit {
         public final Map<String, double[]> anchors = new HashMap<>();
         /** Area change of each reshaped key's keycap, as a fraction of its rectangle (+ grew, − shrank). */
         public final Map<String, Double> change = new HashMap<>();
+    }
+
+    /**
+     * The taps without the few that landed nowhere near the others: slips, and what builds before
+     * 46 taught a key from a word typed on another layout. Four taps can't say what the others do.
+     */
+    static double[] withoutStrays(double[] uv, double w, double h) {
+        int m = uv == null ? 0 : uv.length / 2;
+        if (m < 5) return uv;
+        double[] mid = new double[2], far = new double[2];
+        double[] v = new double[m];
+        for (int a = 0; a < 2; a++) {
+            for (int i = 0; i < m; i++) v[i] = uv[2 * i + a];
+            java.util.Arrays.sort(v);
+            mid[a] = v[m / 2];
+            for (int i = 0; i < m; i++) v[i] = Math.abs(uv[2 * i + a] - mid[a]);
+            java.util.Arrays.sort(v);
+            far[a] = Math.max(3 * 1.4826 * v[m / 2], 0.6 * (a == 0 ? w : h));
+        }
+        double[] out = new double[uv.length];
+        int n = 0;
+        for (int i = 0; i < m; i++) {
+            if (Math.abs(uv[2 * i] - mid[0]) > far[0] || Math.abs(uv[2 * i + 1] - mid[1]) > far[1]) continue;
+            out[2 * n] = uv[2 * i];
+            out[2 * n + 1] = uv[2 * i + 1];
+            n++;
+        }
+        return n == m ? uv : java.util.Arrays.copyOf(out, 2 * n);
     }
 
     /** One key's likelihood model, in its own frame (u along the row, v up). */
@@ -202,7 +232,7 @@ public final class KeyFit {
         double margin = 0.6 * pitch + 2;
         for (int i = 0; i < nk; i++) {
             LayoutSolver.Placed k = half.get(i);
-            ms[i] = new Model(k, samples.get(k.slot), freq == null ? 1.0 : freq.getOrDefault(k.slot, 1.0));
+            ms[i] = new Model(k, withoutStrays(samples.get(k.slot), k.w, k.h), freq == null ? 1.0 : freq.getOrDefault(k.slot, 1.0));
             double r = Math.hypot(k.w, k.h) / 2 + margin;
             minX = Math.min(minX, k.x - r); maxX = Math.max(maxX, k.x + r);
             minY = Math.min(minY, k.y - r); maxY = Math.max(maxY, k.y + r);
@@ -885,8 +915,8 @@ public final class KeyFit {
             cv /= 6 * a;
             double varU = iuu / (12 * a) - cu * cu, varV = ivv / (12 * a) - cv * cv;
             if (!(varU > 0) || !(varV > 0)) continue;
-            double w = Geo.clamp(Math.sqrt(12 * varU) + 2 * gapMm, 0.6 * k.w, 1.8 * k.w);
-            double h = Geo.clamp(Math.sqrt(12 * varV) + 2 * gapMm, 0.7 * k.h, 1.4 * k.h);
+            double w = Geo.clamp(Math.sqrt(12 * varU) + 2 * gapMm, 0.6 * k.w, WIDEST * k.w);
+            double h = Geo.clamp(Math.sqrt(12 * varV) + 2 * gapMm, 0.7 * k.h, TALLEST * k.h);
             double[] c = toWorld(k, cu, cv);
             out[i] = new LayoutSolver.Placed(k.slot, c[0], c[1], k.rot, w, h, k.cluster, k.row, k.gx);
         }

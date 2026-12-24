@@ -55,6 +55,34 @@ class Vitals {
         fun worst() = synchronized(ms) { ms.maxOrNull() ?: 0.0 }
     }
 
+    /** Where the main thread is, looked at every few milliseconds: which of our own steps a slow opening is spent in. */
+    private inner class Watch : Thread("watch") {
+        private val seen = HashMap<String, Int>()
+        private var looks = 0
+        @Volatile var on = true
+
+        override fun run() {
+            val who = Looper.getMainLooper().thread
+            while (on) {
+                val st = who.stackTrace
+                if (st.isNotEmpty() && !(st[0].className == "android.os.MessageQueue" && st[0].methodName == "nativePollOnce")) {
+                    looks++
+                    val ours = st.filter { it.className.startsWith("com.garrietta.crescent") }.map { it.className.substringAfterLast('.').substringBefore('$') + "." + it.methodName }
+                    val top = st[0].className.substringAfterLast('.') + "." + st[0].methodName
+                    val path = if (ours.isEmpty()) "android: " + (st.firstOrNull { f -> f.methodName in ANDROID_STEPS }?.methodName ?: top) else (ours.takeLast(1) + ours.take(2).reversed()).distinct().joinToString(" > ") + " [" + top + "]"
+                    seen[path] = (seen[path] ?: 0) + 1
+                }
+                sleep(3)
+            }
+        }
+
+        fun tell(label: String) {
+            on = false
+            join()
+            for ((k, n) in seen.entries.sortedByDescending { it.value }.take(16)) out("$label %3d%% of %d looks: %s".format(100 * n / maxOf(1, looks), looks, k))
+        }
+    }
+
     private fun measured(f: () -> Unit): Busy {
         val b = Busy()
         onMain { Looper.getMainLooper().setMessageLogging(b) }
@@ -118,6 +146,7 @@ class Vitals {
         for (k in 0 until 4) {
             val t0 = SystemClock.uptimeMillis()
             var shown = 0L
+            val watch = if (k == 0) Watch().apply { start() } else null
             val b = measured {
                 onMain { field.requestFocus(); imm.showSoftInput(field, 0) }
                 board()
@@ -125,6 +154,7 @@ class Vitals {
                 SystemClock.sleep(900)
             }
             out("$label open#$k visible=${shown}ms busy=%.0fms worst=%.0fms".format(b.total(), b.worst()))
+            watch?.tell("$label open#0")
             if (k < 3) { onMain { imm.hideSoftInputFromWindow(field.windowToken, 0) }; SystemClock.sleep(700) }
         }
 
@@ -180,6 +210,10 @@ class Vitals {
         out("$label pss=${mem.totalPss / 1024}MB java=${mem.getMemoryStat("summary.java-heap")}KB native=${mem.getMemoryStat("summary.native-heap")}KB graphics=${mem.getMemoryStat("summary.graphics")}KB height=${r.height()}")
         onMain { act.finish() }
         SystemClock.sleep(600)
+    }
+
+    private companion object {
+        val ANDROID_STEPS = setOf("performMeasure", "performLayout", "performDraw", "inflate", "setView", "relayoutWindow", "handleCreateService", "attach", "show", "startInputOrWindowGainedFocus")
     }
 
     private fun boardNow(): View = WindowInspector.getGlobalWindowViews().firstNotNullOf { find(it, "KeyboardView") }

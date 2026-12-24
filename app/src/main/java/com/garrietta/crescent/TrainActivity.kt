@@ -25,8 +25,10 @@ import com.garrietta.crescent.design.Space
 import com.garrietta.crescent.design.Type
 import com.garrietta.crescent.layout.LayoutEngine
 import com.garrietta.crescent.layout.LayoutRepository
+import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Placed
 import com.garrietta.crescent.layout.Posture
+import com.garrietta.crescent.panels.LayoutPanel
 import com.garrietta.crescent.settings.Columns
 import com.garrietta.crescent.settings.Kit
 import com.garrietta.crescent.settings.PageActivity
@@ -46,7 +48,7 @@ object TrainingBus {
     const val DELETE = 1
 
     class Event(val type: Int, val slot: String, val ch: Char, val x: Double, val y: Double,
-                val strain: Double, val pRight: Double, val time: Long)
+                val strain: Double, val pRight: Double, val time: Long, val mode: Mode?)
 
     @Volatile var listener: ((Event) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
@@ -78,7 +80,13 @@ class TrainActivity : PageActivity() {
     override fun onResume() {
         super.onResume()
         TrainingBus.listener = { e ->
-            test?.tap(TapLabeler.Event(if (e.type == TrainingBus.CHAR) TapLabeler.CHAR else TapLabeler.DELETE, e.slot, e.ch, e.x, e.y, e.time, e.strain, e.pRight))
+            val on = engine?.mode
+            if (stage == Stage.TYPING && e.mode != null && on != null && e.mode != on) {
+                // another layout has its keys somewhere else, and a fit of its own
+                val lost = (test?.taps ?: 0) > 0
+                begin()
+                if (lost) say("Started over for the ${LayoutPanel.name(e.mode).lowercase()} layout, which has a fit of its own")
+            } else test?.tap(TapLabeler.Event(if (e.type == TrainingBus.CHAR) TapLabeler.CHAR else TapLabeler.DELETE, e.slot, e.ch, e.x, e.y, e.time, e.strain, e.pRight))
         }
     }
 

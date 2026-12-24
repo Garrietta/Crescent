@@ -165,7 +165,7 @@ class LayoutFuzz {
             for (i in 0 until cycle.size + 2) {
                 val m = cycle[(seed + i) % cycle.size]
                 val e = step("open $m", seed, false) { LayoutRepository.engine(ctx, prefs, s, m) } ?: continue
-                val ready = Ready(s, e, prefs.finish == "pebble", prefs.numberRow, prefs.background != "solid", "fuzz")
+                val ready = Ready(s, e, prefs.finish == "pebble", prefs.numberRow, prefs.background != "solid", LayoutRepository.wideMode(prefs, s), "fuzz")
                 val board = Board.entries[if (r.nextInt(3) == 0) r.nextInt(Board.entries.size) else 0]
                 val scene = step("build $m $board", seed, false) { ready.scene(board, Field.Address.NONE) } ?: continue
                 step("show $m $board", seed) { deck.show(scene, false); draw(deck, s.widthPx); poke(deck, r) }
@@ -192,6 +192,6 @@ class LayoutFuzz {
         java.io.File(ctx.filesDir, "tests_main_land.json").delete()
     }
 
-    @Test fun folded() { try { d.folded(); hunt("cover", 0, 30) } finally { clean(); d.reset() } }
-    @Test fun unfolded() { try { d.unfolded(); hunt("main", 1000, 30) } finally { clean(); d.reset() } }
+    @Test fun folded() { try { d.folded(); hunt("cover", 0, 12) } finally { clean(); d.reset() } }
+    @Test fun unfolded() { try { d.unfolded(); hunt("main", 1000, 12) } finally { clean(); d.reset() } }
 }

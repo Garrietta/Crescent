@@ -48,7 +48,7 @@ class LiveKeyboard(private val activity: Activity, private val prefs: Prefs, pri
                 null -> null
                 KeyKind.SPACE, KeyKind.DELETE -> Part.MOVES
                 KeyKind.EMOJI -> Part.WORDS
-                KeyKind.SYMBOLS -> Part.FIT
+                KeyKind.SYMBOLS, KeyKind.FLIP, KeyKind.WIDE -> Part.FIT
                 else -> Part.KEYS
             })
         }

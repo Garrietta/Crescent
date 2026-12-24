@@ -66,8 +66,6 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
         set(v) { if (v != field) { field = v; invalidate() } }
     var picker: ((String) -> Unit)? = null
 
-    val showingTools get() = tools
-
     private enum class What { MOON, MIC, WORD, TOOL, NOTICE, CLIP, CANCEL, DONE, VOICE }
     private class Spot(val what: What, val r: RectF, val index: Int = 0, val tool: Tool? = null)
 

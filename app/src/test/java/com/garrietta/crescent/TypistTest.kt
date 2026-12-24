@@ -1,6 +1,7 @@
 package com.garrietta.crescent
 
 import com.garrietta.crescent.core.Corrector
+import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.core.WordDict
 import com.garrietta.crescent.input.SwipeTrace
 import com.garrietta.crescent.input.TextPort
@@ -36,7 +37,10 @@ class TypistTest {
         val port = Text(start, caps)
         val mine = HashSet<String>()
         val log = ArrayList<String>()
-        val t = Typist(port, object : Typist.Rules {
+        /** What the keys show, going by what they were told. */
+        var shown = ShiftKey.State.OFF
+        private fun t(): Typist = t
+        val t: Typist = Typist(port, object : Typist.Rules {
             override val autocorrect = true
             override val autoCap = true
             override val doubleSpacePeriod = true
@@ -49,7 +53,7 @@ class TypistTest {
             override fun mine(word: String) = word.lowercase() in mine
             override fun keep(word: String) { mine.add(word.lowercase()) }
         }, object : Typist.Listener {
-            override fun onShift() {}
+            override fun onShift() { shown = t().shift.state() }
             override fun onEdited() {}
             override fun onWord(typed: String, result: String, before: String) { log.add("word:$typed>$result") }
             override fun onBreak() {}
@@ -179,6 +183,23 @@ class TypistTest {
         b.t.tapShift(5000)
         b.t.tapShift(5100)
         assertEquals("a BcDEF", b.keys("def").text)
+    }
+
+    @Test fun theKeysAlwaysShowTheShiftThatIsOn() {
+        val b = Bench()
+        assertEquals("a sentence starts with a capital, and the keys say so", ShiftKey.State.ON, b.shown)
+        for (c in "so. it is ok  then") {
+            b.keys(c.toString())
+            assertEquals("after \u201c${b.text}\u201d", b.t.shift.state(), b.shown)
+        }
+        b.t.tapShift(1); b.t.tapShift(200)
+        assertEquals(ShiftKey.State.LOCK, b.shown)
+        b.keys("abc")
+        assertEquals(ShiftKey.State.LOCK, b.shown)
+        b.t.tapShift(5000)
+        assertEquals(ShiftKey.State.OFF, b.shown)
+        b.t.begin()
+        assertEquals("a new field", b.t.shift.state(), b.shown)
     }
 
     @Test fun aLongStringFromAKeyKeepsItsCase() {

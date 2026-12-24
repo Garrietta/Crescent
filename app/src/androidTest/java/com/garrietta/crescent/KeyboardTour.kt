@@ -2,6 +2,7 @@ package com.garrietta.crescent
 
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.garrietta.crescent.core.ShiftKey
 import com.garrietta.crescent.data.Prefs
 import com.garrietta.crescent.keyboard.Board
 import com.garrietta.crescent.keyboard.KeyKind
@@ -46,27 +47,49 @@ class KeyboardTour {
         d.shot("${label}_first")
         bottom("$label first")
         val modes = if (label == "cover") listOf("Right thumb", "Left thumb", "Curved") else listOf("Curved", "Right thumb", "Left thumb", "Split")
-        for (m in modes) {
+        val was = HashMap<Mode, Map<String, FloatArray>>()
+        fun places() = d.onMain { d.deckNow()!!.scene!!.let { s -> s.mode to s.keys.associate { it.id to floatArrayOf(it.cx, it.cy, it.hw, it.hh) } } }
+        for (round in 0..1) for (m in modes) {
             // the moon, then the layout tool, then the layout
             d.tap(d.spot("MOON")); d.pause(250)
             d.tap(d.spot("TOOL", 3)); d.pause(500)
             d.check("$label: the layout panel opens", d.onMain { d.deckNow()?.panelOpen == true })
-            if (m == modes[0]) d.shot("${label}_panel_layout")
-            val host = d.onMain { d.deckNow()!! }
-            val v = d.onMain { find(host, m) }
+            if (round == 0 && m == modes[0]) d.shot("${label}_panel_layout")
+            val v = d.onMain { find(d.deckNow()!!, m) }
             d.check("$label: $m is offered", v != null)
             if (v == null) continue
-            val at = d.onMain { IntArray(2).also { v.getLocationOnScreen(it) }.let { floatArrayOf(it[0] + v.width / 2f, it[1] + v.height / 2f) } }
-            d.tap(at)
+            d.tap(d.onMain { IntArray(2).also { v.getLocationOnScreen(it) }.let { floatArrayOf(it[0] + v.width / 2f, it[1] + v.height / 2f) } })
             d.pause(900)
-            val now = d.onMain { d.deckNow()?.scene?.mode }
+            val (now, keys) = places()
             val want = mapOf("Right thumb" to Mode.ONE_RIGHT, "Left thumb" to Mode.ONE_LEFT, "Curved" to Mode.FULL, "Split" to Mode.SPLIT)[m]
             d.same("$label: $m is up", want, now)
             bottom("$label $m")
-            d.shot("${label}_layout_$now")
+            if (round == 0) {
+                was[now] = keys
+                d.shot("${label}_layout_$now")
+            } else {
+                // words typed on the other layouts since must not have moved anything here
+                val first = was.getValue(now)
+                val moved = first.maxByOrNull { (id, p) -> keys[id]?.let { kotlin.math.hypot(it[0] - p[0], it[1] - p[1]) } ?: 1e6f }!!
+                val by = keys[moved.key]?.let { kotlin.math.hypot(it[0] - moved.value[0], it[1] - moved.value[1]) / dp } ?: 1e6f
+                val grown = first.maxOf { (id, p) -> keys[id]?.let { maxOf(it[2] / p[2], it[3] / p[3]) } ?: 9f }
+                d.check("$label: $m is as it was", by < 6f && grown < 1.2f) { "${moved.key} moved $by dp, one grew $grown times" }
+            }
             d.clear(f)
             d.type("hello ")
             d.same("$label: typing on $m", "Hello ", d.text(f))
+        }
+        // the two keys beside a one-thumb layout
+        d.tap(d.spot("MOON")); d.pause(250)
+        d.tap(d.spot("TOOL", 3)); d.pause(500)
+        val one = d.onMain { find(d.deckNow()!!, "Right thumb") }
+        if (one != null) {
+            d.tap(d.onMain { IntArray(2).also { one.getLocationOnScreen(it) }.let { floatArrayOf(it[0] + one.width / 2f, it[1] + one.height / 2f) } })
+            d.pause(900)
+            d.tap(d.key(KeyKind.FLIP)); d.pause(900)
+            d.same("$label: the keys come over to the left thumb", Mode.ONE_LEFT, d.onMain { d.deckNow()?.scene?.mode })
+            d.tap(d.key(KeyKind.WIDE)); d.pause(900)
+            d.same("$label: and back to both thumbs", if (label == "cover") Mode.FULL else Mode.SPLIT, d.onMain { d.deckNow()?.scene?.mode })
         }
         d.onMain { a.finish() }
     }
@@ -131,11 +154,17 @@ class KeyboardTour {
         }
         case("caps lock", "ABC") {
             val s = d.key(KeyKind.SHIFT)
-            d.tap(s); d.tap(s); d.pause(500)
             d.tap(s); d.tap(s)
             d.type("abc")
             d.tap(d.key(KeyKind.SHIFT))
         }
+        case("one capital, then small letters again", "Ab") {
+            d.same("$label: an empty field starts with a capital", ShiftKey.State.ON, d.onMain { d.deckNow()?.keys?.shift })
+            d.type("a")
+            d.same("$label: the keys go back to small letters", ShiftKey.State.OFF, d.onMain { d.deckNow()?.keys?.shift })
+            d.type("b")
+        }
+        case("a word left off early", "Tomorrow ") { d.type("tomorr ") }
         case("slide off 123 to one symbol", "Ab1") {
             d.type("ab")
             val from = d.key(KeyKind.SYMBOLS)

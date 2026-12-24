@@ -57,7 +57,7 @@ data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int
 }
 
 /** A keyboard ready to type on: the engine that learns on it, and the scenes drawn from it. */
-class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove: Boolean, private val numberRow: Boolean, private val open: Boolean, internal val key: String) {
+class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove: Boolean, private val numberRow: Boolean, private val open: Boolean, private val wide: Mode?, internal val key: String) {
     private val scenes = HashMap<String, KeyScene>()
     private var shapes: Any? = null
 
@@ -91,7 +91,7 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
         return SceneSpec(
             board, e.mode, e.layout, e.stones(), e.tiles, aim, caps, screen.display, e.pitchX, e.pitchY,
             e.left.pivotX, e.left.pivotY, e.right.pivotX, e.right.pivotY,
-            screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove, open,
+            screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove, open, wide,
         )
     }
 
@@ -130,8 +130,14 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
 
     private fun keyOf(s: Screen, mode: Mode): String = listOf(
         s.posture.id, mode.name, prefs.ergoVersion, s.navPx, s.display.widthPx, s.display.heightPx, s.widthPx, s.originX,
-        s.density, prefs.numberRow, prefs.finish, prefs.background,
+        s.density, prefs.numberRow, prefs.finish, prefs.background, wide(s, mode)?.name,
     ).joinToString("|")
+
+    /** Where the key beside a one-thumb layout goes back to; null for the others, which have none. */
+    private fun wide(s: Screen, mode: Mode): Mode? = if (mode == Mode.ONE_LEFT || mode == Mode.ONE_RIGHT) wideMode(prefs, s) else null
+
+    private fun ready(s: Screen, e: LayoutEngine, key: String) =
+        Ready(s, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, prefs.background != "solid", wide(s, e.mode), key)
 
     fun modeFor(s: Screen): Mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
 
@@ -196,7 +202,7 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
     private fun make(s: Screen, mode: Mode, key: String): Ready {
         val e = engine(context, prefs, s, mode)
         check(e.layout.isNotEmpty()) { "empty layout" }
-        val r = Ready(s, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, prefs.background != "solid", key)
+        val r = ready(s, e, key)
         r.scene(Board.LETTERS, Field.Address.NONE)
         r.scene(Board.SYMBOLS, Field.Address.NONE)
         lastMade = r
@@ -218,7 +224,7 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
                 val moved = e.tuneIfDue()
                 main.post {
                     if (r.engine.model.totalTaps == taps && r.engine.layout === lay && cache[r.key] === r) {
-                        val n = Ready(r.screen, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, prefs.background != "solid", r.key)
+                        val n = ready(r.screen, e, r.key)
                         cache[r.key] = n
                         done(n, moved)
                     }
@@ -245,6 +251,10 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
 
     companion object {
         private const val KEEP = 6
+
+        /** The two-thumb layout last used on a screen, or the one it starts with. */
+        fun wideMode(prefs: Prefs, s: Screen): Mode =
+            LayoutEngine.modeCycle(s.display).firstOrNull { it.name == prefs.wideModeFor(s.posture.id) && (it == Mode.SPLIT || it == Mode.FULL) } ?: LayoutEngine.defaultMode(s.display)
 
         /**
          * A layout read from storage, or solved. Tens of milliseconds, so not on the main thread.

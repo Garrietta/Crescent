@@ -16,7 +16,7 @@ adb logcat -G 16M; adb logcat -c
 ARGS=""; [ -n "$FILTER" ] && ARGS="-e class $FILTER"
 timeout 1500 adb shell am instrument -w -r $ARGS com.garrietta.crescent.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/instrument.txt"
 adb logcat -d -v time > "$OUT/logcat_full.txt" || true
-grep -E "HUNT|CRESCENT|AndroidRuntime|FATAL|DEBUG   :|ANR in|InputMethodManagerService|am_crash|tombstone" "$OUT/logcat_full.txt" | tail -600 > "$OUT/logcat.txt" || true
+grep -E "HUNT|VITALS|CRESCENT|AndroidRuntime|FATAL|DEBUG   :|ANR in|InputMethodManagerService|am_crash|tombstone" "$OUT/logcat_full.txt" | tail -600 > "$OUT/logcat.txt" || true
 adb pull /data/local/tmp/shots "$OUT/shots" || true
 adb shell dumpsys gfxinfo com.garrietta.crescent > "$OUT/gfxinfo.txt" || true
 adb shell dumpsys meminfo com.garrietta.crescent > "$OUT/meminfo.txt" || true

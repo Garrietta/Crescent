@@ -66,6 +66,10 @@ public final class EmojiSearch {
         return entries.size();
     }
 
+    public List<Entry> entries() {
+        return entries;
+    }
+
     /** Every emoji in [category], in the usual order. */
     public List<String> category(int category) {
         List<String> out = new ArrayList<>();

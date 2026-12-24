@@ -49,24 +49,8 @@ import kotlin.math.sin
  *   `decode(float[], Map<Character, float[]>, float keyW, int max)` and the
  *   static `confidence(double)`; there is no `DefaultLexicon` — the lexicon
  *   here is an embedded sorted "word\tfreq" list parsed by `WordDict.parse`.
- * - No `KeyGeometry.build(solved, leftP, rightP, px, px)`: the real
- *   `KeyGeometry.build(layout, tiles, reachArcs, pxPerMmX, pxPerMmY,
- *   viewWidthPx, viewHeightPx, toolbarHeightMm, yOffsetMm)` needs a
- *   `ReachArcs` (ErgoEngine, i.e. an Android Context) and constructs
- *   `android.graphics.Path`s — see item6 below.
- *
- * JVM-runnability (measured, not assumed):
- * - Items 1, 3, 4, 5, 9 run as pure JVM unit tests (pure-Java core only).
- * - Item 2 runs on the JVM only as a derivation from `ThumbProfile.reachArc()`
- *   + the solved layout: the `ReachPad` itself (`ErgoEngine.reachArcs()`)
- *   needs an Android Context, so it is NOT JVM-reachable. The test mirrors
- *   `ErgoEngine.buildScaledReachPad`'s definition (same arc, corners,
- *   margin and clamp) — and it currently FAILS (see the test's comment).
- * - Item 6 runs on the JVM only through the pure `KeyGeometry.capQuadMm()`
- *   helper plus a local point-in-polygon check: the full
- *   `KeyGeometry.build() / hitTestMm()` path constructs `android.graphics`
- *   objects and throws "Stub!" under plain JUnit (no Robolectric in this
- *   project). The on-device / instrumented test must cover `hitTestMm`.
+ * Items 2 and 6 tested the reach pads and shared key geometry that the redesign replaced; the scene
+ * the keyboard draws and hit-tests now is covered by SceneBuilderTest.
  */
 class CrescentGeometryAndSwipeTest {
 
@@ -180,61 +164,6 @@ class CrescentGeometryAndSwipeTest {
 
     // ------------------------------------------------------------------ item 2
 
-    /**
-     * Reach-pad scale + inner clearance, from the real
-     * `buildReachPadGeometry()` — the same code `ErgoEngine.reachArcs()`
-     * runs on-device, so this test asserts the real construction instead
-     * of a mirror of it. The scale is the smallest radial scale of the
-     * smoothed reach arc that encloses the reach-zone keycap corners +
-     * 1.6mm margin, clamped to [1.00, 1.20]; the pad's outer edge hugs
-     * the inner-column keys (T/G/B, Y/H/N) at ~4mm — the key envelope,
-     * blended back to the reach arc above the inner column — instead of
-     * leaving the reach arc 10-20mm outside them. Inner clearance = max
-     * over rows of (distance from the inner-column key centre to the
-     * nearest pad-outline VERTEX - half key width), exactly as Ergo
-     * measures it.
-     *
-     * History: the Build 15 merge measured 19.1mm here (variant 0 half 0)
-     * because the pad was a pure annular sector and the inner keys sit
-     * mid-annulus. Garrett's Dec 8 decision — hug the inner keys — plus
-     * the scale redefinition (hug-zone corners are enclosed by the
-     * envelope, so they no longer size the reach arc) closes it: the
-     * redefined scale is 1.02-1.09 across the three profile variants
-     * (the old definition forced 1.22-1.23 on the narrow-reach variant)
-     * and the clearance is <= 4.2mm everywhere.
-     * The `ReachPad` itself (scaleFactor / innerEdgeMaxDistMm) is NOT
-     * JVM-reachable — it comes from `ErgoEngine.reachArcs()`, which needs an
-     * Android Context — so this test pins the shared geometry the engine
-     * calls, and the instrumented test must assert the real ReachPad values.
-     */
-    @Test
-    fun item2_reachPadsFitKeysWithScale100To120AndTightInnerEdge() {
-        val specs = Templates.split()
-        for (variant in 0..2) {
-            val (leftP, rightP) = profilePair(variant)
-            val solved = solve(specs, variant)
-            for (half in 0..1) {
-                val profile = if (half == 0) leftP else rightP
-                val arc = profile.reachArc(32)
-                val halfKeys = solved.filter { it.cluster == half }
-                // Inner column = per row, the key nearest the board centre.
-                val innerKeys = halfKeys.groupBy { it.row }.values.mapNotNull { row ->
-                    if (half == 1) row.minByOrNull { it.x } else row.maxByOrNull { it.x }
-                }
-                val pad = buildReachPadGeometry(profile, arc, halfKeys, innerKeys, boardW, boardH)
-                assertTrue(
-                    "Variant $variant half $half: unclamped reach-pad scale=${pad.requiredScale} outside [1.0, 1.20] " +
-                        "(the clamped value is vacuous — it is always in range by construction)",
-                    pad.requiredScale in 1.0..1.20,
-                )
-                assertTrue(
-                    "Variant $variant half $half: inner clearance=${pad.innerEdgeMaxDistMm} mm > 4.5mm",
-                    pad.innerEdgeMaxDistMm <= 4.5,
-                )
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ item 3
 
     @Test
@@ -343,44 +272,6 @@ class CrescentGeometryAndSwipeTest {
     }
 
     // ------------------------------------------------------------------ item 6
-
-    /**
-     * Shared KeyGeometry, 100% interior-cap hit accuracy — as far as the JVM
-     * can express it. The full `KeyGeometry.build() / hitTestMm()` path
-     * constructs android.graphics.Path objects and throws "Stub!" under plain
-     * JUnit (no Robolectric in this project), so this test uses the pure
-     * `KeyGeometry.capQuadMm()` helper — the exact inset rotated rect the
-     * drawn keycap is — and checks its geometric content: the centre and the
-     * points 90% of the way to each cap corner lie inside that key's own cap
-     * quad and inside NO other key's cap quad. The instrumented test must
-     * cover `hitTestMm` itself.
-     */
-    @Test
-    fun item6_sharedKeyGeometry100PercentInteriorCapHitAccuracy() {
-        val solved = solve(Templates.split(), 0)
-        val quads = solved.map { KeyGeometry.capQuadMm(it) }
-        for (i in solved.indices) {
-            val q = solved[i]
-            val testPoints = ArrayList<DoubleArray>()
-            testPoints.add(doubleArrayOf(q.x, q.y))
-            for (c in quads[i]) {
-                testPoints.add(doubleArrayOf(q.x + 0.90 * (c[0] - q.x), q.y + 0.90 * (c[1] - q.y)))
-            }
-            for (pt in testPoints) {
-                assertTrue(
-                    "Interior point of ${q.slot} is outside its own cap quad",
-                    containsMm(quads[i], pt[0], pt[1]),
-                )
-                for (j in solved.indices) {
-                    if (j == i) continue
-                    assertFalse(
-                        "Interior point of ${q.slot} lands in ${solved[j].slot}'s cap quad",
-                        containsMm(quads[j], pt[0], pt[1]),
-                    )
-                }
-            }
-        }
-    }
 
     // ------------------------------------------------------------------ item 9
 

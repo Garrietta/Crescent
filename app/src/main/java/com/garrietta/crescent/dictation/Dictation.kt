@@ -10,7 +10,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import com.garrietta.crescent.Prefs
+import com.garrietta.crescent.data.Prefs
 import java.util.Locale
 import java.util.concurrent.Executors
 

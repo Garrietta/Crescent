@@ -172,6 +172,37 @@ public final class Phrases {
         return out;
     }
 
+    /**
+     * How well {@code word} follows, 0..1: its share of what this person types there, or (worth less)
+     * of what people in general do. 0 when nothing is known.
+     */
+    public double fit(String prev2, String prev1, String word) {
+        String p1 = START.equals(prev1) ? START : norm(prev1);
+        if (p1.isEmpty()) p1 = START;
+        String p2 = START.equals(prev2) ? START : norm(prev2);
+        String w = norm(word);
+        double best = 0;
+        if (!p2.isEmpty() && !START.equals(p1)) {
+            best = Math.max(best, share(learned.get(p2 + " " + p1), w));
+            best = Math.max(best, 0.8 * share(seed.get(p2 + " " + p1), w));
+        }
+        best = Math.max(best, 0.9 * share(learned.get(p1), w));
+        return Math.max(best, 0.6 * share(seed.get(p1), w));
+    }
+
+    /** A word's weight against the strongest one there, damped while little has been seen. */
+    private static double share(HashMap<String, Double> m, String w) {
+        if (m == null) return 0;
+        Double v = m.get(w);
+        if (v == null) return 0;
+        double top = 0, total = 0;
+        for (double x : m.values()) {
+            top = Math.max(top, x);
+            total += x;
+        }
+        return top <= 0 ? 0 : Math.sqrt(v / top) * total / (total + 2);
+    }
+
     private static void blend(HashMap<String, Double> score, HashMap<String, Double> m, double weight, String prefix) {
         if (m == null || m.isEmpty()) return;
         double total = 0;

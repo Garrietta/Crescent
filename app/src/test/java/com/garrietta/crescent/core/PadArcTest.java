@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.garrietta.crescent.KeyGeometry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -114,7 +113,7 @@ public final class PadArcTest {
         double spaceEdgeX = 0.0;
         for (int row : rows) {
             LayoutSolver.Placed q = inner.get(row);
-            List<double[]> quad = KeyGeometry.Companion.capQuadMm(q); // BL / BR / TR / TL
+            List<double[]> quad = capQuad(q); // BL / BR / TR / TL
             double[] corner = rightHalf ? quad.get(3) : quad.get(2); // TL / TR
             out.add(new double[]{corner[0], corner[1]});
             spaceEdgeX = corner[0];
@@ -487,5 +486,15 @@ public final class PadArcTest {
         assertNull(PadArc.wedge(false, 132.0, 66.0, 6.0,
                 new double[]{0.0, 10.0, 20.0, 30.0},
                 new double[]{66.0, 10.0, 20.0, 30.0}, 0.4));
+    }
+
+    /** A key's drawn rectangle: its slot less the gap round it, turned with it (BL / BR / TR / TL). */
+    private static List<double[]> capQuad(LayoutSolver.Placed q) {
+        double gap = Math.min(3.0 * 25.4 / 160.0, 0.06 * q.h);
+        double hw = q.w / 2 - gap, hh = q.h / 2 - gap, c = Math.cos(q.rot), s = Math.sin(q.rot);
+        double[][] at = {{-hw, -hh}, {hw, -hh}, {hw, hh}, {-hw, hh}};
+        List<double[]> out = new java.util.ArrayList<>();
+        for (double[] p : at) out.add(new double[]{q.x + p[0] * c - p[1] * s, q.y + p[0] * s + p[1] * c});
+        return out;
     }
 }

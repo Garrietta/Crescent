@@ -1,5 +1,6 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.data.Prefs
 import android.content.Context
 import android.content.pm.PackageManager
 import android.view.autofill.AutofillManager

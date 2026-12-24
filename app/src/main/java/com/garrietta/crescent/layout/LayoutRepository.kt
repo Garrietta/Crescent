@@ -1,0 +1,235 @@
+package com.garrietta.crescent.layout
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.garrietta.crescent.CrashLog
+import com.garrietta.crescent.core.Corrector
+import com.garrietta.crescent.data.Prefs
+import com.garrietta.crescent.design.Finish
+import com.garrietta.crescent.input.Field
+import com.garrietta.crescent.keyboard.Board
+import com.garrietta.crescent.keyboard.KeyKind
+import com.garrietta.crescent.keyboard.KeyScene
+import com.garrietta.crescent.keyboard.Pages
+import com.garrietta.crescent.keyboard.SceneBuilder
+import com.garrietta.crescent.keyboard.SceneSpec
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** The glass a keyboard is made for. */
+data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int, val originX: Int, val navPx: Int, val density: Float) {
+    /**
+     * Height left free under the keys of a layout made from scratch, mm. A layout that already
+     * exists keeps the height it was made with (LayoutStore.savedReserve), so an update never
+     * moves anybody's keys.
+     */
+    fun reserveMm(mode: Mode): Double {
+        val nav = navPx / display.pxPerMmY.toDouble()
+        return Math.round((if (mode == Mode.SPLIT) 2 * nav + 1.5 else nav + 1.5) * 10) / 10.0
+    }
+
+    /** Would a layout made with [reserve] mm under it still clear this screen's navigation bar, without floating? */
+    fun suits(reserve: Double): Boolean {
+        val nav = navPx / display.pxPerMmY.toDouble()
+        return reserve >= nav + 0.4 && reserve <= 2 * nav + 6.0
+    }
+}
+
+/** A keyboard ready to type on: the engine that learns on it, and the scenes drawn from it. */
+class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove: Boolean, private val numberRow: Boolean, internal val key: String) {
+    private val scenes = HashMap<String, KeyScene>()
+    private var shapes: Any? = null
+
+    /** The scene for a board. The letter pages share one geometry; grids are small and made on first use. */
+    fun scene(board: Board, address: Field.Address): KeyScene {
+        if (shapes !== engine.fitted) {
+            // everyday typing refined the key shapes since: everything drawn from them is stale
+            scenes.clear()
+            shapes = engine.fitted
+        }
+        val name = if (board == Board.LETTERS) "LETTERS$address" else board.name
+        return scenes.getOrPut(name) {
+            if (!board.fitted) SceneBuilder.build(spec(board, emptyMap()))
+            else {
+                val base = scenes.getOrPut("LETTERS" + Field.Address.NONE) { SceneBuilder.build(spec(Board.LETTERS, Pages.letters)) }
+                when {
+                    board == Board.SYMBOLS -> base.withCaps(board, Pages.symbols)
+                    board == Board.SYMBOLS_MORE -> base.withCaps(board, Pages.symbolsMore)
+                    address == Field.Address.EMAIL -> base.withCaps(board, Pages.lettersForAddress)
+                    address == Field.Address.URL -> base.withCaps(board, Pages.lettersForUrl)
+                    else -> base
+                }
+            }
+        }
+    }
+
+    private fun spec(board: Board, caps: Map<String, com.garrietta.crescent.keyboard.KeyCap>): SceneSpec {
+        val e = engine
+        val aim = HashMap<String, DoubleArray>()
+        for (q in e.layout) aim[q.slot] = e.touchModelMm(q.slot)
+        return SceneSpec(
+            board, e.mode, e.layout, e.stones(), e.tiles, aim, caps, screen.display, e.pitchX, e.pitchY,
+            e.left.pivotX, e.left.pivotY, e.right.pivotX, e.right.pivotY,
+            screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove,
+        )
+    }
+
+    /** Which letters neighbour which here, for autocorrect. */
+    fun neighbours(): Corrector.Neighbours? {
+        val ch = ArrayList<Char>()
+        val x = ArrayList<Double>()
+        val y = ArrayList<Double>()
+        val half = ArrayList<Int>()
+        for (q in engine.layout) {
+            val cap = Pages.letters[q.slot] ?: continue
+            if (cap.kind != KeyKind.CHAR || !cap.isLetter || cap.label[0] !in 'a'..'z') continue
+            ch.add(cap.label[0])
+            x.add(q.x)
+            y.add(q.y)
+            half.add(if (engine.mode == Mode.SPLIT) q.cluster else -1)
+        }
+        if (ch.isEmpty()) return null
+        return Corrector.Neighbours.build(ch.toCharArray(), x.toDoubleArray(), y.toDoubleArray(), half.toIntArray(), engine.pitchX)
+    }
+}
+
+/**
+ * Gets keyboards ready off the main thread. Reading a posture's file, solving its layout and
+ * building its geometry take tens of milliseconds; the main thread only ever swaps in the result,
+ * and the keyboard on screen stays usable until then. If a layout can't be made, the one on
+ * screen simply stays.
+ */
+class LayoutRepository(private val context: Context, private val prefs: Prefs) {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "layout") }
+
+    /** The last few keyboards made, newest last. Main thread. */
+    private val cache = LinkedHashMap<String, Ready>()
+    private var seq = 0
+
+    private fun keyOf(s: Screen, mode: Mode): String = listOf(
+        s.posture.id, mode.name, prefs.ergoVersion, s.navPx, s.display.widthPx, s.display.heightPx, s.widthPx, s.originX,
+        s.density, prefs.numberRow, prefs.finish,
+    ).joinToString("|")
+
+    fun modeFor(s: Screen): Mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
+
+    /** One that is already made, if there is one. */
+    fun cached(s: Screen, mode: Mode): Ready? = cache[keyOf(s, mode)]
+
+    /** Makes (or finds) the keyboard for a screen and layout, then calls [done]; only the newest call is answered. */
+    fun open(s: Screen, mode: Mode, done: (Ready) -> Unit, failed: (Throwable) -> Unit) {
+        val my = ++seq
+        cached(s, mode)?.let {
+            done(it)
+            return
+        }
+        submit(s, mode, { r -> if (my == seq) done(r) }, { e -> if (my == seq) failed(e) })
+    }
+
+    /** As [open], but waits up to [ms] for it: only for the very first keyboard, whose work [warm] already started. */
+    fun openNow(s: Screen, mode: Mode, ms: Long): Ready? {
+        seq++
+        cached(s, mode)?.let { return it }
+        val done = CountDownLatch(1)
+        var got: Ready? = null
+        val key = keyOf(s, mode)
+        worker.execute {
+            // the work may have been done by the time this runs
+            got = lastMade?.takeIf { it.key == key } ?: try { make(s, mode, key) } catch (_: Throwable) { null }
+            done.countDown()
+        }
+        done.await(ms, TimeUnit.MILLISECONDS)
+        return got?.also { keep(it) }
+    }
+
+    /** Gets a keyboard ready before it is needed: the next layout on the button, or this one at start-up. */
+    fun warm(s: Screen, mode: Mode) {
+        if (cached(s, mode) == null) submit(s, mode, {}, {})
+    }
+
+    @Volatile private var lastMade: Ready? = null
+
+    private fun submit(s: Screen, mode: Mode, done: (Ready) -> Unit, failed: (Throwable) -> Unit) {
+        val key = keyOf(s, mode)
+        worker.execute {
+            val r = try {
+                lastMade?.takeIf { it.key == key } ?: make(s, mode, key)
+            } catch (e: Throwable) {
+                CrashLog.record(context, "getting the $mode layout ready failed", e)
+                main.post { failed(e) }
+                return@execute
+            }
+            main.post { done(keep(r)) }
+        }
+    }
+
+    /** The engine that is already teaching on this keyboard wins over a second copy of it. */
+    private fun keep(r: Ready): Ready {
+        cache[r.key]?.let { return it }
+        cache[r.key] = r
+        while (cache.size > KEEP) cache.remove(cache.keys.first())
+        return r
+    }
+
+    private fun make(s: Screen, mode: Mode, key: String): Ready {
+        val e = LayoutEngine(context, prefs)
+        e.open(s.posture, s.display, mode, reserve(e, s, mode))
+        check(e.layout.isNotEmpty()) { "empty layout" }
+        val r = Ready(s, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, key)
+        r.scene(Board.LETTERS, Field.Address.NONE)
+        r.scene(Board.SYMBOLS, Field.Address.NONE)
+        lastMade = r
+        return r
+    }
+
+    private fun reserve(e: LayoutEngine, s: Screen, mode: Mode): Double =
+        e.store.savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode)
+
+    /**
+     * Between typing sessions is the only time keys may move. The tune runs on a copy read back
+     * from storage; if it moved anything and nobody typed meanwhile, the copy takes over.
+     */
+    fun tune(r: Ready, done: (Ready, Int) -> Unit) {
+        val taps = r.engine.model.totalTaps
+        if (r.engine.model.tapsSinceTune < LayoutEngine.TUNE_EVERY) return
+        r.engine.save()
+        val lay = r.engine.layout
+        worker.execute {
+            try {
+                val e = LayoutEngine(context, prefs)
+                e.open(r.screen.posture, r.screen.display, r.engine.mode, reserve(e, r.screen, r.engine.mode))
+                val moved = e.tuneIfDue()
+                main.post {
+                    if (r.engine.model.totalTaps == taps && r.engine.layout === lay && cache[r.key] === r) {
+                        val n = Ready(r.screen, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, r.key)
+                        cache[r.key] = n
+                        done(n, moved)
+                    }
+                }
+            } catch (_: Exception) {
+                // the layout as it is stays
+            }
+        }
+    }
+
+    /** Settings changed the fit on disk: nothing made before is right any more. */
+    fun forget() {
+        cache.clear()
+        lastMade = null
+        seq++
+    }
+
+    /** Runs small layout work (refitting key shapes) on the same thread. */
+    val executor get() = worker
+
+    fun close() {
+        worker.shutdown()
+    }
+
+    private companion object {
+        const val KEEP = 6
+    }
+}

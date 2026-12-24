@@ -82,6 +82,11 @@ public final class TouchDecoder {
             this.logNorm = -0.5 * Math.log(det);
         }
 
+        /** This key with another learned touch model (see the constructor), drawn where it was. */
+        public Key withAim(double[] learned) {
+            return new Key(slot, ch, cx, cy, Math.atan2(sin, cos), halfW, halfH, learned);
+        }
+
         /** Log-likelihood of a touch at (x, y) for this key (up to a shared constant). */
         public double logLikelihood(double x, double y) {
             double dx = x - mx, dy = y - my;

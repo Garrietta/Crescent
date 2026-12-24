@@ -1,5 +1,7 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.layout.LayoutEngine
+
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.ReachFit
 import com.garrietta.crescent.core.Templates
@@ -10,7 +12,7 @@ import java.util.Random
 import kotlin.math.hypot
 
 /**
- * The typing test's reach fit end to end with the real solver, as ErgoEngine.planReach runs it:
+ * The typing test's reach fit end to end with the real solver, as LayoutEngine.planReach runs it:
  * fit both thumbs from the taps, correct the profiles, move every key by its thumb's fitted
  * offset, re-solve with those positions as targets. The person's thumbs differ from setup (pivots
  * off, outer reach shorter); their taps land where a layout solved for their real thumbs puts

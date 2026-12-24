@@ -1,8 +1,11 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.data.Prefs
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import com.garrietta.crescent.layout.LayoutStore
+import com.garrietta.crescent.layout.Posture
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -27,7 +30,7 @@ import java.util.Locale
 object TypingLog {
 
     fun build(context: Context, prefs: Prefs): JSONObject {
-        val store = ErgoStore(context)
+        val store = LayoutStore(context)
         val o = JSONObject()
         o.put("format", "crescent-typing-log/1")
         o.put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))

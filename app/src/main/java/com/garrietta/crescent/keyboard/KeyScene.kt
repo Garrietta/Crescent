@@ -194,6 +194,8 @@ class SceneSpec(
     val numberRow: Boolean,
     /** Light from straight above (the Pebble finish) instead of from the thumbs. */
     val lightAbove: Boolean,
+    /** The split keyboard is two pads with the app between them; false: one plate across the screen. */
+    val open: Boolean = true,
 )
 
 object SceneBuilder {
@@ -268,7 +270,7 @@ object SceneBuilder {
             val lx = l.maxOfOrNull { it.cx + it.hw } ?: 0f
             val rx = r.minOfOrNull { it.cx - it.hw } ?: s.widthPx.toFloat()
             spans = listOf(LineSpan(edge, max(lx, edge + 150 * dp)), LineSpan(min(rx, s.widthPx - edge - 150 * dp), s.widthPx - edge))
-            pads = listOfNotNull(pad(false, l, spans[0], s.widthPx, height, dp), pad(true, r, spans[1], s.widthPx, height, dp))
+            pads = if (s.open) listOfNotNull(pad(false, l, spans[0], s.widthPx, height, dp), pad(true, r, spans[1], s.widthPx, height, dp)) else emptyList()
         } else {
             spans = listOf(LineSpan(edge, s.widthPx - edge))
             pads = emptyList()

@@ -14,7 +14,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
@@ -49,11 +48,9 @@ import com.garrietta.crescent.keyboard.SceneKey
 import com.garrietta.crescent.keyboard.Tool
 import com.garrietta.crescent.keyboard.Touch
 import com.garrietta.crescent.keyboard.WordLineView
-import com.garrietta.crescent.layout.DisplayMm
 import com.garrietta.crescent.layout.LayoutEngine
 import com.garrietta.crescent.layout.LayoutRepository
 import com.garrietta.crescent.layout.Mode
-import com.garrietta.crescent.layout.Posture
 import com.garrietta.crescent.layout.Ready
 import com.garrietta.crescent.layout.Screen
 import com.garrietta.crescent.panels.ClipPanel
@@ -149,7 +146,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         sensors = MotionSensor(this)
         learning = Learning(sensors, { ready?.engine }) { deck?.keys?.setModels(it) }
         dictation = Dictation(this, prefs, this)
-        clipboard = ClipWatch(this, prefs, Clips(this, prefs)) { main.post { refreshWords() } }
+        clipboard = ClipWatch(this, prefs, Clips.of(this, prefs)) { main.post { refreshWords() } }
         feedback = Feedback(this, prefs)
         autofill = InlineAutofill(this, prefs, { deck }) { shown -> if (!shown) refreshWords() else deck?.line?.setWords(Suggestions.NONE) }
         upkeep = Upkeep(this, prefs)
@@ -173,16 +170,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
     override fun onEvaluateFullscreenMode() = false
 
     /** The glass as it is now. The navigation bar's height comes from the window once there is one. */
-    private fun screen(): Screen {
-        val d = DisplayMm.of(this)
-        val nav = deck?.navPx?.takeIf { it >= 0 } ?: try {
-            getSystemService(WindowManager::class.java)!!.currentWindowMetrics.windowInsets
-                .getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-        } catch (_: Exception) {
-            0
-        }
-        return Screen(Posture.current(this), d, d.widthPx, 0, nav, resources.displayMetrics.density)
-    }
+    private fun screen(): Screen = Screen.of(this, deck?.navPx ?: -1)
 
     override fun onCreateInputView(): View {
         val d = KeyboardDeck(this, this, this)

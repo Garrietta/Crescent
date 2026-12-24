@@ -63,6 +63,10 @@ class Prefs(context: Context) {
         val s = HashSet(personalWords())
         if (s.add(w.lowercase())) sp.edit().putStringSet("personal", s).apply()
     }
+    fun addPersonalWords(words: Collection<String>) {
+        val s = HashSet(personalWords())
+        if (s.addAll(words.map { it.lowercase() })) sp.edit().putStringSet("personal", s).apply()
+    }
     fun clearPersonalWords() = sp.edit().remove("personal").apply()
 
     // ---- ergonomics
@@ -229,6 +233,10 @@ class Prefs(context: Context) {
         if (s.add(w.lowercase())) sp.edit().putStringSet("blocked", s).apply()
         val mine = HashSet(personalWords())
         if (mine.remove(w.lowercase())) sp.edit().putStringSet("personal", mine).apply()
+    }
+    fun unblockWord(w: String) {
+        val s = HashSet(blockedWords())
+        if (s.remove(w.lowercase())) sp.edit().putStringSet("blocked", s).apply()
     }
     fun unblockWords() = sp.edit().remove("blocked").apply()
     fun removePersonalWord(w: String) {

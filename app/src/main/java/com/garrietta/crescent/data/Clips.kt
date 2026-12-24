@@ -17,7 +17,7 @@ data class Clip(val text: String, val time: Long, val pinned: Boolean, val image
  * Stored in preferences file "clips" under "items", as [{"t": text, "at": time, "p": pinned}],
  * the format it always had.
  */
-class Clips(context: Context, private val prefs: Prefs) {
+class Clips private constructor(context: Context, private val prefs: Prefs) {
     private val sp = context.applicationContext.getSharedPreferences("clips", Context.MODE_PRIVATE)
     private var items: List<Clip>? = null
 
@@ -54,7 +54,14 @@ class Clips(context: Context, private val prefs: Prefs) {
         sp.edit().putString("items", a.toString()).apply()
     }
 
+    @Synchronized fun clearAll() { store(emptyList()); picture = null }
+
     companion object {
+        @Volatile private var one: Clips? = null
+
+        /** The keyboard and the app share one, so clearing it in one place clears it in the other. */
+        fun of(context: Context, prefs: Prefs): Clips = one ?: synchronized(this) { one ?: Clips(context, prefs).also { one = it } }
+
         const val MAX_UNPINNED = 40
         const val MAX_CHARS = 5000
 

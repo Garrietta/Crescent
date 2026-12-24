@@ -3,6 +3,8 @@ package com.garrietta.crescent.layout
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowInsets
+import android.view.WindowManager
 import com.garrietta.crescent.CrashLog
 import com.garrietta.crescent.core.Corrector
 import com.garrietta.crescent.data.Prefs
@@ -35,10 +37,24 @@ data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int
         val nav = navPx / display.pxPerMmY.toDouble()
         return reserve >= nav + 0.4 && reserve <= 2 * nav + 6.0
     }
+
+    companion object {
+        /** The glass as it is now. [navPx]: the navigation bar's height when a window already told us. */
+        fun of(context: Context, navPx: Int = -1): Screen {
+            val d = DisplayMm.of(context)
+            val nav = if (navPx >= 0) navPx else try {
+                context.getSystemService(WindowManager::class.java)!!.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+            } catch (_: Exception) {
+                0
+            }
+            return Screen(Posture.current(context), d, d.widthPx, 0, nav, context.resources.displayMetrics.density)
+        }
+    }
 }
 
 /** A keyboard ready to type on: the engine that learns on it, and the scenes drawn from it. */
-class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove: Boolean, private val numberRow: Boolean, internal val key: String) {
+class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove: Boolean, private val numberRow: Boolean, private val open: Boolean, internal val key: String) {
     private val scenes = HashMap<String, KeyScene>()
     private var shapes: Any? = null
 
@@ -72,7 +88,7 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
         return SceneSpec(
             board, e.mode, e.layout, e.stones(), e.tiles, aim, caps, screen.display, e.pitchX, e.pitchY,
             e.left.pivotX, e.left.pivotY, e.right.pivotX, e.right.pivotY,
-            screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove,
+            screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove, open,
         )
     }
 
@@ -111,7 +127,7 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
 
     private fun keyOf(s: Screen, mode: Mode): String = listOf(
         s.posture.id, mode.name, prefs.ergoVersion, s.navPx, s.display.widthPx, s.display.heightPx, s.widthPx, s.originX,
-        s.density, prefs.numberRow, prefs.finish,
+        s.density, prefs.numberRow, prefs.finish, prefs.background,
     ).joinToString("|")
 
     fun modeFor(s: Screen): Mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
@@ -175,18 +191,14 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
     }
 
     private fun make(s: Screen, mode: Mode, key: String): Ready {
-        val e = LayoutEngine(context, prefs)
-        e.open(s.posture, s.display, mode, reserve(e, s, mode))
+        val e = engine(context, prefs, s, mode)
         check(e.layout.isNotEmpty()) { "empty layout" }
-        val r = Ready(s, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, key)
+        val r = Ready(s, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, prefs.background != "solid", key)
         r.scene(Board.LETTERS, Field.Address.NONE)
         r.scene(Board.SYMBOLS, Field.Address.NONE)
         lastMade = r
         return r
     }
-
-    private fun reserve(e: LayoutEngine, s: Screen, mode: Mode): Double =
-        e.store.savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode)
 
     /**
      * Between typing sessions is the only time keys may move. The tune runs on a copy read back
@@ -199,12 +211,11 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
         val lay = r.engine.layout
         worker.execute {
             try {
-                val e = LayoutEngine(context, prefs)
-                e.open(r.screen.posture, r.screen.display, r.engine.mode, reserve(e, r.screen, r.engine.mode))
+                val e = engine(context, prefs, r.screen, r.engine.mode)
                 val moved = e.tuneIfDue()
                 main.post {
                     if (r.engine.model.totalTaps == taps && r.engine.layout === lay && cache[r.key] === r) {
-                        val n = Ready(r.screen, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, r.key)
+                        val n = Ready(r.screen, e, Finish.of(prefs.finish) == Finish.PEBBLE, prefs.numberRow, prefs.background != "solid", r.key)
                         cache[r.key] = n
                         done(n, moved)
                     }
@@ -229,7 +240,18 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
         worker.shutdown()
     }
 
-    private companion object {
-        const val KEEP = 6
+    companion object {
+        private const val KEEP = 6
+
+        /**
+         * A layout read from storage, or solved. Tens of milliseconds, so not on the main thread.
+         * Anyone who changes and saves it must bump Prefs.ergoVersion after, or a keyboard that is
+         * already open will write its own copy back over it.
+         */
+        fun engine(context: Context, prefs: Prefs, s: Screen, mode: Mode = LayoutEngine.modeFor(prefs, s.posture, s.display)): LayoutEngine {
+            val e = LayoutEngine(context, prefs)
+            e.open(s.posture, s.display, mode, e.store.savedReserve(s.posture.id, mode.name)?.takeIf { s.suits(it) } ?: s.reserveMm(mode))
+            return e
+        }
     }
 }

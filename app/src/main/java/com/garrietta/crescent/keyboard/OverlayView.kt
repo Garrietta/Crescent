@@ -161,18 +161,7 @@ class OverlayView(context: Context, private val board: KeyboardView, private val
         c.save()
         c.translate(a.x, a.y)
         c.rotate(a.tilt)
-        val tip = Math.toRadians(SPREAD.toDouble())
-        val tx = (out * sin(tip)).toFloat()
-        val ty = (-out * cos(tip)).toFloat()
-        val inner = hypot(tx, ty - shift)
-        path.rewind()
-        path.arcTo(-out, -out, out, out, -90f - SPREAD, 2 * SPREAD, true)
-        // back along the inner edge, a wider circle centred below the thumb
-        val end = Math.toDegrees(atan2((ty - shift).toDouble(), tx.toDouble())).toFloat()
-        val half = Math.toDegrees(asin((tx / inner).coerceIn(-1f, 1f).toDouble())).toFloat()
-        val sweep = if (ty - shift < 0) 2 * half else 360f - 2 * half
-        path.arcTo(-inner, shift - inner, inner, shift + inner, end, -sweep, false)
-        path.close()
+        band(path, out, shift)
         fill.color = pal.line
         fill.alpha = (255 * p).toInt()
         c.drawPath(path, fill)
@@ -211,11 +200,26 @@ class OverlayView(context: Context, private val board: KeyboardView, private val
         if (p < 1f) postInvalidateOnAnimation()
     }
 
-    private companion object {
-        const val TRAIL = 40
+    companion object {
+        private const val TRAIL = 40
         const val OUT = 124f
         const val SHIFT = 60f
-        const val SPREAD = 106f
-        const val NAME = 146f
+        private const val SPREAD = 106f
+        private const val NAME = 146f
+
+        /** The outline of the arc round the origin: [out] px across the top, its inner edge a wider circle centred [shift] below. */
+        fun band(path: Path, out: Float, shift: Float) {
+            val tip = Math.toRadians(SPREAD.toDouble())
+            val tx = (out * sin(tip)).toFloat()
+            val ty = (-out * cos(tip)).toFloat()
+            val inner = hypot(tx, ty - shift)
+            path.rewind()
+            path.arcTo(-out, -out, out, out, -90f - SPREAD, 2 * SPREAD, true)
+            val end = Math.toDegrees(atan2((ty - shift).toDouble(), tx.toDouble())).toFloat()
+            val half = Math.toDegrees(asin((tx / inner).coerceIn(-1f, 1f).toDouble())).toFloat()
+            val sweep = if (ty - shift < 0) 2 * half else 360f - 2 * half
+            path.arcTo(-inner, shift - inner, inner, shift + inner, end, -sweep, false)
+            path.close()
+        }
     }
 }

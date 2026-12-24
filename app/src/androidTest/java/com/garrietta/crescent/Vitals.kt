@@ -141,6 +141,10 @@ class Vitals {
         SystemClock.sleep(1000)
         val field = act.fields.getValue("multiline")
         val imm = act.getSystemService(InputMethodManager::class.java)!!
+        // on a fresh install Android can take a while to notice the field; asking too early asks nobody
+        onMain { field.requestFocus() }
+        val served = SystemClock.uptimeMillis() + 15000
+        while (!onMain { imm.isActive(field) && act.hasWindowFocus() } && SystemClock.uptimeMillis() < served) SystemClock.sleep(50)
 
         // opening the keyboard: first time, then warm
         for (k in 0 until 4) {
@@ -174,6 +178,7 @@ class Vitals {
         SystemClock.sleep(600)
         val lat = ArrayList<Double>()
         var n = 0
+        sh("dumpsys gfxinfo ${ctx.packageName} reset")
         Debug.getRuntimeStats()
         val a0 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
         val b = measured {
@@ -192,11 +197,19 @@ class Vitals {
         val alloc = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a0
         out("$label typing keys=$n busy/key=%.2fms worst=%.1fms p99msg=%.1fms tapToText p50=%.0fms p95=%.0fms alloc/key=%.1fKB".format(
             b.total() / n, b.worst(), pct(b.ms, 0.99), pct(lat, 0.5), pct(lat, 0.95), alloc / 1024.0 / n))
+        // the frames themselves, as Android counts them
+        val frames = sh("dumpsys gfxinfo ${ctx.packageName}")
+        fun stat(name: String) = Regex("(?m)^" + Regex.escape(name) + ": (.*)$").find(frames)?.groupValues?.get(1)?.trim() ?: "?"
+        out("$label frames=${stat("Total frames rendered")} for $n keys p50=${stat("50th percentile")} p90=${stat("90th percentile")} gpu p50=${stat("50th gpu percentile")} p90=${stat("90th gpu percentile")} slow: ui=${stat("Number Slow UI thread")} uploads=${stat("Number Slow bitmap uploads")} draw=${stat("Number Slow issue draw commands")}")
         // once more with nothing watching: the watching makes garbage of its own
         val a1 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
         var quiet = 0
         for (c in text) spots[c]?.let { tap(it[0], it[1], 24); SystemClock.sleep(60); quiet++ }
         out("$label garbage/key=%.1fKB, the app typed into included".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a1) / 1024.0 / quiet))
+        // what the app typed into makes by itself: the same letters, put there without a keyboard
+        val a2 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+        for (c in text) { onMain { field.append(c.toString()) }; SystemClock.sleep(60) }
+        out("$label garbage/letter without a keyboard=%.1fKB".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a2) / 1024.0 / text.length))
         out("$label text=" + onMain { field.text.toString().takeLast(100).replace('\n', '|') })
 
         // changing layout

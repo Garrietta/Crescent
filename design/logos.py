@@ -84,6 +84,20 @@ for k,(d,bg,fg,gl,t) in logos.items():
     open(f'{OUT}/{k}-adaptive-background.svg','w').write(wrap(d,bg,'0 0 108 108',t+' adaptive background'))
     open(f'{OUT}/{k}-adaptive-foreground.svg','w').write(wrap(d,fg,'0 0 108 108',t+' adaptive foreground'))
 
+# ---- all three side by side, to compare: the icon, the glyph on light and dark and at the sizes a status bar uses, the adaptive crop
+def at(x,y,w,vb,inner,extra=''): return f'<svg x="{x}" y="{y}" width="{w}" height="{w}" viewBox="{vb}"{extra}>{inner}</svg>'
+W,GAPX=200,40; page=[]; defs=''
+for i,(k,(d,bg,fg,gl,t)) in enumerate(logos.items()):
+    x=GAPX+i*(W+GAPX); m=x+W/2
+    defs+=d+f'<clipPath id="{k[0]}s"><path d="{SQ}"/></clipPath>'
+    page.append(f'<text x="{m}" y="52" text-anchor="middle" font-size="20" font-weight="700">{t}</text>')
+    page.append(at(x+20,78,160,'18 18 72 72',f'<g clip-path="url(#{k[0]}s)">{bg}{fg}</g>'))
+    page.append(at(x+8,268,88,'24 24 60 60',gl,' color="#172033"'))
+    page.append(f'<rect x="{x+104}" y="268" width="88" height="88" rx="20" fill="#101828"/>'+at(x+114,278,68,'24 24 60 60',gl,' color="#FBFAF8"'))
+    page.append(''.join(at(x+q,378+(32-z)/2,z,'24 24 60 60',gl,' color="#172033"') for q,z in ((46,32),(98,24),(140,16))))
+    page.append(at(x+20,438,160,'0 0 108 108',f'{bg}{fg}{guides}'))
+open(f'{OUT}/compare.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {3*W+4*GAPX} 630" role="img" aria-label="The three marks side by side" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" fill="#172033">\n<defs>{defs}</defs>\n<rect width="100%" height="100%" fill="#F4F6FA"/>\n'+'\n'.join(page)+'\n</svg>\n')
+
 # ---- the launcher icon, as Android vectors: logos.py --android <res/drawable>
 if '--android' in sys.argv:
     res=sys.argv[sys.argv.index('--android')+1]

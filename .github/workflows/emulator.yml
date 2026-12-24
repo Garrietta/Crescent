@@ -1,25 +1,16 @@
 name: Emulator
-
-# Boots a real Android and drives the keyboard by touch: every layout on the folded and the
-# unfolded screen, every kind of text field, and the update itself, from the build people have to
-# this one and back. Screenshots, logs and timings go to a ci-out branch.
 on:
   push:
-    branches: ['ci/**', 'redesign']
-    paths-ignore: ['docs/**', 'design/**', '*.md']
-  workflow_dispatch:
-
+    branches: ['ci/key']
 permissions:
   contents: write
-
 concurrency:
   group: emulator-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  emulator:
+  key:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Hardware acceleration
@@ -31,23 +22,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
-      - name: The build people have
+      - name: APK
         env:
           GH_TOKEN: ${{ github.token }}
+        run: gh release download preview --pattern 'Crescent-*.apk' --dir apks && ls -l apks
+      - name: The scripts alone
         run: |
-          mkdir -p apks
-          gh release download latest --pattern 'Crescent-*.apk' --dir apks
-          # this build gets the same number, so that either installs over the other
-          echo "CRESCENT_BUILD=$(ls apks | sed -n 's/^Crescent-\([0-9]*\)\.apk$/\1/p')" >> "$GITHUB_ENV"
-      - name: Build
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
-      - name: Drive the keyboard
-        id: drive
+          set -x
+          cp apks/Crescent-preview.apk /tmp/a.apk
+          bash tools/sign.sh /tmp/a.apk; cmp apks/Crescent-preview.apk /tmp/a.apk
+          bash tools/new_key.sh /tmp/key < /dev/null; ls -l /tmp/key
+          set +x
+          SIGNING_KEY="$(cat /tmp/key/SIGNING_KEY.txt)" SIGNING_PASSWORD="$(cat /tmp/key/SIGNING_PASSWORD.txt)" SIGNING_LINEAGE="$(cat /tmp/key/SIGNING_LINEAGE.txt)" bash tools/sign.sh /tmp/a.apk
+          S=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1); echo $S
+          $S verify -v --print-certs /tmp/a.apk; echo ----; $S lineage --in /tmp/a.apk --print-certs -v; echo ----; $S verify --print-certs apks/Crescent-preview.apk
+          python3 tools/check_apk.py apks/Crescent-preview.apk 45
+      - name: Drive
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -55,19 +45,6 @@ jobs:
           arch: x86_64
           profile: pixel_7
           ram-size: 4096M
-          heap-size: 512M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash tools/emulator/run.sh
-      - name: Publish what it saw
-        if: always()
-        env:
-          BRANCH: ci-out/${{ github.ref_name }}
-        run: |
-          mkdir -p out
-          echo "${{ github.sha }} run ${{ github.run_number }} drive=${{ steps.drive.outcome }}" > out/RUN.txt
-          rm -rf /tmp/pub && mkdir /tmp/pub && cp -r out/. /tmp/pub/
-          cd /tmp/pub && git init -q && git checkout -q -b pub
-          git config user.name ci && git config user.email ci@users.noreply.github.com
-          git add -A && git commit -q -m "Emulator run ${{ github.run_number }}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "pub:refs/heads/$BRANCH"
+          script: mkdir -p out && bash tools/emulator/newkey.sh apks/Crescent-preview.apk out

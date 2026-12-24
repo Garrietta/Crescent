@@ -362,6 +362,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
     private fun open(mode: Mode? = null, travel: Boolean, then: () -> Unit = {}) {
         val s = screen()
         val m = mode ?: repo.modeFor(s)
+        // whatever is read from storage now has to find there what this one has learned
+        ready?.let { if (repo.cached(s, m) !== it) it.engine.save() }
         repo.open(s, m, { r ->
             use(r, travel)
             then()
@@ -418,7 +420,6 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
 
     private fun setMode(m: Mode) {
         val s = screen()
-        ready?.engine?.save()
         CrashLog.note("layout: ${ready?.engine?.mode} -> $m")
         deck?.closePanel()
         open(m, travel = true) {
@@ -435,6 +436,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         CrashLog.record(this, "the keyboard failed $where in the ${ready?.engine?.mode} layout", e)
         if (++failures > 2) return
         main.post {
+            ready = null // whatever is wrong with it must not be saved over the one in storage
             repo.forget()
             open(travel = false)
         }

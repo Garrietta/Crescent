@@ -101,7 +101,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     // Covers the layout switches and Templates.VERSION in every mode, so a switch flip
     // or template change re-solves instead of restoring a layout made for the old one.
-    private fun signature(): String = baseSignature() + (if (reachRev > 0) "|r$reachRev" else "") // thumb profiles adjusted by a typing test
+    private fun signature(room: Double = params.yMin): String = baseSignature(room) + (if (reachRev > 0) "|r$reachRev" else "") // thumb profiles adjusted by a typing test
 
     /** A saved signature without its reach revision. */
     private fun withoutReach(sig: String): String = sig.replace(Regex("\\|r\\d+$"), "")
@@ -140,22 +140,29 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     }
 
     /**
+     * The room the stored layout has under it. While a taller navigation bar holds the keys higher
+     * than that, this is still the height that is saved, so they come back to it by themselves.
+     */
+    private var home = 0.0
+
+    /**
      * The room under the keys belongs to the navigation bar, not to the fit: when it is all that
      * changed, the layout goes up or down as it is. How far, and the signature it then has.
      */
-    private fun lifted(saved: String): Pair<Double, String> {
+    private fun lifted(md: JSONObject): Pair<Double, String> {
+        val saved = md.optString("sig")
         val was = saved.split("|").toMutableList()
         val now = signature().split("|")
         if (was.size < 6 || (was[4] == now[4] && was[5] == now[5])) return 0.0 to saved
-        val from = reserveOf(saved, params.yMax - params.yMin) ?: return 0.0 to saved
+        val from = LayoutStore.roomOf(md, params.yMax - params.yMin) ?: return 0.0 to saved
         was[4] = now[4]
         was[5] = now[5]
         return params.yMin - from to was.joinToString("|")
     }
 
-    private fun baseSignature(): String = String.format(
+    private fun baseSignature(room: Double): String = String.format(
         Locale.US, "%.2f|%.2f|%.1f|%.1f|%.1f|%.1f|%.2f|%b|%s|t%d|s%d|c%b|v%b%s",
-        params.pitchX, params.pitchY, params.xMin, params.xMax, params.yMin, params.yMax, params.comfortWeight, calibrated,
+        params.pitchX, params.pitchY, params.xMin, params.xMax, room, room + areaMm(display), params.comfortWeight, calibrated,
         prefs.splitRowsFor(posture.id).joinToString(","), Templates.VERSION, LayoutSolver.VERSION,
         params.convergingRows, params.verticalCenterSpace,
         // only a shared letter (split keyboard) changes it, so layouts saved before sharing still load
@@ -172,6 +179,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         refit = false
         resized = false
         savedPitch = null
+        home = params.yMin
         val o = store.load(posture.id)
         val md = o.optJSONObject("modes")?.optJSONObject(mode.name)
         model = AdaptiveModel(left, right)
@@ -198,7 +206,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             StrainField.fromArray(LayoutStore.toDoubles(md.optJSONArray("fieldR")))?.let { model.fieldR = it }
             model.sensorMean = md.optDouble("sensorMean", Double.NaN)
             model.totalTaps = md.optInt("taps", 0)
-            val (lift, saved) = lifted(md.optString("sig"))
+            val (lift, saved) = lifted(md)
             fun placed(name: String) = LayoutStore.placedFromJson(md.optJSONArray(name))?.also { if (lift != 0.0) for (q in it) q.y += lift }
             // only the thumb profiles changed (a typing test elsewhere, or a reach reset): keep what was learned
             refit = refittable(saved)
@@ -206,6 +214,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             // a much larger or smaller key gets a layout of its own, but a thumb that lands left of its keys still does
             resized = !refit && saved != signature() && shapeKey(saved) == shapeKey(signature())
             if (saved == signature() || refit || resized) {
+                LayoutStore.roomOf(md, areaMm(display))?.takeIf { it in ROOM }?.let { home = it }
                 val stats = md.optJSONObject("stats")
                 if (stats != null) {
                     val it = stats.keys()
@@ -1100,10 +1109,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /** Copies what is needed here and writes it out on the store's thread: turning thousands of numbers into text is not work for the main thread. */
     private fun saveUnchecked() {
-        val sig = signature()
-        val cur = layout
-        val base = base
-        val prev = prev
+        val sig = signature(home)
+        val room = home
+        val up = params.yMin - home
+        fun down(l: Array<Placed>) = if (up == 0.0) l else Array(l.size) { l[it].copy().apply { y -= up } }
+        val cur = down(layout)
+        val base = base?.let(::down)
+        val prev = prev?.let(::down)
         val tunes = tunes
         val taps = model.totalTaps
         val mean = model.sensorMean
@@ -1117,6 +1129,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         store.saveModeLater(posture.id, mode.name) {
             val md = JSONObject()
             md.put("sig", sig)
+            md.put("room", room)
             md.put("cur", LayoutStore.placedToJson(cur))
             base?.let { md.put("base", LayoutStore.placedToJson(it)) }
             prev?.let { md.put("prev", LayoutStore.placedToJson(it)) }
@@ -1167,6 +1180,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             else listOf(Mode.SPLIT, Mode.ONE_RIGHT, Mode.ONE_LEFT, Mode.FULL)
 
         /** [keyWidth] and [keyHeight] can be ones being tried out rather than the ones in the settings. */
+        /** What can be the room under a keyboard, mm: two navigation bars and a little, at most. */
+        val ROOM = 0.0..24.0
+
         /** The most height the keys may take, mm. */
         fun areaMm(d: DisplayMm): Double = d.heightMm * (if (d.heightMm > d.widthMm) 0.40 else 0.50)
 

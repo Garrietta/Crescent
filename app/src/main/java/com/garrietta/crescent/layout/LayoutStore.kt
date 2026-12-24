@@ -189,7 +189,7 @@ class LayoutStore(private val context: Context) {
 
     /** The free height under the keys that a saved layout was made with, mm, if there is one. */
     fun savedReserve(postureId: String, mode: String, d: DisplayMm?): Double? =
-        load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.optString("sig")?.let { LayoutEngine.reserveOf(it, d?.let(LayoutEngine::areaMm)) }
+        load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.let { roomOf(it, d?.let(LayoutEngine::areaMm)) }
 
     fun profiles(postureId: String): Pair<ThumbProfile?, ThumbProfile?> {
         val o = load(postureId)
@@ -394,6 +394,17 @@ class LayoutStore(private val context: Context) {
                 writer.submit(Runnable {}).get(2, java.util.concurrent.TimeUnit.SECONDS)
             } catch (_: Exception) {
             }
+        }
+
+        /**
+         * The room under a saved layout: written out in full since the redesign, so a layout can go up
+         * and down with a navigation bar for years without creeping; read from its signature before.
+         */
+        fun roomOf(mode: JSONObject, areaMm: Double?): Double? {
+            val sig = mode.optString("sig")
+            val room = mode.optDouble("room")
+            if (room.isFinite() && sig.split("|").getOrNull(4) == String.format(Locale.US, "%.1f", room)) return room
+            return LayoutEngine.reserveOf(sig, areaMm)
         }
 
         fun fromDoubles(a: DoubleArray): JSONArray {

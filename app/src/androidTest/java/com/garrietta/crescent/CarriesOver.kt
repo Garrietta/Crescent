@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -73,6 +74,19 @@ class CarriesOver {
                     e.save()
                     d.same("$label: build 45 would still recognise it", stored.getString("sig"), LayoutStore(ctx).load(posture.id).getJSONObject("modes").getJSONObject(m.name).getString("sig"))
                 }
+                // a navigation bar that comes and goes: above a taller one the keys are held higher, and then come back
+                val e0 = LayoutRepository.engine(ctx, prefs, screen, home)
+                val at = e0.layout.associate { it.slot to it.y }
+                var held = 0.0
+                for (bar in listOf(420, 0, nav, 300, nav)) {
+                    val e = LayoutRepository.engine(ctx, prefs, screen.copy(navPx = bar), home)
+                    held = maxOf(held, e.layout[0].y - at.getValue(e.layout[0].slot))
+                    d.check("${posture.id} above $nav px, then $bar: the keys clear the bar", e.params.yMin >= bar / perMm)
+                    e.save()
+                }
+                val e1 = LayoutRepository.engine(ctx, prefs, screen, home)
+                d.check("${posture.id} above $nav px: the keys were held higher and came back", held > 5 && e1.layout.all { abs(it.y - at.getValue(it.slot)) < 1e-6 }) { "held %.2f mm".format(held) }
+                d.same("${posture.id} above $nav px: and nothing was forgotten", e0.model.stats.size, e1.model.stats.size)
                 d.same("${posture.id}: there is a way back to before the update", "the update", LayoutStore(ctx).undoable(posture.id)?.first)
                 dir.deleteRecursively()
             }

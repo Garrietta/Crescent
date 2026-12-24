@@ -22,20 +22,10 @@ import java.util.concurrent.TimeUnit
 
 /** The glass a keyboard is made for. */
 data class Screen(val posture: Posture, val display: DisplayMm, val widthPx: Int, val originX: Int, val navPx: Int, val density: Float) {
-    /**
-     * Height left free under the keys of a layout made from scratch, mm. A layout that already
-     * exists keeps the height it was made with (LayoutStore.savedReserve), so an update never
-     * moves anybody's keys.
-     */
+    /** Height left free under the keys of a layout made from scratch, mm. One that exists has its own: see [LayoutRepository.reserve]. */
     fun reserveMm(mode: Mode): Double {
         val nav = navPx / display.pxPerMmY.toDouble()
         return if (mode == Mode.SPLIT) 2 * nav + 1.5 else nav + 1.5
-    }
-
-    /** Would a layout made with [reserve] mm under it still clear this screen's navigation bar, without floating? */
-    fun suits(reserve: Double): Boolean {
-        val nav = navPx / display.pxPerMmY.toDouble()
-        return reserve >= nav && reserve <= 2 * nav + 6.0
     }
 
     companion object {
@@ -194,6 +184,8 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
     /** The engine that is already teaching on this keyboard wins over a second copy of it. */
     private fun keep(r: Ready): Ready {
         cache[r.key]?.let { return it }
+        // one copy of a layout learns, and only one: a second, made for another navigation bar, say, would be saved over it
+        cache.values.removeAll { it.screen.posture == r.screen.posture && it.engine.mode == r.engine.mode }
         cache[r.key] = r
         while (cache.size > KEEP) cache.remove(cache.keys.first())
         return r
@@ -268,8 +260,15 @@ class LayoutRepository(private val context: Context, private val prefs: Prefs) {
             return e
         }
 
-        /** The room under the keys: what the saved layout has, as long as it still suits the screen. */
-        fun reserve(store: LayoutStore, s: Screen, mode: Mode): Double =
-            store.savedReserve(s.posture.id, mode.name, s.display)?.takeIf { s.suits(it) } ?: s.reserveMm(mode)
+        /**
+         * The room under the keys. A layout stays where these thumbs know it, whatever the navigation
+         * bar does: some apps hide it for a moment, and before the keyboard's window is up nobody
+         * knows how high it is. Only while the bar would cover the keys are they held above it.
+         */
+        fun reserve(store: LayoutStore, s: Screen, mode: Mode): Double {
+            val own = store.savedReserve(s.posture.id, mode.name, s.display)?.takeIf { it in LayoutEngine.ROOM } ?: return s.reserveMm(mode)
+            val nav = s.navPx / s.display.pxPerMmY.toDouble()
+            return if (own >= nav) own else nav + 1.5
+        }
     }
 }

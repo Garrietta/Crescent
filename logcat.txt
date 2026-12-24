@@ -1,0 +1,62 @@
+12-24 15:32:36.335 D/AndroidRuntime( 2560): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-24 15:32:36.338 I/AndroidRuntime( 2560): Using default boot image
+12-24 15:32:36.339 I/AndroidRuntime( 2560): Leaving lock profiling enabled
+12-24 15:32:36.509 D/AndroidRuntime( 2560): Calling main entry com.android.commands.am.Am
+12-24 15:32:40.902 D/SystemServerTimingAsync(  552): ssm.onUnlockedUser-0_com.android.server.inputmethod.InputMethodManagerService$Lifecycle
+12-24 15:32:40.902 V/SystemServerTimingAsync(  552): ssm.onUnlockedUser-0_com.android.server.inputmethod.InputMethodManagerService$Lifecycle took to complete: 0ms
+12-24 15:32:45.983 D/SystemServerTimingAsync(  552): ssm.onCompletedEventUser-0_{|Unlocked|}_com.android.server.inputmethod.InputMethodManagerService$Lifecycle
+12-24 15:32:45.983 V/SystemServerTimingAsync(  552): ssm.onCompletedEventUser-0_{|Unlocked|}_com.android.server.inputmethod.InputMethodManagerService$Lifecycle took to complete: 0ms
+12-24 15:40:24.144 I/CRESCENT( 2597): FUZZ main done seeds=40 steps=1607 distinct=0 {}
+12-24 15:46:04.201 I/CRESCENT( 2597): FUZZ cover done seeds=40 steps=1401 distinct=0 {}
+12-24 15:46:11.424 I/HUNT    ( 4669): cover mode=ONE_RIGHT size=1248x946 crash=0
+12-24 15:46:13.782 I/HUNT    ( 4681): cover step=1 mode=ONE_LEFT keys=34 size=1248x978 crash=0
+12-24 15:46:19.281 I/HUNT    ( 4727): cover step=2 mode=FULL keys=34 size=1248x925 crash=0
+12-24 15:46:24.799 I/HUNT    ( 4745): cover step=3 mode=ONE_RIGHT keys=34 size=1248x946 crash=0
+12-24 15:46:30.071 I/HUNT    ( 4763): cover step=4 mode=ONE_LEFT keys=34 size=1248x978 crash=0
+12-24 15:46:35.400 I/HUNT    ( 4781): cover step=5 mode=FULL keys=34 size=1248x925 crash=0
+12-24 15:46:39.035 I/HUNT    ( 4798): cover text=Hello hello hello hello hello
+12-24 15:46:45.037 I/HUNT    ( 4864): main mode=SPLIT size=2392x1177 crash=0
+12-24 15:46:47.698 I/HUNT    ( 4876): main step=1 mode=ONE_RIGHT keys=34 size=2392x1097 crash=0
+12-24 15:46:54.127 I/HUNT    ( 4894): main step=2 mode=ONE_LEFT keys=34 size=2392x1147 crash=0
+12-24 15:47:00.244 I/HUNT    ( 4912): main step=3 mode=FULL keys=34 size=2392x856 crash=0
+12-24 15:47:05.872 I/HUNT    ( 4931): main step=4 mode=SPLIT keys=36 size=2392x1177 crash=0
+12-24 15:47:12.444 I/HUNT    ( 4949): main step=5 mode=ONE_RIGHT keys=34 size=2392x1092 crash=0
+12-24 15:47:16.808 I/HUNT    ( 4966): main text=Hello hello hello hello hello
+12-24 15:47:23.029 I/HUNT    ( 5021): coverCal mode=FULL size=1248x866 crash=0
+12-24 15:47:24.894 I/HUNT    ( 5033): coverCal step=1 mode=ONE_RIGHT keys=34 size=1248x1046 crash=0
+12-24 15:47:29.774 I/HUNT    ( 5052): coverCal step=2 mode=ONE_LEFT keys=34 size=1248x1033 crash=0
+12-24 15:47:34.790 I/HUNT    ( 5071): coverCal step=3 mode=FULL keys=34 size=1248x866 crash=0
+12-24 15:47:39.933 I/HUNT    ( 5089): coverCal step=4 mode=ONE_RIGHT keys=34 size=1248x1046 crash=0
+12-24 15:47:44.712 I/HUNT    ( 5107): coverCal step=5 mode=ONE_LEFT keys=34 size=1248x1033 crash=0
+12-24 15:47:48.274 I/HUNT    ( 5124): coverCal text=Hello hello hello hello hello
+12-24 15:47:54.459 I/HUNT    ( 5179): mainCal mode=ONE_RIGHT size=2392x1147 crash=0
+12-24 15:47:56.389 I/HUNT    ( 5191): mainCal step=1 mode=ONE_LEFT keys=34 size=2392x1098 crash=0
+12-24 15:48:01.790 I/HUNT    ( 5210): mainCal step=2 mode=FULL keys=34 size=2392x856 crash=0
+12-24 15:48:07.441 I/HUNT    ( 5228): mainCal step=3 mode=SPLIT keys=37 size=2392x1156 crash=0
+12-24 15:48:12.880 I/HUNT    ( 5246): mainCal step=4 mode=ONE_RIGHT keys=34 size=2392x1147 crash=0
+12-24 15:48:18.502 I/HUNT    ( 5264): mainCal step=5 mode=ONE_LEFT keys=34 size=2392x1098 crash=0
+12-24 15:48:22.674 I/HUNT    ( 5281): mainCal text=Hello hello hello hello hello
+12-24 15:48:29.249 I/HUNT    ( 5327): mainFreeform mode=ONE_LEFT size=2392x1098 crash=0
+12-24 15:48:31.175 I/HUNT    ( 5339): mainFreeform step=1 mode=FULL keys=34 size=2392x856 crash=0
+12-24 15:48:37.926 I/HUNT    ( 5357): mainFreeform step=2 mode=SPLIT keys=37 size=2392x1156 crash=0
+12-24 15:48:44.846 I/HUNT    ( 5375): mainFreeform step=3 mode=ONE_RIGHT keys=34 size=2392x1147 crash=0
+12-24 15:48:51.695 I/HUNT    ( 5394): mainFreeform step=4 mode=ONE_LEFT keys=34 size=2392x1098 crash=0
+12-24 15:48:57.425 I/HUNT    ( 5413): mainFreeform step=5 mode=FULL keys=34 size=2392x856 crash=0
+12-24 15:49:02.691 I/HUNT    ( 5430): mainFreeform text=Hello hello hello hello hello
+12-24 15:49:09.584 I/VITALS  ( 2597): main open#0 visible=205ms busy=1277ms worst=678ms
+12-24 15:49:11.229 I/VITALS  ( 2597): main open#1 visible=3ms busy=92ms worst=72ms
+12-24 15:49:12.846 I/VITALS  ( 2597): main open#2 visible=15ms busy=176ms worst=155ms
+12-24 15:49:14.473 I/VITALS  ( 2597): main open#3 visible=22ms busy=55ms worst=30ms
+12-24 15:51:50.530 I/VITALS  ( 2597): main typing keys=190 busy/key=514.38ms worst=347.0ms p99msg=205.4ms tapToText p50=339ms p95=610ms alloc/key=152.2KB
+12-24 15:51:50.842 I/VITALS  ( 2597): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 15:51:58.187 I/VITALS  ( 2597): main layoutSwitch worst=407/368/164/192ms busy=1187/1048/508/533ms
+12-24 15:51:58.201 I/VITALS  ( 2597): main pss=94MB java=38444KB native=27300KB graphics=0KB height=876
+12-24 15:52:04.673 I/VITALS  ( 2597): cover open#0 visible=645ms busy=1451ms worst=435ms
+12-24 15:52:06.394 I/VITALS  ( 2597): cover open#1 visible=119ms busy=138ms worst=114ms
+12-24 15:52:08.146 I/VITALS  ( 2597): cover open#2 visible=151ms busy=142ms worst=127ms
+12-24 15:52:09.870 I/VITALS  ( 2597): cover open#3 visible=123ms busy=128ms worst=109ms
+12-24 15:54:17.108 I/VITALS  ( 2597): cover typing keys=190 busy/key=414.31ms worst=285.5ms p99msg=155.0ms tapToText p50=306ms p95=408ms alloc/key=166.4KB
+12-24 15:54:17.197 I/VITALS  ( 2597): cover text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-24 15:54:22.634 I/VITALS  ( 2597): cover layoutSwitch worst=131/142/134/119ms busy=361/395/379/307ms
+12-24 15:54:22.648 I/VITALS  ( 2597): cover pss=83MB java=27844KB native=27432KB graphics=0KB height=867
+12-24 15:54:23.396 I/AndroidRuntime( 2560): VM exiting with result code 0.

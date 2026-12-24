@@ -153,6 +153,30 @@ public final class LayoutSolver {
         return out;
     }
 
+    /**
+     * The same keys spread or drawn in by (sx, sy) about the centre of their half, each key's size
+     * scaled with them: where a saved layout starts from when the key size has changed since.
+     * Returns new keys ({@link Placed#w} and {@link Placed#h} are final; nothing may write to them).
+     */
+    public static Placed[] scaledAboutHalves(Placed[] keys, double sx, double sy) {
+        java.util.Map<Integer, double[]> mid = new java.util.HashMap<>();
+        for (Placed q : keys) {
+            double[] m = mid.computeIfAbsent(q.cluster, k -> new double[3]);
+            m[0] += q.x;
+            m[1] += q.y;
+            m[2]++;
+        }
+        Placed[] out = new Placed[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            Placed q = keys[i];
+            double[] m = mid.get(q.cluster);
+            double mx = m[0] / m[2], my = m[1] / m[2];
+            out[i] = new Placed(q.slot, mx + (q.x - mx) * sx, my + (q.y - my) * sy, q.rot,
+                    q.w * sx, q.h * sy, q.cluster, q.row, q.gx);
+        }
+        return out;
+    }
+
     /** Whether any key is new, gone, or on the other half in {@code fresh} compared with {@code old}. */
     public static boolean splitChanged(Placed[] fresh, Placed[] old) {
         if (old == null || fresh.length != old.length) return true;

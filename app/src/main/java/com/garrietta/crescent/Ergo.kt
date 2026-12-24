@@ -507,29 +507,6 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
     private var refit = false
     private var savedPitch: DoubleArray? = null
 
-    /** Keys spread or drawn in by (sx, sy) about the centre of their half, as a warm start for a new key size. */
-    private fun scaledAboutHalves(keys: Array<Placed>, sx: Double, sy: Double): Array<Placed> {
-        val cx = HashMap<Int, Double>()
-        val cy = HashMap<Int, Double>()
-        val n = HashMap<Int, Int>()
-        for (q in keys) {
-            cx[q.cluster] = (cx[q.cluster] ?: 0.0) + q.x
-            cy[q.cluster] = (cy[q.cluster] ?: 0.0) + q.y
-            n[q.cluster] = (n[q.cluster] ?: 0) + 1
-        }
-        return keys.map { q ->
-            val m = n[q.cluster] ?: 1
-            val mx = (cx[q.cluster] ?: q.x) / m
-            val my = (cy[q.cluster] ?: q.y) / m
-            q.copy().also {
-                it.x = mx + (q.x - mx) * sx
-                it.y = my + (q.y - my) * sy
-                it.w = q.w * sx
-                it.h = q.h * sy
-            }
-        }.toTypedArray()
-    }
-
     private fun loadModeData() {
         refit = false
         savedPitch = null
@@ -584,7 +561,7 @@ class ErgoEngine(private val context: Context, private val prefs: Prefs) {
             // on their half start where they were (touches keep their place, learning kept); a
             // letter that changed halves (or a new second key) starts where a fresh fit puts it
             val sp = savedPitch
-            val scaled = if (sp == null) restored else scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
+            val scaled = if (sp == null) restored else LayoutSolver.scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
             val fl = if (model.fieldL.samples() > 50) model.fieldL else null
             val fr = if (model.fieldR.samples() > 50) model.fieldR else null
             val fresh = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null, null)

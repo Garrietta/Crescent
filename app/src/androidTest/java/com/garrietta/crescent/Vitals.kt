@@ -55,6 +55,34 @@ class Vitals {
         fun worst() = synchronized(ms) { ms.maxOrNull() ?: 0.0 }
     }
 
+    /** Where the main thread is, looked at every few milliseconds: which of our own steps a slow opening is spent in. */
+    private inner class Watch : Thread("watch") {
+        private val seen = HashMap<String, Int>()
+        private var looks = 0
+        @Volatile var on = true
+
+        override fun run() {
+            val who = Looper.getMainLooper().thread
+            while (on) {
+                val st = who.stackTrace
+                if (st.isNotEmpty() && !(st[0].className == "android.os.MessageQueue" && st[0].methodName == "nativePollOnce")) {
+                    looks++
+                    val ours = st.filter { it.className.startsWith("com.garrietta.crescent") }.map { it.className.substringAfterLast('.').substringBefore('$') + "." + it.methodName }
+                    val top = st[0].className.substringAfterLast('.') + "." + st[0].methodName
+                    val path = if (ours.isEmpty()) "android: " + (st.firstOrNull { f -> f.methodName in ANDROID_STEPS }?.methodName ?: top) else (ours.takeLast(1) + ours.take(2).reversed()).distinct().joinToString(" > ") + " [" + top + "]"
+                    seen[path] = (seen[path] ?: 0) + 1
+                }
+                sleep(3)
+            }
+        }
+
+        fun tell(label: String) {
+            on = false
+            join()
+            for ((k, n) in seen.entries.sortedByDescending { it.value }.take(16)) out("$label %3d%% of %d looks: %s".format(100 * n / maxOf(1, looks), looks, k))
+        }
+    }
+
     private fun measured(f: () -> Unit): Busy {
         val b = Busy()
         onMain { Looper.getMainLooper().setMessageLogging(b) }
@@ -102,8 +130,11 @@ class Vitals {
 
     private fun out(s: String) = android.util.Log.i("VITALS", s)
 
-    private fun run(label: String, w: Int, h: Int) {
-        sh("wm size ${w}x$h"); sh("wm density 420"); SystemClock.sleep(2500)
+    /** [w] = 0 leaves the screen as it is. */
+    internal fun run(label: String, w: Int, h: Int) {
+        if (w > 0) {
+            sh("wm size ${w}x$h"); sh("wm density 420"); SystemClock.sleep(2500)
+        }
         sh("ime enable com.garrietta.crescent/.CrescentIME")
         sh("ime set com.garrietta.crescent/.CrescentIME")
         val act = inst.startActivitySync(Intent(ctx, LabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LabActivity
@@ -115,6 +146,7 @@ class Vitals {
         for (k in 0 until 4) {
             val t0 = SystemClock.uptimeMillis()
             var shown = 0L
+            val watch = if (k == 0) Watch().apply { start() } else null
             val b = measured {
                 onMain { field.requestFocus(); imm.showSoftInput(field, 0) }
                 board()
@@ -122,6 +154,7 @@ class Vitals {
                 SystemClock.sleep(900)
             }
             out("$label open#$k visible=${shown}ms busy=%.0fms worst=%.0fms".format(b.total(), b.worst()))
+            watch?.tell("$label open#0")
             if (k < 3) { onMain { imm.hideSoftInputFromWindow(field.windowToken, 0) }; SystemClock.sleep(700) }
         }
 
@@ -159,13 +192,21 @@ class Vitals {
         val alloc = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a0
         out("$label typing keys=$n busy/key=%.2fms worst=%.1fms p99msg=%.1fms tapToText p50=%.0fms p95=%.0fms alloc/key=%.1fKB".format(
             b.total() / n, b.worst(), pct(b.ms, 0.99), pct(lat, 0.5), pct(lat, 0.95), alloc / 1024.0 / n))
+        // once more with nothing watching: the watching makes garbage of its own
+        val a1 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+        var quiet = 0
+        for (c in text) spots[c]?.let { tap(it[0], it[1], 24); SystemClock.sleep(60); quiet++ }
+        out("$label garbage/key=%.1fKB, the app typed into included".format((Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a1) / 1024.0 / quiet))
         out("$label text=" + onMain { field.text.toString().takeLast(100).replace('\n', '|') })
 
         // changing layout
         val bs = ArrayList<Busy>()
         for (k in 0 until 4) {
-            val m = onMain { VitalsProbe.layoutButton(boardNow()) } ?: break
-            bs.add(measured { tap(m[0], m[1]); SystemClock.sleep(1100) })
+            var ok = false
+            val watch = if (k == 0) Watch().apply { start() } else null
+            bs.add(measured { onMain { ok = VitalsProbe.nextLayout(boardNow()) }; SystemClock.sleep(1100) })
+            watch?.tell("$label layoutSwitch#0")
+            if (!ok) break
         }
         if (bs.isNotEmpty()) out("$label layoutSwitch worst=" + bs.joinToString("/") { "%.0f".format(it.worst()) } + "ms busy=" + bs.joinToString("/") { "%.0f".format(it.total()) } + "ms")
 
@@ -178,6 +219,10 @@ class Vitals {
         SystemClock.sleep(600)
     }
 
+    private companion object {
+        val ANDROID_STEPS = setOf("performMeasure", "performLayout", "performDraw", "inflate", "setView", "relayoutWindow", "handleCreateService", "attach", "show", "startInputOrWindowGainedFocus")
+    }
+
     private fun boardNow(): View = WindowInspector.getGlobalWindowViews().firstNotNullOf { find(it, "KeyboardView") }
 
     @Test fun cover() = run("cover", 1248, 1972)
@@ -185,4 +230,10 @@ class Vitals {
         run("main", 2392, 1804)
         sh("wm size reset"); sh("wm density reset")
     }
+}
+
+/** The same on a real phone, folded or unfolded as it is held: see docs/redesign/VERIFY.md. */
+@RunWith(AndroidJUnit4::class)
+class VitalsHere {
+    @Test fun here() = Vitals().run("here", 0, 0)
 }

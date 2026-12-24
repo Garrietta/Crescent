@@ -25,4 +25,11 @@ object VitalsProbe {
         v.getLocationOnScreen(loc)
         return floatArrayOf(loc[0] + r.centerX(), loc[1] + r.centerY())
     }
+
+    /** Changes layout the way the button does. */
+    fun nextLayout(v: View): Boolean {
+        val ime = generateSequence(v.context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<CrescentIME>().firstOrNull() ?: return false
+        CrescentIME::class.java.getDeclaredMethod("cycleMode").apply { isAccessible = true }.invoke(ime)
+        return true
+    }
 }

@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Crescent" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:colorPrimary">@color/panel</item>
-        <item name="android:colorPrimaryDark">@color/bg</item>
-        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/live_night</item>
+        <item name="android:colorPrimary">@color/window_night</item>
+        <item name="android:windowBackground">@color/window_night</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 
-    <style name="Theme.Crescent.Fullscreen">
+    <!-- The same by day: chosen when the app starts, from its own theme setting. -->
+    <style name="Theme.Crescent.Day" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/live_day</item>
+        <item name="android:colorPrimary">@color/window_day</item>
+        <item name="android:windowBackground">@color/window_day</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
-        <item name="android:windowFullscreen">true</item>
     </style>
 </resources>

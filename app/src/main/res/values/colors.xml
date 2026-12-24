@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF101114</color>
-    <color name="panel">#FF1A1A1E</color>
-    <color name="accent">#FFF26B3A</color>
-    <color name="icon_bg">#FF17171B</color>
+    <!-- Only what Android draws before the app does: its window while it starts. Everything else comes from design/Palette.kt. -->
+    <color name="window_night">#FF121829</color>
+    <color name="window_day">#FFF5F6F9</color>
+    <color name="live_night">#FFA6C0FF</color>
+    <color name="live_day">#FF2857C8</color>
 </resources>

@@ -1,0 +1,247 @@
+package com.garrietta.crescent
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.RectF
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.view.inspector.WindowInspector
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.platform.app.InstrumentationRegistry
+import com.garrietta.crescent.keyboard.KeyKind
+import com.garrietta.crescent.keyboard.KeyboardDeck
+import com.garrietta.crescent.keyboard.SceneKey
+import com.garrietta.crescent.lab.LabActivity
+
+/** A person with a phone: folds it, opens fields, puts thumbs on keys, looks at the screen. Nothing here reaches past the glass except to look. */
+class Driver {
+    val inst = InstrumentationRegistry.getInstrumentation()
+    private val ui = inst.uiAutomation
+    val ctx: Context get() = inst.targetContext
+    private val wrong = ArrayList<String>()
+
+    fun sh(cmd: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd)).bufferedReader().readText().trim()
+
+    fun pause(ms: Long) = SystemClock.sleep(ms)
+
+    fun <T> onMain(f: () -> T): T {
+        var r: Result<T>? = null
+        inst.runOnMainSync { r = runCatching(f) }
+        return r!!.getOrThrow()
+    }
+
+    fun log(s: String) = Log.i("CRESCENT", s)
+
+    /** Notes what is wrong and goes on, so one run finds everything there is to find. */
+    fun check(what: String, ok: Boolean, detail: () -> String = { "" }) {
+        val d = if (ok) "" else detail()
+        log((if (ok) "ok    " else "WRONG ") + what + if (d.isEmpty()) "" else ": $d")
+        if (!ok) wrong.add(if (d.isEmpty()) what else "$what: $d")
+    }
+
+    fun <T> same(what: String, want: T, got: T) = check(what, want == got) { "wanted <$want>, got <$got>" }
+
+    fun finish() {
+        val crash = CrashLog.read(ctx)
+        if (crash.isNotBlank()) {
+            crash.lineSequence().take(40).forEach { Log.e("CRESCENT", "REPORT $it") }
+            wrong.add("a crash report was written: " + (crash.lineSequence().firstOrNull() ?: ""))
+        }
+        CrashLog.clear(ctx)
+        if (wrong.isNotEmpty()) throw AssertionError(wrong.joinToString("\n"))
+    }
+
+    fun until(ms: Long = 6000, f: () -> Boolean): Boolean {
+        val end = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < end) {
+            if (onMain(f)) return true
+            SystemClock.sleep(40)
+        }
+        return onMain(f)
+    }
+
+    fun shot(name: String) {
+        pause(300)
+        sh("screencap -p /data/local/tmp/shots/$name.png")
+    }
+
+    // ------------------------------------------------------------------ the phone
+
+    fun screen(w: Int, h: Int) {
+        sh("wm size ${w}x$h")
+        sh("wm density 420")
+        pause(2500)
+    }
+
+    fun folded() = screen(1248, 1972)
+    fun unfolded() = screen(2392, 1804)
+    fun reset() { sh("wm size reset"); sh("wm density reset") }
+
+    fun choose() {
+        sh("ime enable com.garrietta.crescent/.CrescentIME")
+        sh("ime set com.garrietta.crescent/.CrescentIME")
+        CrashLog.clear(ctx)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Activity> open(cls: Class<T>): T =
+        inst.startActivitySync(Intent(ctx, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as T
+
+    fun lab(): LabActivity = open(LabActivity::class.java).also { pause(700) }
+
+    fun focus(a: LabActivity, name: String): EditText {
+        val f = a.fields.getValue(name)
+        onMain {
+            f.setText("")
+            f.requestFocus()
+            a.getSystemService(InputMethodManager::class.java)!!.showSoftInput(f, 0)
+        }
+        settled()
+        return f
+    }
+
+    // ------------------------------------------------------------------ the keyboard
+
+    private fun findDeck(v: View): KeyboardDeck? {
+        if (v is KeyboardDeck) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findDeck(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    fun deckNow(): KeyboardDeck? = WindowInspector.getGlobalWindowViews().mapNotNull { findDeck(it) }.lastOrNull { it.isShown && it.height > 0 && it.scene != null }
+
+    fun deck(): KeyboardDeck {
+        check("a keyboard is up", until(12000) { deckNow() != null })
+        return onMain { deckNow() } ?: error("no keyboard")
+    }
+
+    /** Up, laid out, and done moving. */
+    fun settled(): KeyboardDeck {
+        val d = deck()
+        var last = -1
+        until(6000) {
+            val y = IntArray(2).also { d.getLocationOnScreen(it) }[1]
+            val same = y == last && !d.isLayoutRequested
+            last = y
+            same
+        }
+        pause(250)
+        return d
+    }
+
+    private fun screenOf(v: View, x: Float, y: Float): FloatArray {
+        val at = IntArray(2)
+        v.getLocationOnScreen(at)
+        return floatArrayOf(at[0] + x, at[1] + y)
+    }
+
+    fun key(which: (SceneKey) -> Boolean): FloatArray? = onMain {
+        val d = deckNow() ?: return@onMain null
+        d.scene?.keys?.firstOrNull(which)?.let { screenOf(d.keys, it.cx, it.cy) }
+    }
+
+    fun key(kind: KeyKind): FloatArray = key { it.cap.kind == kind } ?: error("no $kind key")
+    fun char(c: Char): FloatArray? = if (c == ' ') key(KeyKind.SPACE) else key { it.cap.kind == KeyKind.CHAR && it.cap.label.equals(c.toString(), true) }
+
+    /** A part of the word line, by its private name: MOON, MIC, WORD (by [index], left to right), CLIP. */
+    fun spot(what: String, index: Int = 0): FloatArray? = onMain {
+        val l = deckNow()?.line ?: return@onMain null
+        val list = l.javaClass.getDeclaredField("spots").apply { isAccessible = true }.get(l) as List<*>
+        val s = list.filter { it!!.javaClass.getDeclaredField("what").apply { isAccessible = true }.get(it).toString() == what }
+            .map { it!!.javaClass.getDeclaredField("r").apply { isAccessible = true }.get(it) as RectF }.sortedBy { it.left }.getOrNull(index)
+        s?.let { screenOf(l, it.centerX(), it.centerY()) }
+    }
+
+    /** The word on the line that says [s]. */
+    fun word(s: String): FloatArray? = onMain {
+        val l = deckNow()?.line ?: return@onMain null
+        fun get(o: Any, name: String): Any? = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o)
+        val i = (get(l, "words") as com.garrietta.crescent.suggest.Suggestions).items.indexOfFirst { it.text.equals(s, true) }
+        val hit = (get(l, "spots") as List<*>).firstOrNull { get(it!!, "what").toString() == "WORD" && get(it, "index") == i } ?: return@onMain null
+        (get(hit, "r") as RectF).let { screenOf(l, it.centerX(), it.centerY()) }
+    }
+
+    fun words(): List<String> = onMain {
+        val l = deckNow()?.line ?: return@onMain emptyList()
+        (l.javaClass.getDeclaredField("words").apply { isAccessible = true }.get(l) as com.garrietta.crescent.suggest.Suggestions).items.map { it.text }
+    }
+
+    fun notice(): String? = onMain { deckNow()?.line?.let { l -> l.javaClass.getDeclaredField("notice").apply { isAccessible = true }.get(l) as String? } }
+
+    // ------------------------------------------------------------------ thumbs
+
+    private fun send(down: Long, action: Int, x: Float, y: Float) {
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        e.source = InputDevice.SOURCE_TOUCHSCREEN
+        ui.injectInputEvent(e, true)
+        e.recycle()
+    }
+
+    fun tap(p: FloatArray?, hold: Long = 40) {
+        if (p == null) return check("something to touch", false)
+        val t = SystemClock.uptimeMillis()
+        send(t, MotionEvent.ACTION_DOWN, p[0], p[1])
+        SystemClock.sleep(hold)
+        send(t, MotionEvent.ACTION_UP, p[0], p[1])
+        SystemClock.sleep(30)
+    }
+
+    /** Down, wait, along the points, a look at what is showing, up. */
+    fun slide(points: List<FloatArray>, first: Long = 20, each: Long = 12, last: Long = 60, before: () -> Unit = {}) {
+        val t = SystemClock.uptimeMillis()
+        send(t, MotionEvent.ACTION_DOWN, points[0][0], points[0][1])
+        SystemClock.sleep(first)
+        for (i in 1 until points.size) {
+            val n = 6
+            for (k in 1..n) {
+                val f = k / n.toFloat()
+                send(t, MotionEvent.ACTION_MOVE, points[i - 1][0] + (points[i][0] - points[i - 1][0]) * f, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * f)
+                SystemClock.sleep(each)
+            }
+        }
+        SystemClock.sleep(last)
+        before()
+        send(t, MotionEvent.ACTION_UP, points.last()[0], points.last()[1])
+        SystemClock.sleep(60)
+    }
+
+    fun type(s: String, gap: Long = 45) {
+        for (c in s) {
+            tap(char(c))
+            SystemClock.sleep(gap)
+        }
+        pause(250)
+    }
+
+    fun text(f: EditText): String = onMain { f.text.toString() }
+    fun clear(f: EditText) { onMain { f.setText("") }; pause(250) }
+
+    // ------------------------------------------------------------------ the app's own pages
+
+    private fun labelled(v: View, s: String): View? {
+        if (!v.isShown) return null
+        if (v is TextView && v.text.toString() == s || v.contentDescription?.toString() == s) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) labelled(v.getChildAt(i), s)?.let { return it }
+        return null
+    }
+
+    fun seen(a: Activity, s: String): Boolean = onMain { labelled(a.window.decorView, s) != null }
+
+    /** Touches the thing on a page that says [s], scrolling to it first. */
+    fun press(a: Activity, s: String) {
+        val v = onMain { labelled(a.window.decorView, s) } ?: return check("“$s” is on the page", false)
+        onMain { v.requestRectangleOnScreen(android.graphics.Rect(0, 0, v.width, v.height + 60), true) }
+        pause(250)
+        tap(onMain { screenOf(v, v.width / 2f, v.height / 2f) })
+        pause(500)
+    }
+}

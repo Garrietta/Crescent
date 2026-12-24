@@ -61,7 +61,10 @@ class Request(
  */
 class Language(private val context: Context, private val prefs: Prefs) {
 
-    private class Data(val dict: WordDict, val corrector: Corrector, val letters: NextLetter, val swipes: SwipeDecoder, val names: Map<String, String>)
+    private class Data(val words: Lexicon, val corrector: Corrector, val letters: NextLetter, val swipes: SwipeDecoder) {
+        val dict: WordDict get() = words.dict
+        val names: Map<String, String> get() = words.names
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { r ->
@@ -84,13 +87,11 @@ class Language(private val context: Context, private val prefs: Prefs) {
 
     fun load(done: () -> Unit) = run {
         try {
+            val words = Lexicon.of(context)
             val letters = LetterModel(asset("lm3.bin"))
-            val dict = WordDict.parse(String(asset("words.txt"), Charsets.UTF_8))
-            val names = HashMap<String, String>()
-            for (l in String(asset("names.txt"), Charsets.UTF_8).lineSequence()) if (l.isNotBlank() && !l.startsWith("#")) names[l.lowercase()] = l
-            val corrector = Corrector(dict)
+            val corrector = Corrector(words.dict)
             neighbours?.let { corrector.setNeighbours(it) }
-            data = Data(dict, corrector, NextLetter(dict, letters), SwipeDecoder(dict), names)
+            data = Data(words, corrector, NextLetter(words.dict, letters), SwipeDecoder(words.dict))
             main.post(done)
             phraseLock.lock()
             try {

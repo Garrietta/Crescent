@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.garrietta.crescent.CrashLog
+import com.garrietta.crescent.R
 import com.garrietta.crescent.data.Prefs
 import com.garrietta.crescent.design.Hue
 import com.garrietta.crescent.design.Motion
@@ -39,8 +40,11 @@ abstract class PageActivity : Activity(), Host {
     override fun onCreate(state: Bundle?) {
         CrashLog.install(this)
         prefs = Prefs(this)
-        if (!Theme.from(this, prefs).palette.dark) setTheme(android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        val look = if (Theme.from(this, prefs).palette.dark) R.style.Theme_Crescent else R.style.Theme_Crescent_Day
+        setTheme(look)
         super.onCreate(state)
+        // Android shows its own window while the app starts: the next time in the right colour
+        splashScreen.setSplashScreenTheme(look)
         window.setDecorFitsSystemWindows(false)
         @Suppress("DEPRECATION")
         window.navigationBarColor = 0

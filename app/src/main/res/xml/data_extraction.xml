@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    To the cloud: what was learned and the settings, only when the backup is encrypted with the
+    screen lock. Never the API keys (they are in crescent.xml; data/SettingsBackup.kt sends a copy
+    of the settings without them) and never the clipboard. To a new phone directly: everything but
+    the clipboard.
+-->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="sharedpref" path="crescent.xml" />
+        <exclude domain="sharedpref" path="clips.xml" />
+        <exclude domain="file" path="crash_log.txt" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="clips.xml" />
+        <exclude domain="file" path="crash_log.txt" />
+    </device-transfer>
+</data-extraction-rules>

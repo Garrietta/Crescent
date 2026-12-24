@@ -938,7 +938,10 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
             Dictation.State.WORKING -> l.setVoice(WordLineView.Voice.WORKING, voiceLine)
             Dictation.State.ERROR -> {
                 l.setVoice(WordLineView.Voice.OFF, "")
-                say(line ?: "Voice didn't work", WordLineView.Tone.BAD, 4000)
+                val why = line ?: "Voice didn't work"
+                // what was said is still there: one touch sends it again
+                if (dictation.canRetry) say("$why. Try again", WordLineView.Tone.BAD, 12000) { dictation.retry() }
+                else say(why, WordLineView.Tone.BAD, 4000)
             }
             Dictation.State.IDLE -> {
                 l.setVoice(WordLineView.Voice.OFF, "")

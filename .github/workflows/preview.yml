@@ -1,0 +1,60 @@
+name: Preview APK
+
+# Builds a branch under review as its own release, "preview". The app's updater never looks there.
+on:
+  push:
+    branches: [redesign]
+    paths-ignore: ['docs/**', 'design/**', '*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CRESCENT_PREVIEW: '1'
+  # The build of main this preview sits on. The same number, so the preview installs over that
+  # build, that build installs back over the preview, and the next build of main over either.
+  CRESCENT_BUILD: '45'
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
+      - name: Build
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Check the APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Crescent-preview.apk
+          python3 tools/check_apk.py Crescent-preview.apk "$CRESCENT_BUILD"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Crescent-preview
+          path: Crescent-preview.apk
+
+      # only once it has been through the emulator: the commit that asks for it says so
+      - name: Publish to the "preview" release
+        if: startsWith(github.event.head_commit.message, 'Preview')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: "Preview of the ${{ github.ref_name }} branch. Installs over build ${{ env.CRESCENT_BUILD }}, and build ${{ env.CRESCENT_BUILD }} installs back over it."
+        run: bash tools/publish.sh preview Crescent-preview.apk "Crescent preview"

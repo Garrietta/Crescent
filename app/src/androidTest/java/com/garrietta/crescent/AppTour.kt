@@ -1,0 +1,135 @@
+package com.garrietta.crescent
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.garrietta.crescent.data.Prefs
+import com.garrietta.crescent.layout.LayoutStore
+import com.garrietta.crescent.layout.Posture
+import com.garrietta.crescent.settings.Part
+import org.junit.After
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** The app's own screens: the map of settings, a whole typing test, and a measurement of both thumbs. */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class AppTour {
+    private val d = Driver()
+    private val dp get() = d.ctx.resources.displayMetrics.density
+
+    @Before fun ready() {
+        d.choose()
+        Prefs(d.ctx).apply { markSeen("arc"); autoUpdateCheck = false; theme = "dark"; updateAvailableBuild = 0 }
+    }
+
+    @After fun put() = d.reset()
+
+    private fun settings(label: String) {
+        val a = d.open(SettingsActivity::class.java)
+        d.pause(1500)
+        d.shot("app_${label}_home")
+        for (p in Part.entries) {
+            if (!d.seen(a, "Touch the part you want to change")) d.press(a, "Back")
+            d.press(a, p.title)
+            d.pause(500)
+            d.check("$label: ${p.title} opens", d.seen(a, "Back"))
+            d.shot("app_${label}_${p.name.lowercase()}")
+            d.press(a, "Back")
+        }
+        // the picture of the keyboard is the way in
+        val deck = d.onMain { d.deckNow() }
+        d.check("$label: the keyboard is on the page", deck != null)
+        d.tap(d.char(' '))
+        d.pause(500)
+        d.check("$label: touching space opens Space and delete", d.seen(a, "Tools on the arc"))
+        d.press(a, "Back")
+        d.press(a, "Search settings")
+        d.pause(900)
+        d.type("dark")
+        d.pause(500)
+        d.shot("app_${label}_search")
+        d.check("$label: “dark” finds the theme", d.seen(a, "Theme"))
+        d.press(a, "Theme")
+        d.pause(700)
+        d.press(a, "Day")
+        d.pause(900)
+        d.same("$label: the theme is day", "light", Prefs(d.ctx).theme)
+        d.shot("app_${label}_keys_day")
+        d.onMain { a.finish() }
+        Prefs(d.ctx).theme = "dark"
+    }
+
+    @Test fun a_settingsFolded() { d.folded(); settings("cover"); d.finish() }
+    @Test fun a_settingsUnfolded() { d.unfolded(); settings("main"); d.finish() }
+
+    /** Sweeps an arc round a pivot in the corner, as a thumb does. */
+    private fun sweep(right: Boolean, radiusMm: Double, w: Int, h: Int) {
+        val px = 420 / 25.4
+        val cx = if (right) w + 4 * px else -4 * px
+        val cy = h - 6 * px
+        val pts = (0..14).map { i ->
+            val a = Math.toRadians(8.0 + 74.0 * i / 14)
+            floatArrayOf((cx + (if (right) -1 else 1) * cos(a) * radiusMm * px).toFloat(), (cy - sin(a) * radiusMm * px).toFloat())
+        }.map { floatArrayOf(it[0].coerceIn(3f, w - 3f), it[1].coerceIn(3f, h - 3f)) }
+        d.slide(pts, each = 5)
+        d.pause(250)
+    }
+
+    @Test fun b_measure() {
+        d.folded()
+        val a = d.open(SetupActivity::class.java)
+        d.pause(1200)
+        d.shot("measure_hello")
+        d.press(a, "Start")
+        val w = 1248
+        val h = 1972
+        for (right in listOf(true, false)) {
+            sweep(right, 62.0, w, h)
+            if (right) d.shot("measure_sweep")
+            sweep(right, 60.0, w, h)
+            sweep(right, 26.0, w, h)
+            repeat(3) { d.tap(floatArrayOf(if (right) w - 28f * 16.5f else 28f * 16.5f, h - 34f * 16.5f)); d.pause(150) }
+        }
+        d.check("the fit is worked out", d.until(8000) { true } && run { d.pause(1500); d.seen(a, "Your fit") })
+        d.shot("measure_result")
+        d.press(a, "Keep it")
+        d.pause(1200)
+        d.check("the measurements are saved", d.onMain { LayoutStore(d.ctx).isCalibrated(Posture.current(d.ctx).id) })
+        d.finish()
+    }
+
+    @Test fun c_typingTest() {
+        d.folded()
+        val a = d.open(TrainActivity::class.java)
+        d.settled()
+        d.pause(1500)
+        d.shot("test_typing")
+        var lines = 0
+        while (lines < 9 && !d.seen(a, "Finish now").not()) {
+            val line = d.onMain { target(a) } ?: break
+            d.type(line, 25)
+            d.pause(900)
+            lines++
+        }
+        d.check("eight lines were typed", lines >= 8) { "$lines" }
+        d.pause(3000)
+        d.shot("test_results")
+        d.check("the results are up", d.seen(a, "What it would change"))
+        d.press(a, "Make these changes")
+        d.pause(3000)
+        d.shot("test_applied")
+        d.check("the changes are made", d.seen(a, "Done"))
+        d.same("the test is kept", 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
+        d.onMain { a.finish() }
+        d.finish()
+    }
+
+    private fun target(a: TrainActivity): String? {
+        val f = TrainActivity::class.java.getDeclaredField("target").apply { isAccessible = true }
+        return (f.get(a) as? android.widget.TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
+    }
+}

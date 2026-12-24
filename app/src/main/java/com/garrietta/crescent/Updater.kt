@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /** The parts of the update check with no Android in them (unit-tested). */
 object UpdateCheck {
@@ -53,6 +54,8 @@ object Updater {
         val size: Long,
         val publishedAt: String,
         val notes: String,
+        /** SHA-256 of the file as GitHub received it; "" from a server that doesn't say. */
+        val sha256: String = "",
     )
 
     fun installedBuild(ctx: Context): Long = try {
@@ -81,7 +84,7 @@ object Updater {
                 val name = a.optString("name")
                 val build = UpdateCheck.buildOf(name) ?: continue
                 return Release(build, a.optString("browser_download_url"), name, a.optLong("size", -1L),
-                    o.optString("published_at"), o.optString("body"))
+                    o.optString("published_at"), o.optString("body"), a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 } ?: "")
             }
             throw IOException("The release has no Crescent APK")
         } finally {
@@ -101,10 +104,11 @@ object Updater {
             c.readTimeout = 30000
             c.instanceFollowRedirects = true
             c.setRequestProperty("User-Agent", "Crescent-keyboard")
-            if (c.responseCode !in 200..299) throw IOException("Download failed (${c.responseCode})")
+            if (c.responseCode !in 200..299) throw IOException("GitHub answered ${c.responseCode}")
             val total = if (c.contentLengthLong > 0) c.contentLengthLong else r.size
             var done = 0L
             var last = -1
+            val sum = MessageDigest.getInstance("SHA-256")
             c.inputStream.use { input ->
                 tmp.outputStream().use { output ->
                     val buf = ByteArray(64 * 1024)
@@ -113,6 +117,7 @@ object Updater {
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
+                        sum.update(buf, 0, n)
                         done += n
                         if (total > 0) {
                             val p = (100 * done / total).toInt()
@@ -121,7 +126,8 @@ object Updater {
                     }
                 }
             }
-            if (r.size > 0 && done != r.size) throw IOException("Download incomplete")
+            if (r.size > 0 && done != r.size) throw IOException("The download broke off")
+            if (r.sha256.isNotEmpty() && sum.digest().joinToString("") { "%02x".format(it) } != r.sha256) throw IOException("The download isn't the file that was published")
             if (!tmp.renameTo(out)) throw IOException("Could not save the download")
             return out
         } finally {

@@ -140,10 +140,10 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     }
 
     /**
-     * The room the stored layout has under it. While a taller navigation bar holds the keys higher
-     * than that, this is still the height that is saved, so they come back to it by themselves.
+     * How much higher than its own place a taller navigation bar holds the layout now, mm. What is
+     * saved is its own place, so it comes back by itself when the bar is gone.
      */
-    private var home = 0.0
+    private var held = 0.0
 
     /**
      * The room under the keys belongs to the navigation bar, not to the fit: when it is all that
@@ -179,7 +179,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         refit = false
         resized = false
         savedPitch = null
-        home = params.yMin
+        held = 0.0
         val o = store.load(posture.id)
         val md = o.optJSONObject("modes")?.optJSONObject(mode.name)
         model = AdaptiveModel(left, right)
@@ -214,7 +214,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             // a much larger or smaller key gets a layout of its own, but a thumb that lands left of its keys still does
             resized = !refit && saved != signature() && shapeKey(saved) == shapeKey(signature())
             if (saved == signature() || refit || resized) {
-                LayoutStore.roomOf(md, areaMm(display))?.takeIf { it in ROOM }?.let { home = it }
+                if (params.yMin - lift in ROOM) held = lift
                 val stats = md.optJSONObject("stats")
                 if (stats != null) {
                     val it = stats.keys()
@@ -1109,9 +1109,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /** Copies what is needed here and writes it out on the store's thread: turning thousands of numbers into text is not work for the main thread. */
     private fun saveUnchecked() {
-        val sig = signature(home)
-        val room = home
-        val up = params.yMin - home
+        val up = held
+        val room = params.yMin - up
+        val sig = signature(room)
         fun down(l: Array<Placed>) = if (up == 0.0) l else Array(l.size) { l[it].copy().apply { y -= up } }
         val cur = down(layout)
         val base = base?.let(::down)

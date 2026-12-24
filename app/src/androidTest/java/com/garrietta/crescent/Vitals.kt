@@ -178,6 +178,7 @@ class Vitals {
         SystemClock.sleep(600)
         val lat = ArrayList<Double>()
         var n = 0
+        sh("dumpsys gfxinfo ${ctx.packageName} reset")
         Debug.getRuntimeStats()
         val a0 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
         val b = measured {
@@ -196,6 +197,10 @@ class Vitals {
         val alloc = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - a0
         out("$label typing keys=$n busy/key=%.2fms worst=%.1fms p99msg=%.1fms tapToText p50=%.0fms p95=%.0fms alloc/key=%.1fKB".format(
             b.total() / n, b.worst(), pct(b.ms, 0.99), pct(lat, 0.5), pct(lat, 0.95), alloc / 1024.0 / n))
+        // the frames themselves, as Android counts them
+        val frames = sh("dumpsys gfxinfo ${ctx.packageName}")
+        fun stat(name: String) = Regex("(?m)^" + Regex.escape(name) + ": (.*)$").find(frames)?.groupValues?.get(1)?.trim() ?: "?"
+        out("$label frames=${stat("Total frames rendered")} for $n keys p50=${stat("50th percentile")} p90=${stat("90th percentile")} gpu p50=${stat("50th gpu percentile")} p90=${stat("90th gpu percentile")} slow: ui=${stat("Number Slow UI thread")} uploads=${stat("Number Slow bitmap uploads")} draw=${stat("Number Slow issue draw commands")}")
         // once more with nothing watching: the watching makes garbage of its own
         val a1 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
         var quiet = 0

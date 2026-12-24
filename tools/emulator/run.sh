@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts Crescent on the running emulator and uses it: every part of the keyboard and the app by
 # touch, random hands through every layout, timings, and then the release build itself, typed on
-# from outside. Screenshots, the report, the log and the timings end up in out/.
+# from outside, and installed over the release people have (apks/Crescent-N.apk, if it is there).
+# Screenshots, the report, the log and the timings end up in out/.
 set -u
 OUT=out; rm -rf "$OUT"; mkdir -p "$OUT/shots"
 FILTER="${1:-}"
@@ -9,6 +10,7 @@ PKG=com.garrietta.crescent
 IME=$PKG/.CrescentIME
 adb wait-for-device
 adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put global hide_error_dialogs 1 # another app that stalls while Android is still starting must not cover ours
 adb shell settings put global hidden_api_policy 1
 adb shell settings put secure immersive_mode_confirmations confirmed # Android's own "Viewing full screen" card would cover the thumb measuring
 adb shell rm -rf /data/local/tmp/shots; adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
@@ -75,6 +77,11 @@ adb logcat -d -v time > "$OUT/logcat_full.txt" || true
 grep -E "VITALS|CRESCENT|KEYMAP|AndroidRuntime|FATAL|DEBUG   :|ANR in|InputMethodManagerService|am_crash|tombstone" "$OUT/logcat_full.txt" | tail -1200 > "$OUT/logcat.txt" || true
 adb pull /data/local/tmp/shots/. "$OUT/shots" || true
 gzip -f "$OUT/logcat_full.txt" || true
+
+if [ -z "$FILTER" ] && ls apks/Crescent-*.apk >/dev/null 2>&1; then
+  python3 tools/emulator/upgrade.py apks/Crescent-*.apk app/build/outputs/apk/release/app-release.apk "$OUT" || REL=1
+fi
+
 for f in "$OUT"/shots/*.png; do [ -f "$f" ] && convert "$f" -resize 60% -quality 84 "${f%.png}.jpg" && rm "$f"; done 2>/dev/null
 ls "$OUT" "$OUT/shots" 2>/dev/null | head -120
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then echo "something crashed"; exit 1; fi

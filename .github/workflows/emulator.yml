@@ -1,7 +1,8 @@
 name: Emulator
 
 # Boots a real Android and drives the keyboard by touch: every layout on the folded and the
-# unfolded screen, every kind of text field. Screenshots, logs and timings go to a ci-out branch.
+# unfolded screen, every kind of text field, and the update itself, from the build people have to
+# this one and back. Screenshots, logs and timings go to a ci-out branch.
 on:
   push:
     branches: ['ci/**', 'redesign']
@@ -33,6 +34,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+      - name: The build people have
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apks
+          gh release download latest --pattern 'Crescent-*.apk' --dir apks
+          # this build gets the same number, so that either installs over the other
+          echo "CRESCENT_BUILD=$(ls apks | sed -n 's/^Crescent-\([0-9]*\)\.apk$/\1/p')" >> "$GITHUB_ENV"
       - name: Build
         run: |
           chmod +x gradlew

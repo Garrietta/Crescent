@@ -41,6 +41,10 @@ class SceneKey(
     private val c = cos(Math.toRadians(rot.toDouble())).toFloat()
     private val s = sin(Math.toRadians(rot.toDouble())).toFloat()
 
+    /** Whether [o] is drawn on the very same stone, whatever it says. */
+    fun sameStone(o: SceneKey) = cx == o.cx && cy == o.cy && hw == o.hw && hh == o.hh && rot == o.rot &&
+        lightX == o.lightX && lightY == o.lightY && lit == o.lit && cap.quiet == o.cap.quiet && (cap.kind == KeyKind.ENTER) == (o.cap.kind == KeyKind.ENTER)
+
     /** (x, y) in the stone's frame: along its row, and down it. */
     fun u(x: Float, y: Float) = (x - cx) * c + (y - cy) * s
     fun v(x: Float, y: Float) = -(x - cx) * s + (y - cy) * c

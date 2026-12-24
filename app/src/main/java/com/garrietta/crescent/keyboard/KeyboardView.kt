@@ -61,17 +61,24 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
     private var painter: StonePainter? = null
     private val stones = RenderNode("stones")
     private val legends = RenderNode("legends")
-    private var layersValid = false
+    private var stonesValid = false
+    private var legendsValid = false
 
     var shift = ShiftKey.State.OFF
-        set(v) { if (v != field) { field = v; refreshLegends() } }
+        set(v) {
+            if (v == field) return
+            // caps lock puts a ring on the stone; an ordinary capital only changes letters
+            val ring = v == ShiftKey.State.LOCK || field == ShiftKey.State.LOCK
+            field = v
+            refreshLegends(ring)
+        }
     var enterText: String? = null; private set
     private var enterIcon = R.drawable.ic_enter
     var showHints = true
         set(v) { if (v != field) { field = v; refreshLegends() } }
     /** The edit board's Select is on. */
     var selecting = false
-        set(v) { if (v != field) { field = v; refreshLegends() } }
+        set(v) { if (v != field) { field = v; refreshLegends(true) } }
     var dim = Dim.NONE
         set(v) { if (v != field) { field = v; invalidate() } }
     /** Keys that stand out while the rest step back (the app's settings map); null: all alike. */
@@ -105,7 +112,8 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         if (theme?.key == t.key) return
         theme = t
         painter = StonePainter(t, density)
-        layersValid = false
+        stonesValid = false
+        legendsValid = false
         invalidate()
     }
 
@@ -131,7 +139,10 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
             painter?.forget()
             touch.cancelAll()
         }
-        layersValid = false
+        // letters and symbols stand on the same stones, unless one of them has caps lock's ring on it
+        if (was == null || was.width != s.width || was.height != s.height || was.keys.size != s.keys.size || shift == ShiftKey.State.LOCK ||
+            !was.keys.indices.all { was.keys[it].sameStone(s.keys[it]) }) stonesValid = false
+        legendsValid = false
         nodes?.changed()
         invalidate()
     }
@@ -150,8 +161,9 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         models = if (models.isEmpty()) m else HashMap(models).apply { putAll(m) }
     }
 
-    private fun refreshLegends() {
-        layersValid = false
+    private fun refreshLegends(stonesToo: Boolean = false) {
+        if (stonesToo) stonesValid = false
+        legendsValid = false
         nodes?.changed()
         invalidate()
     }
@@ -212,7 +224,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         }
         val words = if (dim == Dim.CURSOR) 0.13f else back
         if (c.isHardwareAccelerated) {
-            if (!layersValid) record(s, art)
+            if (!stonesValid || !legendsValid) record(s, art)
             if (stones.alpha != back) stones.alpha = back
             if (legends.alpha != words) legends.alpha = words
             c.drawRenderNode(stones)
@@ -251,11 +263,12 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         if (again) postInvalidateOnAnimation()
     }
 
-    /** Records every resting stone and legend into the two layers. */
+    /** Records the resting stones and the legends into their two layers: only the one that changed. */
     private fun record(s: KeyScene, art: StonePainter) {
         val w = s.width
         val h = s.height
         for (node in arrayOf(stones, legends)) {
+            if (if (node === stones) stonesValid else legendsValid) continue
             node.setPosition(0, 0, w, h)
             // stones are many soft paths, so they are kept as a picture; letters come from the glyph
             // cache anyway, and a second picture that size would cost ten megabytes unfolded
@@ -268,7 +281,8 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
                 node.endRecording()
             }
         }
-        layersValid = true
+        stonesValid = true
+        legendsValid = true
     }
 
     private inline fun place(c: Canvas, k: SceneKey, draw: (Canvas) -> Unit) {

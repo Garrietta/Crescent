@@ -154,8 +154,9 @@ def turn(which, words, before):
         if f is None:
             check(f"{which}, {posture}: it saved a layout", False)
             continue
-        gone = unseen(f, w, h)
-        check(f"{which}, {posture}: every key is there to see", not gone, " ".join(gone))
+        if before:  # this build's own turns: the one before it draws its keys in other places
+            gone = unseen(f, w, h)
+            check(f"{which}, {posture}: every key is there to see", not gone, " ".join(gone))
         type_on(f, w, h, words)
         got = typed()
         check(f"{which}, {posture}: every key typed is the key meant", all(x in got for x in words), got)

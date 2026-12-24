@@ -10,7 +10,19 @@ PKG=com.garrietta.crescent
 IME=$PKG/.CrescentIME
 adb wait-for-device
 adb shell settings put secure show_ime_with_hard_keyboard 1
-adb shell settings put global hide_error_dialogs 1 # another app that stalls while Android is still starting must not cover ours
+adb shell settings put global hide_error_dialogs 1
+
+# An app that stalled while Android was starting (the launcher, mostly) leaves a dialog over everything,
+# and no keyboard comes up under it.
+calm() {
+  local who i
+  for i in 1 2 3 4 5 6; do
+    who=$(adb shell dumpsys window windows | sed -n 's/.*Application Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | head -1)
+    [ -n "$who" ] || return 0
+    echo "calm: $who is not responding"; adb shell am force-stop "$who"; sleep 3
+  done
+}
+sleep 15; calm
 adb shell settings put global hidden_api_policy 1
 adb shell settings put secure immersive_mode_confirmations confirmed # Android's own "Viewing full screen" card would cover the thumb measuring
 adb shell rm -rf /data/local/tmp/shots; adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
@@ -19,6 +31,7 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb logcat -G 16M; adb logcat -c
 
 tests() { # tests <class or nothing>
+  calm
   local args=""; [ -n "$1" ] && args="-e class $1"
   timeout "$2" adb shell am instrument -w -r $args $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee -a "$OUT/instrument.txt"
 }

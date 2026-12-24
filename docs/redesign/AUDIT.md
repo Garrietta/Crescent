@@ -71,12 +71,29 @@ What the keyboard is held to on a Fold, and how to read each number on the phone
 | Keyboard already loaded, field touched to keys up | 120 ms | |
 | Cold start to a usable keyboard | 450 ms; suggestions by 900 | |
 | Layout change, main thread | 8 ms; keys in place in 260 ms | The travel is on purpose |
-| Garbage per key | 60 KB, the app typed into included | No collection you can feel |
+| Garbage per key | 90 KB with the app typed into, whose own text takes about 50 of it | No collection you can feel |
 | Memory with the keyboard open | 90 MB PSS, 25 MB of it Java heap | |
 | Battery | No sensor, sound or network unless a feature that needs it is on and showing | |
 | Network | Dictation and AI review when asked; one update check per 12 hours | |
 
-<!--NUMBERS-->
+### Measured
+
+Both versions on one Android 15 emulator, in turns, three rounds each, medians. These are debug builds with software graphics. A phone's graphics chip is many times faster, so read the ratios, not the milliseconds. The test is `Vitals`; [VERIFY.md](VERIFY.md#measure) runs it on your phone, which is the only place the frame and main-thread budgets can be judged.
+
+| | Unfolded, build 45 | Unfolded, now | Folded, build 45 | Folded, now |
+|---|---|---|---|---|
+| Main thread busy per key | 640 ms | **48 ms** | 407 ms ¹ | **34 ms** |
+| Longest block while typing | 392 ms | **70 ms** | 244 ms ¹ | **63 ms** |
+| Tap to text, median | 506 ms | **73 ms** | 299 ms ¹ | **54 ms** |
+| One frame, median | 200 ms | **38 ms** | | 31 ms |
+| Opening again, longest block | 155 ms | **31 ms** | 137 ms | **10 ms** |
+| Changing layout, main thread in all | 769 ms | **81 ms** | | 65 ms |
+| Garbage per key, with the app typed into | 124 KB | **84 KB** | | 87 KB |
+| Memory | 70 MB | 73 MB | | 75 MB |
+
+¹ From an earlier round of the same comparison; in this one build 45 ran out of time.
+
+Two things did not get better. Memory is the same. And the very first keyboard after a start blocks the main thread for 1.1 seconds in this test, as before, nine tenths of it Android starting software graphics; the release build has its first keyboard on the glass 0.2 to 0.3 seconds after it is asked for.
 
 ## Gboard's basics
 

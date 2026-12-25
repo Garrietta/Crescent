@@ -34,7 +34,7 @@ object Scenes {
         }
         val l = ThumbProfile.defaults(false, w, h)
         val r = ThumbProfile.defaults(true, w, h)
-        val q = LayoutSolver.solve(Templates.forMode(mode, intArrayOf(5, 5, 4), booleanArrayOf(false, true, true)), mode, l, r, null, null, p, null, null)
+        val q = LayoutSolver.solve(Templates.forMode(mode, intArrayOf(5, 5, 4), booleanArrayOf(false, true, true)), mode, l, r, null, null, p, null)
         val cells = KeyCells.compute(q, emptyMap(), mode == Mode.SPLIT, p.pitchX, p.pitchY)
         val caps = when (board) { Board.LETTERS -> Pages.letters; Board.SYMBOLS -> Pages.symbols; Board.SYMBOLS_MORE -> Pages.symbolsMore; else -> emptyMap() }
         return SceneBuilder.build(SceneSpec(board, mode, q, q, cells, emptyMap(), caps, d, p.pitchX, p.pitchY,

@@ -10,9 +10,10 @@ import java.util.Map;
  * <ul>
  *   <li><b>Invisible, immediate:</b> each key's touch target slides toward where
  *       the user actually lands on it ({@link #hitOffset}).</li>
- *   <li><b>Visible, between sessions:</b> {@link #proposeTargets} nudges keys
- *       (a fraction of a millimetre at a time) toward the user's real aim
- *       point and away from high-strain zones. Never mid-sentence.</li>
+ *   <li><b>Visible, between sessions:</b> {@link #creep} brings each
+ *       thumb's keys (a fraction of a millimetre at a time) to where they are
+ *       really hit, for as long as that helps ({@link Place}). Never
+ *       mid-sentence.</li>
  * </ul>
  *
  * Each tap is decomposed relative to the thumb that made it: a tap that lands
@@ -59,8 +60,10 @@ public final class AdaptiveModel {
     public static final int MIN_SAMPLES = 10;
     /** Largest visible move per tuning step, as a fraction of key pitch. */
     public static final double MAX_STEP = 0.12;
-    /** Largest total drift from the calibrated layout, as a fraction of key pitch. */
+    /** Furthest a key goes from its place in the fitted layout for an AI review, as a fraction of key pitch... */
     public static final double MAX_DRIFT = 1.0;
+    /** ...and for everyday typing, which has no way to tell whether it helped. */
+    public static final double MAX_CREEP = 0.3;
 
     public final Map<String, KeyStat> stats = new HashMap<>();
     public StrainField fieldL, fieldR;
@@ -68,6 +71,8 @@ public final class AdaptiveModel {
     public double sensorMean = Double.NaN;
     public int tapsSinceTune;
     public int totalTaps;
+    /** Where each half's keys belong; a keyboard in one piece has only the first. */
+    public final Place[] places = {new Place(), new Place()};
 
     public AdaptiveModel(ThumbProfile left, ThumbProfile right) {
         fieldL = new StrainField(left);
@@ -185,63 +190,107 @@ public final class AdaptiveModel {
         return (k.nR + 4 * prior) / (k.nL + k.nR + 4);
     }
 
+    /** A half needs evidence on this many keys before its shape creeps. */
+    public static final int MIN_KEYS = 6;
+    /** A key wider than this many pitches (space, Shift) is hit wherever on it is handiest: that says nothing about aim. */
+    public static final double WIDE = 1.3;
+    /** Share of what the shape has left that one step takes, and the most it moves any key, as a fraction of key pitch. */
+    private static final double PACE = 0.5, MAX_SHAPE_STEP = 0.05;
+
     /**
-     * Proposes target positions for keys that have enough evidence.
+     * Where everyday typing would have the keys go: {dx, dy} mm for every key, or null when there
+     * is nothing worth moving.
      *
-     * @param current layout on screen now
-     * @param base    layout produced right after calibration (drift is bounded around it)
+     * <p>Two things, for each half. Its <b>place</b>: what all its taps have in common ({@link Place}).
+     * And its <b>shape</b>: one even stretch, squeeze or lean that explains best how the keys' taps
+     * differ (far keys that fall short draw in, a row hit wider than it is spreads). Every key
+     * follows both, also those hardly ever typed, so rows stay rows. The shape takes no key further
+     * than {@link #MAX_CREEP} from {@code base}. What single keys have left over is the touch
+     * targets' ({@link #hitOffset}).
      */
-    public Map<String, double[]> proposeTargets(LayoutSolver.Placed[] current, LayoutSolver.Placed[] base,
-                                                LayoutSolver.Mode mode, ThumbProfile left, ThumbProfile right,
-                                                double pitchX, double pitchY) {
-        Map<String, double[]> out = new HashMap<>();
-        Map<String, LayoutSolver.Placed> baseMap = new HashMap<>();
-        if (base != null) for (LayoutSolver.Placed q : base) baseMap.put(q.slot, q);
-        for (LayoutSolver.Placed q : current) {
-            KeyStat k = stats.get(q.slot);
-            if (k == null || k.n < MIN_SAMPLES) continue;
-            // 1. Aim: move toward where the user actually presses.
-            double shrink = k.n / (k.n + 15.0);
-            double ax = 0.6 * k.sx / k.n * shrink, ay = 0.6 * k.sy / k.n * shrink;
-            // 2. Strain: if this spot is harder than the thumb's average, slide toward its sweet radius.
-            boolean useRight;
-            if (mode == LayoutSolver.Mode.ONE_LEFT) useRight = false;
-            else if (mode == LayoutSolver.Mode.ONE_RIGHT) useRight = true;
-            else if (mode == LayoutSolver.Mode.SPLIT) useRight = q.cluster == 1;
-            else useRight = k.nR >= k.nL;
-            ThumbProfile t = useRight ? right : left;
-            StrainField f = useRight ? fieldR : fieldL;
-            double sx = 0, sy = 0;
-            if (k.strainN >= 12) {
-                double rel = (k.strainSum / k.strainN) / Math.max(1e-6, f.globalMean());
-                if (rel > 1.12) {
-                    double phi = t.localPhi(q.x, q.y), r = t.radius(q.x, q.y);
-                    double mid = t.bandMid(phi);
-                    double gap = mid - r;
-                    double mag = Math.min(0.10 * pitchY, 0.3 * (rel - 1) * pitchY);
-                    mag = Math.min(mag, 0.5 * Math.abs(gap));
-                    double[] u = t.radialUnit(q.x, q.y);
-                    double sgn = gap >= 0 ? 1 : -1;
-                    sx = sgn * mag * u[0];
-                    sy = sgn * mag * u[1];
+    public double[][] creep(LayoutSolver.Placed[] now, LayoutSolver.Placed[] base, LayoutSolver.Mode mode, double pitchX) {
+        double[][] by = new double[now.length][2];
+        Map<String, LayoutSolver.Placed> home = new HashMap<>();
+        if (base != null) for (LayoutSolver.Placed q : base) home.put(q.slot, q);
+        double most = 0;
+        for (int g = 0; g < (mode == LayoutSolver.Mode.SPLIT ? 2 : 1); g++) {
+            double mx = 0, my = 0;
+            int m = 0, known = 0;
+            for (LayoutSolver.Placed q : now) {
+                if (mode == LayoutSolver.Mode.SPLIT && q.cluster != g) continue;
+                mx += q.x;
+                my += q.y;
+                m++;
+                KeyStat k = stats.get(q.slot);
+                if (k != null && k.n >= MIN_SAMPLES && q.w < WIDE * pitchX) known++;
+            }
+            double[] go = places[g].look(pitchX);
+            if (go != null) {
+                for (int i = 0; i < now.length; i++) {
+                    if (mode == LayoutSolver.Mode.SPLIT && now[i].cluster != g) continue;
+                    by[i][0] = go[0];
+                    by[i][1] = go[1];
+                }
+                most = Math.max(most, Geo.hypot(go[0], go[1]));
+            }
+            if (known < MIN_KEYS) continue;
+            mx /= m;
+            my /= m;
+            // offset = a + b (x - mx) + c (y - my), for each direction; b and c start at nothing and need evidence
+            double[][] a = new double[3][3];
+            double[] bx = new double[3], bz = new double[3];
+            a[1][1] = a[2][2] = 1 / (SHAPE_PRIOR * SHAPE_PRIOR);
+            for (LayoutSolver.Placed q : now) {
+                if (mode == LayoutSolver.Mode.SPLIT && q.cluster != g) continue;
+                KeyStat k = stats.get(q.slot);
+                if (k == null || k.n < MIN_SAMPLES || q.w >= WIDE * pitchX) continue;
+                double ox = k.sx / k.n, oy = k.sy / k.n;
+                double w = 1 / (KEY_NOISE * KEY_NOISE + TAP_NOISE * TAP_NOISE / k.n);
+                double[] u = {1, q.x - mx, q.y - my};
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++) a[r][c] += w * u[r] * u[c];
+                    bx[r] += w * u[r] * ox;
+                    bz[r] += w * u[r] * oy;
                 }
             }
-            double mx = ax + sx, my = ay + sy;
-            double m = Geo.hypot(mx, my), cap = MAX_STEP * pitchX;
-            if (m > cap) { mx *= cap / m; my *= cap / m; }
-            if (m < 0.05) continue; // nothing worth moving
-            double tx = q.x + mx, ty = q.y + my;
-            LayoutSolver.Placed b = baseMap.get(q.slot);
-            if (b != null) {
-                double ddx = tx - b.x, ddy = ty - b.y, dd = Geo.hypot(ddx, ddy), lim = MAX_DRIFT * pitchX;
-                if (dd > lim) {
-                    tx = b.x + ddx * lim / dd;
-                    ty = b.y + ddy * lim / dd;
-                }
+            double[] fx = Geo.solve(a, bx), fy = Geo.solve(a, bz);
+            if (fx == null || fy == null) continue;
+            // as much of it as one step may take, and as brings no key too far from home
+            double[] sx = new double[now.length], sy = new double[now.length];
+            double far = 0, share = PACE;
+            for (int i = 0; i < now.length; i++) {
+                if (mode == LayoutSolver.Mode.SPLIT && now[i].cluster != g) continue;
+                // where coming to meet the thumb doesn't help, neither does this
+                sx[i] = places[g].worth(0) * (fx[1] * (now[i].x - mx) + fx[2] * (now[i].y - my));
+                sy[i] = places[g].worth(1) * (fy[1] * (now[i].x - mx) + fy[2] * (now[i].y - my));
+                far = Math.max(far, Geo.hypot(sx[i], sy[i]));
             }
-            out.put(q.slot, new double[]{tx, ty});
+            if (far * share > MAX_SHAPE_STEP * pitchX) share = MAX_SHAPE_STEP * pitchX / far;
+            for (int i = 0; i < now.length; i++) {
+                LayoutSolver.Placed h = home.get(now[i].slot);
+                if (h == null || (mode == LayoutSolver.Mode.SPLIT && now[i].cluster != g)) continue;
+                double ax = now[i].x - h.x - places[g].goneX(), ay = now[i].y - h.y - places[g].goneY();
+                share = Math.min(share, reach(ax, ay, sx[i], sy[i], Math.max(MAX_CREEP * pitchX, Geo.hypot(ax, ay))));
+            }
+            for (int i = 0; i < now.length; i++) {
+                by[i][0] += share * sx[i];
+                by[i][1] += share * sy[i];
+                most = Math.max(most, Geo.hypot(by[i][0], by[i][1]));
+            }
         }
-        return out;
+        return most < 0.05 ? null : by;
+    }
+
+    /** Stretch or lean that is believed without question: 3 hundredths of a millimetre for each millimetre. */
+    private static final double SHAPE_PRIOR = 0.03;
+    /** How far one key's own aim strays from its neighbours', and one tap from its key's aim, mm. */
+    private static final double KEY_NOISE = 0.5, TAP_NOISE = 1.2;
+
+    /** The largest share (0 to 1) of (dx, dy) that can be added to (x, y) without leaving the circle of radius r. */
+    private static double reach(double x, double y, double dx, double dy, double r) {
+        double a = dx * dx + dy * dy, b = x * dx + y * dy, c = x * x + y * y - r * r;
+        if (a < 1e-12) return 1;
+        return Geo.clamp((-b + Math.sqrt(Math.max(0, b * b - a * c))) / a, 0, 1);
     }
 
     /**

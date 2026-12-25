@@ -2,9 +2,9 @@
 """guest.py <guest app> <out>: Crescent in somebody else's app, as on a phone.
 
 Signing in with a login saved in a password manager, typing with corrections, finding an emoji,
-pasting a copied picture, and the marks of the spell checker. The page, the picture and the logins
-belong to the guest app. Looks from outside, through what Android tells a screen reader and at the
-glass itself, so it works on the build people install.
+pasting a copied picture, the marks of the spell checker, and typing with a screen reader on. The
+page, the picture and the logins belong to the guest app. Looks from outside, through what Android
+tells a screen reader and at the glass itself, so it works on the build people install.
 """
 import re, sys, time
 from phone import PKG, Report, adb, box, calm, choose, find, glass, look, says, screen, tap
@@ -70,11 +70,22 @@ def signing_in(name, w):
         nodes = page(0, logins, "--ei", "logins", "3")
     shot(name + "_logins")
     got = logins(nodes)
+    mic = find(nodes, "Voice typing")
+    moon = find(nodes, "Tools")
+    if not got and moon is not None and mic is not None:
+        # Another app draws them, and Android doesn't always tell a screen reader about those. A finger finds them just as well.
+        say(f"      {name}: Android tells of no logins; touching where the first one belongs")
+        check(f"{name}: no login lies over the microphone", peach(mic) > 60, f"{peach(mic)} of its pixels")
+        a, b, c, d = box(moon)
+        adb("shell", "input", "tap", str(c + 150), str((b + d) // 2))
+        time.sleep(2.5)
+        filled = line(glass(), "filled: ")
+        shot(name + "_filled")
+        check(f"{name}: the saved logins are above the keys, and a touch on one fills in the name and the password", filled == "anna@example.com / secret-0", filled)
+        return
     if not check(f"{name}: the saved logins are above the keys", got and names(nodes) == three[:len(got)], names(nodes)):
         return
     say(f"      {name}: " + ", ".join(f"{says(n)} {box(n)}" for n in got))
-    mic = find(nodes, "Voice typing")
-    moon = find(nodes, "Tools")
     if check(f"{name}: a screen reader finds the tools and the microphone", mic is not None and moon is not None):
         check(f"{name}: no login lies over the microphone", peach(mic) > 60, f"{peach(mic)} of its pixels")
         tap(moon)
@@ -202,6 +213,35 @@ def spelling(name):
         say("\n".join(l for l in adb("shell", "dumpsys", "textservices").splitlines() if re.search(r"mId=|Current|Bind|Enabled|Selected|garrietta|Locale=", l))[:2500])
 
 
+def exploring(name):
+    """With a screen reader on, a finger reads things out, and what it is lifted from is pressed."""
+    nodes = page(2, lambda n: letter(n, "t") is not None)
+    keys = [letter(nodes, c) for c in "teh"]
+    if not check(f"{name}: there are keys to explore", all(k is not None for k in keys)):
+        return
+    adb("shell", "settings", "put", "secure", "enabled_accessibility_services", APP + "/.Explore")
+    adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+    time.sleep(3)
+    on = "touchExplorationEnabled=true" in adb("shell", "dumpsys", "accessibility")
+    if check(f"{name}: exploring by touch is on", on):
+        for k in keys:
+            tap(k)
+            time.sleep(1.2)
+        nodes = glass()  # which switches it off while it looks
+        got = says(field(nodes, 2))
+        check(f"{name}: letters a finger is lifted from are typed, once each", got == "Teh", got)
+        word = find(nodes, "The, a space writes it")
+        if check(f"{name}: the word is there to be found", word is not None):
+            time.sleep(3)
+            tap(word)
+            time.sleep(1.5)
+            got = says(field(glass(), 2))
+            check(f"{name}: and is written when the finger is lifted from it", got.strip() == "The", got)
+    adb("shell", "settings", "delete", "secure", "enabled_accessibility_services")
+    adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
+    time.sleep(2)
+
+
 check("the guest app installs", "Success" in adb("install", "-r", "-t", apk))
 adb("shell", "settings", "put", "secure", "autofill_service", APP + "/.Logins")
 choose()
@@ -213,6 +253,7 @@ for name, w, h in SCREENS:
         emoji(name)
         picture(name)
         spelling(name)
+        exploring(name)
 adb("shell", "settings", "delete", "secure", "autofill_service")
 adb("shell", "settings", "delete", "secure", "selected_spell_checker")
 adb("shell", "cmd", "uimode", "night", "auto")

@@ -96,14 +96,14 @@ class TestHistoryReviewTest {
         val r = ThumbProfile.defaults(true, boardW, boardH)
         val mode = LayoutSolver.Mode.SPLIT
         // the learned layout: the solved one, nudged the way a person's typing would (keys moved 1-2 mm)
-        val before = LayoutSolver.solve(Templates.split(intArrayOf(5, 5, 4)), mode, l, r, null, null, params(), null, null)
+        val before = LayoutSolver.solve(Templates.split(intArrayOf(5, 5, 4)), mode, l, r, null, null, params(), null)
         val learned = before.map { q -> q.copy().also { it.x += if (q.cluster == 0) 1.2 else -1.0; it.y += 0.8 } }.toTypedArray()
         // t moves to the right half
         val specs = Templates.split(intArrayOf(4, 5, 4))
-        val fresh = LayoutSolver.solve(specs, mode, l, r, null, null, params(), null, null)
+        val fresh = LayoutSolver.solve(specs, mode, l, r, null, null, params(), null)
         val start = LayoutSolver.carryOver(fresh, learned)
         // as the engine does: re-fit from there, then rows where nothing changed halves stay put
-        val refit = LayoutSolver.keepUnchangedRows(LayoutSolver.solve(specs, mode, l, r, null, null, params(), start, null), learned)
+        val refit = LayoutSolver.keepUnchangedRows(LayoutSolver.solve(specs, mode, l, r, null, null, params(), start), learned)
 
         val was = learned.associateBy { it.slot }
         fun drift(layout: Array<LayoutSolver.Placed>): Double {

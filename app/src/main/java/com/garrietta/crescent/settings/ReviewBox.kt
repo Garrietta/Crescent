@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.LinearLayout
 import com.garrietta.crescent.AiTuner
 import com.garrietta.crescent.core.TuneAdvisor
+import com.garrietta.crescent.layout.LayoutEngine
 import com.garrietta.crescent.layout.LayoutRepository
 import com.garrietta.crescent.layout.Posture
 import java.util.Locale
@@ -65,10 +66,14 @@ class ReviewBox(private val k: Kit, private val h: Host, private val inTest: Boo
         ask.text = "Asking ${who.label}…"
         acts.removeAllViews()
         said.visibility = View.GONE
-        h.later({ engine().reviewSnapshot().let { it to AiTuner.review(p, it) } }) { r ->
+        h.later({
+            val snap = engine().reviewSnapshot()
+            val advice = AiTuner.review(p, snap)
+            Triple(snap, advice, engine().possible(advice.shifts, advice.moves))
+        }) { r ->
             ask.isEnabled = true
             ask.text = "Review my typing again"
-            r.onSuccess { (snap, advice) -> show(snap, advice) }
+            r.onSuccess { (snap, advice, can) -> show(snap, advice, can) }
             r.onFailure {
                 said.text = it.message ?: "The review didn't come through. Try again in a moment"
                 said.visibility = View.VISIBLE
@@ -76,18 +81,21 @@ class ReviewBox(private val k: Kit, private val h: Host, private val inTest: Boo
         }
     }
 
-    private fun show(snap: TuneAdvisor.Snapshot, a: TuneAdvisor.Advice) {
+    /** What the review says, and what of it can be done here ([can]): only that is promised. */
+    private fun show(snap: TuneAdvisor.Snapshot, a: TuneAdvisor.Advice, can: LayoutEngine.Way) {
         val split = snap.mode == "SPLIT"
         val lines = ArrayList<String>()
         lines.add(a.summary.ifBlank { "It would leave everything as it is" })
-        for ((half, d) in a.shifts) if (split || half == 0) lines.add(AiTuner.describeShift(half, d, split))
-        if (a.moves.isNotEmpty()) lines.add(a.moves.entries.joinToString("; ") { (slot, d) -> AiTuner.describeMove(snap.key(slot)?.label ?: '?', d) })
+        for ((half, d) in can.shifts) if (split || half == 0) lines.add(AiTuner.describeShift(half, d, split))
+        if (can.moves.isNotEmpty()) lines.add(can.moves.entries.joinToString("; ") { (slot, d) -> AiTuner.describeMove(snap.key(slot)?.label ?: '?', d) })
+        val stuck = a.moves.keys - can.moves.keys
+        if (stuck.isNotEmpty()) lines.add("No room to move " + stuck.joinToString(", ") { (snap.key(it)?.label ?: '?').toString() })
         for ((name, v) in a.settings) lines.add(settingName(name) + " " + String.format(Locale.US, "%.0f%%", v * 100))
         a.splitRows?.let { lines.add("Left thumb types " + it.joinToString(", ") + " letters of the three rows") }
         said.text = lines.joinToString("\n")
         said.visibility = View.VISIBLE
         acts.removeAllViews()
-        if (a.isEmpty()) return
+        if (can.shifts.isEmpty() && can.moves.isEmpty() && a.settings.isEmpty() && a.splitRows == null) return
         acts.addView(k.button("Make these changes", Kit.Look.GO) {
             acts.removeAllViews()
             h.later({ make(a.shifts, a.moves, AiTuner.decodeSettings(AiTuner.encodeSettings(a, h.screen().posture.id))) }) { r ->

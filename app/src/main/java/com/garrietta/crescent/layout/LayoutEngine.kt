@@ -11,6 +11,8 @@ import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.KeySpec
 import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.LayoutSolver
+import com.garrietta.crescent.core.Moves
+import com.garrietta.crescent.core.Place
 import com.garrietta.crescent.core.StrainField
 import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.TestHistory
@@ -48,6 +50,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     var layout: Array<Placed> = emptyArray(); private set
     private var base: Array<Placed>? = null
     private var prev: Array<Placed>? = null
+    /** Everyday typing took the last step, not an AI review. */
+    private var typed = false
     var model: AdaptiveModel = AdaptiveModel(left, right); private set
     var params = LayoutSolver.Params(); private set
     var tunes = 0; private set
@@ -125,18 +129,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     }
 
     /**
-     * The saved layout can be re-fitted rather than solved afresh: only the thumb profiles
-     * changed (a typing test, or a reach reset), key size by at most 10% (a typing test's size
-     * step), and/or a split letter changed halves. Learning is kept (for keys that stay on their
-     * half).
+     * The saved layout can go along with what changed, rather than be solved afresh: the thumbs (a
+     * typing test, or a reach reset), the size of the keys, and/or a split letter that changed
+     * halves. Learning is kept (for keys that stay on their half).
      */
     private fun refittable(saved: String): Boolean {
         val now = signature()
-        if (saved == now || shapeKey(saved) != shapeKey(now)) return false
-        val p = pitchOf(saved) ?: return false
-        val rx = params.pitchX / p[0]
-        val ry = params.pitchY / p[1]
-        return rx in 0.9..1.1 && ry in 0.9..1.1
+        return saved != now && shapeKey(saved) == shapeKey(now) && pitchOf(saved) != null
     }
 
     /**
@@ -171,13 +170,10 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /** The saved layout was made for other thumb profiles or key size (and is being re-fitted to these). */
     private var refit = false
-    /** The saved layout was made for keys of quite another size: solved afresh, with what was learned about each key kept. */
-    private var resized = false
     private var savedPitch: DoubleArray? = null
 
     private fun loadModeData() {
         refit = false
-        resized = false
         savedPitch = null
         held = 0.0
         val o = store.load(posture.id)
@@ -208,12 +204,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             model.totalTaps = md.optInt("taps", 0)
             val (lift, saved) = lifted(md)
             fun placed(name: String) = LayoutStore.placedFromJson(md.optJSONArray(name))?.also { if (lift != 0.0) for (q in it) q.y += lift }
-            // only the thumb profiles changed (a typing test elsewhere, or a reach reset): keep what was learned
             refit = refittable(saved)
             if (refit) savedPitch = pitchOf(saved)
-            // a much larger or smaller key gets a layout of its own, but a thumb that lands left of its keys still does
-            resized = !refit && saved != signature() && shapeKey(saved) == shapeKey(signature())
-            if (saved == signature() || refit || resized) {
+            if (saved == signature() || refit) {
                 if (params.yMin - lift in ROOM) held = lift
                 val stats = md.optJSONObject("stats")
                 if (stats != null) {
@@ -224,40 +217,45 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
                     }
                 }
                 restored = placed("cur")
-                if (resized) {
-                    // offsets are kept from the key's middle, so they hold wherever the key goes, as long as the same thumb types it
-                    val was = restored?.associate { it.slot to it.cluster } ?: emptyMap()
-                    for (k in specs) if (was[k.slot] != k.cluster) model.stats.remove(k.slot)
-                    restored = null
-                }
                 base = placed("base")
                 prev = placed("prev")
+                typed = md.optBoolean("typed", false)
                 tunes = md.optInt("tunes", 0)
+                val at = md.optJSONArray("place")
+                for (g in 0..1) model.places[g] = Place.fromArray(LayoutStore.toDoubles(at?.optJSONArray(g)))
+                if (refit) model.places.forEach { it.settle() }
             }
         }
         model.personalise(specs)
         if (restored != null && base != null && refit) {
-            // re-fit to the changed reach / size / split from where the keys were: keys that stay
-            // on their half start where they were (touches keep their place, learning kept); a
-            // letter that changed halves (or a new second key) starts where a fresh fit puts it
-            val sp = savedPitch
-            val scaled = if (sp == null) restored else LayoutSolver.scaledAboutHalves(restored, params.pitchX / sp[0], params.pitchY / sp[1])
-            val fl = if (model.fieldL.samples() > 50) model.fieldL else null
-            val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-            val fresh = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null, null)
+            // the keys grow or shrink where they are, and go where their thumbs went: that and nothing more
+            val sp = savedPitch ?: doubleArrayOf(params.pitchX, params.pitchY)
+            fun sized(l: Moves.Way, r: Moves.Way) = Moves.reach(restored, mode, params, params.pitchX / sp[0], params.pitchY / sp[1], l, r, true)
+            fun way(i: Int, now: ThumbProfile): Moves.Way {
+                val was = ThumbProfile.fromArray(LayoutStore.toDoubles(md?.optJSONArray("thumbs")?.optJSONArray(i))) ?: return Moves.STAY
+                return Moves.Way { x, y -> Moves.follow(was, now, x, y) }
+            }
+            // a thumb finds a key that grew or shrank where it now is, and lands beside it as before...
+            val grown = sized(Moves.STAY, Moves.STAY)
+            // ...but where the keys went to meet it, it was there already
+            val moved = sized(way(0, left), way(1, right))
             val old = HashMap<String, Placed>()
-            for (q in restored) old[q.slot] = q
-            val start = LayoutSolver.carryOver(fresh, scaled)
-            val refitted = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, start, null)
-            // when a letter changed halves, only its row (on both halves) makes room for it: every
-            // other row stays exactly where it was learned. A reach or size change re-fits it all.
-            val solved = if (LayoutSolver.splitChanged(fresh, restored)) LayoutSolver.keepUnchangedRows(refitted, scaled) else refitted
+            for (q in grown) old[q.slot] = q
+            // a letter that changed halves (or a new second key) starts where a fresh fit puts it, and
+            // only its row, on both halves, makes room for it
+            val solved = if (specs.size == restored.size && specs.all { old[it.slot]?.cluster == it.cluster }) moved else {
+                val fl = if (model.fieldL.samples() > 50) model.fieldL else null
+                val fr = if (model.fieldR.samples() > 50) model.fieldR else null
+                val fresh = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null)
+                val refitted = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, LayoutSolver.carryOver(fresh, moved))
+                LayoutSolver.keepUnchangedRows(refitted, moved)
+            }
             // a key now typed by the other thumb starts its learning over
             for (q in solved) {
                 val o = old[q.slot]
                 if (o == null || o.cluster != q.cluster) model.stats.remove(q.slot)
             }
-            val kept = restored.filter { o -> solved.any { it.slot == o.slot && it.cluster == o.cluster } }.toTypedArray()
+            val kept = grown.filter { o -> solved.any { it.slot == o.slot && it.cluster == o.cluster } }.toTypedArray()
             model.rebase(kept, solved)
             reexpress(old, solved)
             layout = solved
@@ -268,11 +266,11 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         } else {
             val fl = if (model.fieldL.samples() > 50) model.fieldL else null
             val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-            layout = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null, null)
+            layout = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null)
             base = layout.map { it.copy() }.toTypedArray()
             prev = null
             tunes = 0
-            if (!resized) model.stats.clear()
+            model.stats.clear()
         }
         // a key that moved to the other half starts over: its taps came from the other thumb
         for (q in layout) {
@@ -390,6 +388,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         val k = bySlot[slot] ?: return
         if (!landedOn(k, x, y)) return
         model.recordTap(slot, x, y, k.x, k.y, params.pitchX, params.pitchY, strainRaw, pRight, left, right)
+        if (k.w < AdaptiveModel.WIDE * params.pitchX) model.places[half(k)].landed(x - k.x, y - k.y, 1.0)
         keepForShape(k, x, y)
     }
 
@@ -449,6 +448,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             if (!s.miss) {
                 behavior.hit(t.slot)
                 model.recordTap(t.slot, t.x, t.y, hit.x, hit.y, params.pitchX, params.pitchY, t.strain, t.pRight, left, right, s.weight)
+                model.places[half(hit)].landed(t.x - hit.x, t.y - hit.y, s.weight.coerceIn(0.0, 1.0))
                 if (s.weight >= 0.5) keepForShape(hit, t.x, t.y)
                 continue
             }
@@ -458,6 +458,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             if (hypot(meant.x - t.x, meant.y - t.y) > 1.7 * params.pitchX) continue
             if (hypot(meant.x - hit.x, meant.y - hit.y) > 1.7 * params.pitchX) continue
             model.recordMiss(meant.slot, t.x, t.y, meant.x, meant.y, params.pitchX, params.pitchY, s.weight)
+            model.places[half(meant)].landed(t.x - meant.x, t.y - meant.y, s.weight.coerceIn(0.0, 1.0))
             // the tap belongs to the key it was meant for: that key's shape grows toward it
             keepForShape(meant, t.x, t.y)
         }
@@ -644,26 +645,24 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         if (!prefs.learning || prefs.freeze || layout.isEmpty()) return 0
         if (!force && model.tapsSinceTune < TUNE_EVERY) return 0
         model.personalise(specs)
-        val targets = model.proposeTargets(layout, base, mode, left, right, params.pitchX, params.pitchY)
-        if (targets.isEmpty()) {
-            model.tapsSinceTune = 0
-            return 0
-        }
-        val solved = LayoutSolver.solve(specs, mode, left, right, model.fieldL, model.fieldR, params, layout, targets)
+        val by = model.creep(layout, base, mode, params.pitchX)
+        val to = if (by == null) layout else Moves.field(layout, mode, params, by)
         val old = HashMap<String, Placed>()
         for (q in layout) old[q.slot] = q
-        // Only keys with evidence move; everything else stays exactly where the user knows it is.
-        val pinned = solved.map { q ->
-            val o = old[q.slot]
-            if (o != null && !targets.containsKey(q.slot)) o.copy() else q
-        }.toTypedArray()
-        val committed = model.commit(layout, pinned, params.pitchX)
+        if (to.none { q -> old.getValue(q.slot).let { hypot(q.x - it.x, q.y - it.y) } > 0.05 }) {
+            model.tapsSinceTune = 0 // nothing to do, or the edge of the screen is in the way
+            save()
+            return 0
+        }
+        val committed = model.commit(layout, to, params.pitchX)
+        went(layout, committed)
         var moved = 0
         for (q in committed) {
             val o = old[q.slot] ?: continue
             if (hypot(q.x - o.x, q.y - o.y) > 0.25) moved++
         }
         prev = layout
+        typed = true
         layout = committed
         reexpress(old, committed)
         tunes++
@@ -671,6 +670,18 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         index()
         save()
         return moved
+    }
+
+    /** Which of the model's places a key's taps count for. */
+    private fun half(q: Placed) = if (mode == Mode.SPLIT) q.cluster else 0
+
+    /** Tells each half how far its keys have gone, on average. */
+    private fun went(from: Array<Placed>, to: Array<Placed>) {
+        val was = from.associateBy { it.slot }
+        for (g in 0..1) {
+            val mine = to.filter { half(it) == g && was[it.slot] != null }
+            if (mine.isNotEmpty()) model.places[g].went(mine.sumOf { it.x - was.getValue(it.slot).x } / mine.size, mine.sumOf { it.y - was.getValue(it.slot).y } / mine.size)
+        }
     }
 
     // -------------------------------------------------------------- typing test: reach and position
@@ -747,32 +758,33 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         val kw = (prefs.keyWidthFor(posture.id) * d.widthScale.toFloat()).coerceIn(0.85f, 1.25f)
         val kh = (prefs.keyHeightFor(posture.id) * d.heightScale.toFloat()).coerceIn(0.85f, 1.25f)
         val np = paramsFor(prefs, posture.id, display, mode, params.yMin, kw, kh)
-        // every key moves where its thumb's taps say, then the solver re-fits rows and spacing to
-        // the corrected reach (with those positions as targets, so it keeps the move)
-        val start = layout.map { q ->
-            val m = d.move(left, right, q.x, q.y, pRightOf(q))
-            q.copy().also { it.x += m[0]; it.y += m[1] }
-        }.toTypedArray()
-        val targets = HashMap<String, DoubleArray>()
-        for (q in start) targets[q.slot] = doubleArrayOf(q.x, q.y)
-        val fl = if (model.fieldL.samples() > 50) model.fieldL else null
-        val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-        val solved = LayoutSolver.solve(specs, mode, nl, nr, fl, fr, np, start, targets)
-        return ReachPlan(nl, nr, np, kw, kh, solved)
+        // the keys grow or shrink where they are, and go where the taps say their thumbs go: that and nothing more
+        fun way(f: ReachFit.ThumbFit?, p: ThumbProfile) = if (f == null) Moves.STAY else Moves.Way { x, y -> f.offsetAt(p, x, y) }
+        return ReachPlan(nl, nr, np, kw, kh, Moves.reach(layout, mode, np, np.pitchX / params.pitchX, np.pitchY / params.pitchY, way(d.left, left), way(d.right, right), false))
     }
 
-    /**
-     * Moves whole halves (or the whole keyboard) by the AI review's validated shifts: the thumb's
-     * profile moves with them and the layout re-fits around it, as a typing test's reach fit does
-     * (learning kept, touches keep their place). [0] left thumb, [1] right thumb, mm. Returns
-     * whether anything moved.
-     */
-    fun applyShift(shifts: Map<Int, DoubleArray>): Boolean {
-        if (prefs.freeze || layout.isEmpty() || shifts.isEmpty()) return false
+    private fun planShift(shifts: Map<Int, DoubleArray>): ReachPlan? {
+        if (prefs.freeze || layout.isEmpty() || shifts.isEmpty()) return null
         val r = ReachFit.Result()
         shifts[0]?.let { r.left = ReachFit.shiftOnly(false, it[0], it[1]) }
         shifts[1]?.let { r.right = ReachFit.shiftOnly(true, it[0], it[1]) }
-        val plan = try { planReach(r, damp = false) } catch (_: Exception) { null } ?: return false
+        return try { planReach(r, damp = false) } catch (_: Exception) { null }
+    }
+
+    /** How far the keys of each half named in [shifts] go from here to [to], on average, mm: the edge of the screen may be nearer than asked. */
+    private fun taken(shifts: Map<Int, DoubleArray>, to: Array<Placed>): Map<Int, DoubleArray> = shifts.keys.associateWith { h ->
+        val mine = to.filter { bySlot.containsKey(it.slot) && (mode != Mode.SPLIT || it.cluster == h) }
+        if (mine.isEmpty()) DoubleArray(2) else doubleArrayOf(mine.sumOf { it.x - bySlot.getValue(it.slot).x } / mine.size, mine.sumOf { it.y - bySlot.getValue(it.slot).y } / mine.size)
+    }
+
+    /**
+     * Moves whole halves (or the whole keyboard) by the AI review's validated shifts, as a typing
+     * test's reach fit does: the thumb's profile moves with them, learning is kept, touches keep
+     * their place. [0] left thumb, [1] right thumb, mm. Returns whether anything moved.
+     */
+    fun applyShift(shifts: Map<Int, DoubleArray>): Boolean {
+        val plan = planShift(shifts) ?: return false
+        val went = taken(shifts, plan.layout)
         val old = HashMap<String, Placed>()
         for (q in layout) old[q.slot] = q
         model.rebase(layout, plan.layout)
@@ -783,7 +795,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         layout = plan.layout
         base = plan.layout.map { it.copy() }.toTypedArray()
         prev = null
-        val parts = shifts.entries.joinToString("; ") { (h, d) ->
+        model.places.forEach { it.settle() }
+        val parts = went.entries.joinToString("; ") { (h, d) ->
             String.format(Locale.US, "%s %.1f mm %s, %.1f mm %s", if (h == 0) "left" else "right",
                 kotlin.math.abs(d[0]), if (d[0] >= 0) "right" else "left", kotlin.math.abs(d[1]), if (d[1] >= 0) "up" else "down")
         }
@@ -912,6 +925,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         layout = plan.layout
         base = plan.layout.map { it.copy() }.toTypedArray()
         prev = null
+        model.places.forEach { it.settle() }
         reachRev = store.saveReach(posture.id, plan.left, plan.right, lines.joinToString("; "))
         index()
         save()
@@ -1018,13 +1032,9 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         return s
     }
 
-    /**
-     * Moves keys by the AI review's (already validated) offsets, through the same solver, step
-     * limit and drift bound as everyday tuning, so it is undoable with [undoTune]. Returns how
-     * many keys moved.
-     */
-    fun applyAdvice(moves: Map<String, DoubleArray>): Int {
-        if (prefs.freeze || layout.isEmpty() || moves.isEmpty()) return 0
+    /** Where single keys sent [moves] (slot, {dx, dy} mm) would really go: no further than their neighbours leave room for. */
+    private fun advised(moves: Map<String, DoubleArray>): Array<Placed>? {
+        if (prefs.freeze || layout.isEmpty() || moves.isEmpty()) return null
         val baseMap = HashMap<String, Placed>()
         base?.forEach { baseMap[it.slot] = it }
         val targets = HashMap<String, DoubleArray>()
@@ -1046,15 +1056,33 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             }
             targets[slot] = doubleArrayOf(tx, ty)
         }
-        if (targets.isEmpty()) return 0
-        val solved = LayoutSolver.solve(specs, mode, left, right, model.fieldL, model.fieldR, params, layout, targets)
+        return if (targets.isEmpty()) null else Moves.some(layout, mode, params, targets)
+    }
+
+    /** Halves and single keys, and how far each goes, {dx, dy} mm. */
+    class Way(val shifts: Map<Int, DoubleArray>, val moves: Map<String, DoubleArray>)
+
+    /** What of the AI review's ideas can be done here, so that no more is promised. */
+    fun possible(shifts: Map<Int, DoubleArray>, moves: Map<String, DoubleArray>): Way {
+        val halves = planShift(shifts)?.let { taken(shifts, it.layout) } ?: emptyMap()
+        val keys = LinkedHashMap<String, DoubleArray>()
+        advised(moves)?.let { to ->
+            for (q in to) if (moves.containsKey(q.slot)) bySlot[q.slot]?.let { keys[q.slot] = doubleArrayOf(q.x - it.x, q.y - it.y) }
+        }
+        fun far(d: DoubleArray) = hypot(d[0], d[1]) > 0.05
+        return Way(halves.filterValues(::far), keys.filterValues(::far))
+    }
+
+    /**
+     * Moves single keys by the AI review's (already validated) offsets, within the drift bound and
+     * no further than their neighbours leave room; no other key moves. Undoable with [undoTune].
+     * Returns how many keys moved.
+     */
+    fun applyAdvice(moves: Map<String, DoubleArray>): Int {
+        val to = advised(moves) ?: return 0
         val old = HashMap<String, Placed>()
         for (q in layout) old[q.slot] = q
-        val pinned = solved.map { q ->
-            val o = old[q.slot]
-            if (o != null && !targets.containsKey(q.slot)) o.copy() else q
-        }.toTypedArray()
-        val committed = model.commit(layout, pinned, params.pitchX)
+        val committed = model.commit(layout, to, params.pitchX)
         var moved = 0
         for (q in committed) {
             val o = old[q.slot] ?: continue
@@ -1062,6 +1090,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         }
         if (moved == 0) return 0
         prev = layout
+        typed = false
         layout = committed
         reexpress(old, committed)
         tunes++
@@ -1073,6 +1102,10 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     fun undoTune(): Boolean {
         val p = prev ?: return false
         reexpress(HashMap(bySlot), p)
+        if (typed) {
+            went(layout, p)
+            model.places.forEach { it.refused() } // or the same taps would bring the same step tomorrow
+        }
         layout = p
         prev = null
         index()
@@ -1090,6 +1123,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         base?.let { b -> layout = b.map { it.copy() }.toTypedArray() }
         prev = null
         model.stats.clear()
+        model.places.forEach { it.settle() }
         fitSamples.clear()
         fitHalf.clear()
         index()
@@ -1117,10 +1151,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         val base = base?.let(::down)
         val prev = prev?.let(::down)
         val tunes = tunes
+        val typed = typed
         val taps = model.totalTaps
         val mean = model.sensorMean
         val fieldL = model.fieldL.toArray()
         val fieldR = model.fieldR.toArray()
+        val places = model.places.map { it.toArray() }
+        val thumbs = listOf(left.toArray(), right.toArray())
         val stats = model.stats.mapValues { it.value.toArray() }
         val halves = HashMap<String, Int>()
         for (k in fitSamples.keys) halves[k] = fitHalf[k] ?: bySlot[k]?.cluster ?: 0
@@ -1132,12 +1169,14 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             md.put("room", room)
             md.put("cur", LayoutStore.placedToJson(cur))
             base?.let { md.put("base", LayoutStore.placedToJson(it)) }
-            prev?.let { md.put("prev", LayoutStore.placedToJson(it)) }
+            prev?.let { md.put("prev", LayoutStore.placedToJson(it)).put("typed", typed) }
             md.put("tunes", tunes)
             md.put("taps", taps)
             if (!mean.isNaN()) md.put("sensorMean", mean)
             md.put("fieldL", LayoutStore.fromDoubles(fieldL))
             md.put("fieldR", LayoutStore.fromDoubles(fieldR))
+            md.put("place", JSONArray().apply { for (a in places) put(LayoutStore.fromDoubles(a)) })
+            md.put("thumbs", JSONArray().apply { for (a in thumbs) put(LayoutStore.fromDoubles(a)) })
             val st = JSONObject()
             for ((k, v) in stats) st.put(k, LayoutStore.fromDoubles(v))
             md.put("stats", st)

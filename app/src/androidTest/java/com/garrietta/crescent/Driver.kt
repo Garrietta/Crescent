@@ -322,6 +322,36 @@ class Driver {
         return true
     }
 
+    /** The same for something that says [s] among other things. */
+    fun reads(a: Activity, s: String, ms: Long = 25000): Boolean {
+        fun look(v: View): Boolean = v.isShown && (v is TextView && v.text.contains(s) || v is ViewGroup && (0 until v.childCount).any { look(v.getChildAt(it)) })
+        val end = SystemClock.uptimeMillis() + ms
+        while (!onMain { look(a.window.decorView) }) {
+            if (SystemClock.uptimeMillis() > end) return false
+            SystemClock.sleep(100)
+        }
+        return true
+    }
+
+    /** The typing test from its first line to its results, with thumbs that land [dx], [dy] px beside each key's middle. */
+    fun takeTest(dx: Float, dy: Float): TrainActivity {
+        val a = open(TrainActivity::class.java)
+        settled()
+        pause(1500)
+        shot("test_typing")
+        val target = TrainActivity::class.java.getDeclaredField("target").apply { isAccessible = true }
+        var lines = 0
+        while (lines < 9 && seen(a, "Finish now")) {
+            val line = onMain { (target.get(a) as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() } } ?: break
+            type(line, 25, dx, dy)
+            pause(900)
+            lines++
+        }
+        check("eight lines were typed", lines >= 8) { "$lines" }
+        check("the results are up", comes(a, "What it would change"))
+        return a
+    }
+
     /** Touches the thing on a page that says [s], scrolling to it first. */
     fun press(a: Activity, s: String) {
         val v = onMain { labelled(a.window.decorView, s) } ?: return check("“$s” is on the page", false)

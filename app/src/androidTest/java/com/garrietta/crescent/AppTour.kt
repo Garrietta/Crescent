@@ -107,20 +107,8 @@ class AppTour {
 
     @Test fun c_typingTest() {
         d.folded()
-        val a = d.open(TrainActivity::class.java)
-        d.settled()
-        d.pause(1500)
-        d.shot("test_typing")
-        var lines = 0
-        while (lines < 9 && !d.seen(a, "Finish now").not()) {
-            val line = d.onMain { target(a) } ?: break
-            // a person whose thumbs land high and to the right
-            d.type(line, 25, 21f, -18f)
-            d.pause(900)
-            lines++
-        }
-        d.check("eight lines were typed", lines >= 8) { "$lines" }
-        d.check("the results are up", d.comes(a, "What it would change"))
+        // a person whose thumbs land high and to the right
+        val a = d.takeTest(21f, -18f)
         d.pause(600)
         d.shot("test_results")
         fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
@@ -144,10 +132,5 @@ class AppTour {
         d.check("undo puts every key back", off < 0.05) { "one is $off mm away" }
         d.onMain { a.finish() }
         d.finish()
-    }
-
-    private fun target(a: TrainActivity): String? {
-        val f = TrainActivity::class.java.getDeclaredField("target").apply { isAccessible = true }
-        return (f.get(a) as? android.widget.TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
     }
 }

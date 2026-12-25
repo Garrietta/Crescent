@@ -111,6 +111,29 @@ class SceneBuilderTest {
         }
     }
 
+    /** The 123 page once had its digits right under the number row's. */
+    @Test fun withANumberRowEveryDigitIsThereOnce() {
+        val digits = (0..9).map { it.toString() }
+        for (cover in listOf(true, false)) for (m in Mode.entries) for (b in listOf(Board.LETTERS, Board.SYMBOLS, Board.SYMBOLS_MORE)) {
+            if (cover && m == Mode.SPLIT) continue
+            val s = if (cover) Scenes.cover(m, b, numberRow = true) else Scenes.main(m, b, numberRow = true)
+            // the number row belongs to the letters' scene, which the other pages are drawn on
+            val base = (if (cover) Scenes.cover(m, numberRow = true) else Scenes.main(m, numberRow = true)).withCaps(b, s.keys.filter { it.row >= 0 }.associate { it.id to it.cap })
+            val typed = base.keys.filter { it.cap.kind == KeyKind.CHAR && !it.id.endsWith("d") } // not a letter's second key
+            val what = "$m, $b, cover $cover"
+            for (n in digits) assertEquals("$what: $n", listOf("n" + (n.toInt() + 9) % 10), typed.filter { it.cap.label == n }.map { it.id })
+            assertEquals("$what: nothing twice", typed.size, typed.map { it.cap.label }.toSet().size)
+            val corners = typed.mapNotNull { it.cap.hint }
+            assertEquals("$what: nor in the corners", corners.size, corners.toSet().size)
+            assertTrue("$what: no digit in a corner, or under a held letter", typed.filter { it.row >= 0 }.none { k -> k.cap.alts.any { it in digits } })
+        }
+        // without one, the digits are where they always were
+        for (i in 0..9) {
+            assertEquals(((i + 1) % 10).toString(), Scenes.cover(board = Board.SYMBOLS).byId["r0c$i"]!!.cap.label)
+            assertEquals(((i + 1) % 10).toString(), Scenes.cover().byId["r0c$i"]!!.cap.hint)
+        }
+    }
+
     @Test fun aOneThumbLayoutHasItsTwoWaysOutInTheEmptySide() {
         for (cover in listOf(true, false)) for (m in Mode.entries) {
             if (cover && m == Mode.SPLIT) continue

@@ -354,6 +354,13 @@ class KeyboardTour {
                 d.type("se")
                 d.pause(300)
                 d.portrait("look_${label}_$name")
+                if (name == "numbers") {
+                    d.pressNamed("Numbers and symbols")
+                    d.pause(500)
+                    val on = d.onMain { d.deckNow()!!.scene!!.keys.map { it.cap.label } }
+                    d.check("$label: with a number row the 123 page has every digit once", (0..9).all { n -> on.count { it == "$n" } == 1 }) { on.joinToString(" ") }
+                    d.portrait("look_${label}_numbers_123")
+                }
                 d.onMain { a.finish() }
                 d.pause(500)
             }

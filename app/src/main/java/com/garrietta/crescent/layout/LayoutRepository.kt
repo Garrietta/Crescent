@@ -11,6 +11,7 @@ import com.garrietta.crescent.data.Prefs
 import com.garrietta.crescent.design.Finish
 import com.garrietta.crescent.input.Field
 import com.garrietta.crescent.keyboard.Board
+import com.garrietta.crescent.keyboard.KeyCap
 import com.garrietta.crescent.keyboard.KeyKind
 import com.garrietta.crescent.keyboard.KeyScene
 import com.garrietta.crescent.keyboard.Pages
@@ -62,19 +63,21 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
         return scenes.getOrPut(name) {
             if (!board.fitted) SceneBuilder.build(spec(board, emptyMap()))
             else {
-                val base = scenes.getOrPut("LETTERS" + Field.Address.NONE) { SceneBuilder.build(spec(Board.LETTERS, Pages.letters)) }
+                val base = scenes.getOrPut("LETTERS" + Field.Address.NONE) { SceneBuilder.build(spec(Board.LETTERS, page(Pages.letters))) }
                 when {
-                    board == Board.SYMBOLS -> base.withCaps(board, Pages.symbols)
-                    board == Board.SYMBOLS_MORE -> base.withCaps(board, Pages.symbolsMore)
-                    address == Field.Address.EMAIL -> base.withCaps(board, Pages.lettersForAddress)
-                    address == Field.Address.URL -> base.withCaps(board, Pages.lettersForUrl)
+                    board == Board.SYMBOLS -> base.withCaps(board, page(Pages.symbols))
+                    board == Board.SYMBOLS_MORE -> base.withCaps(board, page(Pages.symbolsMore))
+                    address == Field.Address.EMAIL -> base.withCaps(board, page(Pages.lettersForAddress))
+                    address == Field.Address.URL -> base.withCaps(board, page(Pages.lettersForUrl))
                     else -> base
                 }
             }
         }
     }
 
-    private fun spec(board: Board, caps: Map<String, com.garrietta.crescent.keyboard.KeyCap>): SceneSpec {
+    private fun page(caps: Map<String, KeyCap>) = if (numberRow) Pages.underDigits(caps) else caps
+
+    private fun spec(board: Board, caps: Map<String, KeyCap>): SceneSpec {
         val e = engine
         val aim = HashMap<String, DoubleArray>()
         for (q in e.layout) aim[q.slot] = e.touchModelMm(q.slot)

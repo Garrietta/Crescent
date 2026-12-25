@@ -284,7 +284,8 @@ class SetupActivity : PageActivity(), SweepView.Host {
         val specs = Templates.forMode(mode, prefs.splitRowsFor(s.posture.id), prefs.splitSharedFor(s.posture.id))
         val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params)
         val scene = SceneBuilder.build(SceneSpec(
-            Board.LETTERS, mode, keys, keys, null, emptyMap(), Pages.letters, s.display, params.pitchX, params.pitchY,
+            Board.LETTERS, mode, keys, keys, null, emptyMap(), if (prefs.numberRow) Pages.underDigits(Pages.letters) else Pages.letters,
+            s.display, params.pitchX, params.pitchY,
             l.pivotX, l.pivotY, r.pivotX, r.pivotY, s.widthPx, s.originX, s.navPx, s.density,
             numberRow = prefs.numberRow, lightAbove = Finish.of(prefs.finish) == Finish.PEBBLE, open = prefs.background != "solid",
         ))

@@ -171,9 +171,7 @@ object Pages {
 
     val symbols: Map<String, KeyCap> by lazy {
         val m = HashMap<String, KeyCap>()
-        val r0 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-        val r0alts = listOf("¹½⅓¼⅛", "²⅔", "³¾⅜", "⁴", "⅝", "", "⅞", "", "", "ⁿ∅°")
-        for (i in r0.indices) m["r0c$i"] = ch(r0[i], null, *r0alts[i].map { it.toString() }.toTypedArray())
+        for ((i, cap) in digits.withIndex()) m["r0c$i"] = cap
         val r1 = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")")
         val none = emptyList<String>()
         val r1alts = listOf(none, listOf("№"), listOf("€", "£", "¥", "¢", "₩", "₹"), none, none, listOf("–", "—", "·"),
@@ -205,8 +203,29 @@ object Pages {
         m
     }
 
-    /** Digits for the number row, one above each letter of the top row. */
-    val digits: List<KeyCap> by lazy { listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { ch(it) } }
+    /** 1 to 9 and 0: the top row of the 123 page, or a row of their own above the letters. */
+    val digits: List<KeyCap> by lazy {
+        val more = listOf("¹½⅓¼⅛", "²⅔", "³¾⅜", "⁴", "⅝", "", "⅞", "", "", "ⁿ∅°")
+        List(10) { i -> ch(((i + 1) % 10).toString(), null, *more[i].map { it.toString() }.toTypedArray()) }
+    }
+
+    /** With a number row, the 123 page has these where its digits were... */
+    private val insteadOfDigits by lazy {
+        listOf(ch("%", null, "‰"), ch("\\"), ch("/"), ch("=", null, "≠", "≈", "∞"), ch("["), ch("]"),
+            ch("<", null, "≤", "«"), ch(">", null, "≥", "»"), ch("{"), ch("}"))
+    }
+    /** ...and the top letters have these in their corners: the same, but for two that other letters have there already. */
+    private const val CORNERS = "%\\|~[]<>{}"
+
+    /** A page as it is on a keyboard with a number row: no digit is on its keys a second time. */
+    fun underDigits(page: Map<String, KeyCap>): Map<String, KeyCap> = page.mapValues { (slot, cap) ->
+        val i = if (slot.startsWith("r0c")) slot[3].digitToInt() else return@mapValues cap
+        when {
+            cap.label[0].isDigit() -> insteadOfDigits[i]
+            cap.hint != null && cap.hint[0].isDigit() -> ch(cap.label, CORNERS[i].toString(), *cap.alts.drop(1).toTypedArray())
+            else -> cap
+        }
+    }
 
     // ------------------------------------------------------------------ grids
 

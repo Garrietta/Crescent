@@ -37,6 +37,7 @@ object Scenes {
         val q = LayoutSolver.solve(Templates.forMode(mode, intArrayOf(5, 5, 4), booleanArrayOf(false, true, true)), mode, l, r, null, null, p)
         val cells = KeyCells.compute(q, emptyMap(), mode == Mode.SPLIT, p.pitchX, p.pitchY)
         val caps = when (board) { Board.LETTERS -> Pages.letters; Board.SYMBOLS -> Pages.symbols; Board.SYMBOLS_MORE -> Pages.symbolsMore; else -> emptyMap() }
+            .let { if (numberRow) Pages.underDigits(it) else it }
         return SceneBuilder.build(SceneSpec(board, mode, q, q, cells, emptyMap(), caps, d, p.pitchX, p.pitchY,
             l.pivotX, l.pivotY, r.pivotX, r.pivotY, d.widthPx, 0, (24 * density).toInt(), density, numberRow, false, true, if (narrow) Mode.FULL else Mode.SPLIT))
     }

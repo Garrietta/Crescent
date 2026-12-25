@@ -36,7 +36,7 @@ internal fun keysPart(h: Host): List<Group> {
                 k.toggle("Symbols on the letters", "Hold a letter, or pull it down, to type the one in its corner", { p.showHints }) { p.showHints = it; h.repaint() }
             },
             Item("Number row", "digits numbers top row") { k ->
-                k.toggle("Number row", null, { p.numberRow }) { p.numberRow = it; h.refit() }
+                k.toggle("Number row", "With it, the 123 page and the corners of the top letters have symbols in place of digits", { p.numberRow }) { p.numberRow = it; h.refit() }
             },
             Item("Show the key I press", "popup preview bubble") { k ->
                 k.toggle("Show the key I press", null, { p.keyPopup }) { p.keyPopup = it }

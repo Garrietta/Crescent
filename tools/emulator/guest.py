@@ -77,7 +77,9 @@ def signing_in(name, w):
         say(f"      {name}: Android tells of no logins; touching where the first one belongs")
         check(f"{name}: no login lies over the microphone", peach(mic) > 60, f"{peach(mic)} of its pixels")
         a, b, c, d = box(moon)
-        adb("shell", "input", "tap", str(c + 150), str((b + d) // 2))
+        far = box(mic)[0]
+        # on the split keyboard the tools are over one thumb and the logins over the other
+        adb("shell", "input", "tap", str(c + 150 if name == "cover" else far - 260), str((b + d) // 2))
         time.sleep(2.5)
         filled = line(glass(), "filled: ")
         shot(name + "_filled")

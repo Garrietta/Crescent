@@ -26,14 +26,16 @@ public final class Moves {
     private static final double ROW = 0.92, COLUMN = 0.95;
     /** A key sent somewhere by itself may come this near to one that stays (their stones then get a little smaller). */
     private static final double NEAR_ROW = 0.86, NEAR_COLUMN = 0.88;
+    /** At an edge of the screen a half is drawn in by up to this share of its width or height. */
+    private static final double DRAWN_IN = 0.04;
     /** How far apart in height matching rows of the two halves may be, mm. */
     private static final double LEVEL = 2 * LayoutSolver.BILATERAL_MAX_BIAS_MM;
 
     /**
      * Every key moved by its own part of one smooth change, {@code by[i]} = {dx, dy} mm: a thumb's
-     * shift, reach or turn. Rows turn with their keys. A half that would leave the screen stops at
-     * the edge as a whole, the halves' rows stay about level, and keys that would touch are pushed
-     * apart. A half that isn't sent anywhere stays exactly where it is.
+     * shift, reach or turn. Rows turn with their keys. A half that would leave the screen draws in
+     * a little, evenly, and then stops at the edge; the halves' rows stay about level, and keys that
+     * would touch are pushed apart. A half that isn't sent anywhere stays exactly where it is.
      */
     public static Placed[] field(Placed[] keys, Mode mode, Params p, double[][] by) {
         return field(keys, keys, mode, p, by);
@@ -373,7 +375,11 @@ public final class Moves {
         for (int i = 0; i < keys.length; i++) y[i] += keys[i].cluster == 1 ? -sign * over * share : sign * over * (1 - share);
     }
 
-    /** A half that would hang over an edge further than it did goes back by that much, all of it. */
+    /**
+     * A half that would hang over an edge further than it did comes back by that much at the edge.
+     * Up to {@link #DRAWN_IN} of its width or height it does so by drawing in evenly, so its far side
+     * still gets where it was going; the rest it goes back as a whole.
+     */
     private static void keepOn(Placed[] was, Placed[] keys, Mode mode, int g, Params p, double[] x, double[] y, double[] rot) {
         double left = 0, right = 0, low = 0, high = 0, l0 = 0, r0 = 0, b0 = 0, t0 = 0;
         boolean any = false;
@@ -392,15 +398,27 @@ public final class Moves {
             high = Math.max(high, n.y + tall(n) / 2 - p.yMax);
         }
         if (!any) return;
-        double toRight = Math.max(0, left - l0), toLeft = Math.max(0, right - r0), up = Math.max(0, low - b0), down = Math.max(0, high - t0);
-        // over both edges at once: half way between
-        double sx = toRight > 0 && toLeft > 0 ? (toRight - toLeft) / 2 : toRight - toLeft;
-        double sy = up > 0 && down > 0 ? (up - down) / 2 : up - down;
-        if (sx == 0 && sy == 0) return;
-        for (int i = 0; i < keys.length; i++) {
+        back(keys, mode, g, x, Math.max(0, left - l0), Math.max(0, right - r0));
+        back(keys, mode, g, y, Math.max(0, low - b0), Math.max(0, high - t0));
+    }
+
+    /** One half's places along one direction, over the near edge by {@code near} mm or over the far one by {@code far}. */
+    private static void back(Placed[] keys, Mode mode, int g, double[] at, double near, double far) {
+        if (near == 0 && far == 0) return;
+        double lo = 1e9, hi = -1e9;
+        for (int i = 0; i < at.length; i++) {
             if (half(keys[i], mode) != g) continue;
-            x[i] += sx;
-            y[i] += sy;
+            lo = Math.min(lo, at[i]);
+            hi = Math.max(hi, at[i]);
+        }
+        double span = hi - lo;
+        // over both edges at once: half way between
+        double drawn = near > 0 && far > 0 || span < 1 ? 0 : Math.min(near + far, DRAWN_IN * span);
+        double whole = near > 0 && far > 0 ? (near - far) / 2 : near > 0 ? near - drawn : drawn - far;
+        for (int i = 0; i < at.length; i++) {
+            if (half(keys[i], mode) != g) continue;
+            double share = drawn == 0 ? 0 : near > 0 ? (hi - at[i]) / span : (lo - at[i]) / span;
+            at[i] += whole + drawn * share;
         }
     }
 

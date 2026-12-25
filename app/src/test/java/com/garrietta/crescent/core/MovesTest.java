@@ -131,18 +131,26 @@ public class MovesTest {
         }
     }
 
+    /** Sent off the screen, a half stops at the edge. It draws in a little on the way, evenly, so its far keys still come nearer to where they were sent. */
     @Test
-    public void aHalfStopsAtTheEdgeInItsShape() {
-        Params p = params(Mode.SPLIT, 6.6);
-        Placed[] was = solved(Mode.SPLIT, p);
-        Placed[] now = Moves.reach(was, Mode.SPLIT, p, 1, 1, Moves.STAY, (x, y) -> new double[]{9, 0}, false);
-        double first = Double.NaN;
-        for (Placed q : now) {
-            if (q.cluster != 1) continue;
-            double dx = q.x - key(was, q.slot).x;
-            if (Double.isNaN(first)) first = dx;
-            assertEquals(q.slot, first, dx, 1e-6);
-            assertTrue(q.slot, q.x + q.w / 2 * Math.cos(q.rot) <= p.xMax + 0.01);
+    public void aHalfDrawsInAndStopsAtTheEdge() {
+        for (Mode m : new Mode[]{Mode.SPLIT, Mode.FULL}) {
+            Params p = params(m, 6.6);
+            Placed[] was = solved(m, p);
+            for (double[] go : new double[][]{{9, 0}, {1.2, 0}, {0, -9}}) {
+                Placed[] now = Moves.reach(was, m, p, 1, 1, m == Mode.FULL ? (x, y) -> go : Moves.STAY, (x, y) -> go, false);
+                String what = m + " " + go[0] + ", " + go[1];
+                for (Placed q : now) {
+                    if (m == Mode.SPLIT && q.cluster != 1) continue;
+                    double ex = 0.5 * (q.w * Math.abs(Math.cos(q.rot)) + q.h * Math.abs(Math.sin(q.rot)));
+                    double ey = 0.5 * (q.w * Math.abs(Math.sin(q.rot)) + q.h * Math.abs(Math.cos(q.rot)));
+                    assertTrue(what + " " + q.slot, q.x + ex <= p.xMax + 0.02 && q.y - ey >= p.yMin - 0.02);
+                    Placed o = key(was, q.slot);
+                    assertTrue(what + ": nothing goes back " + q.slot, go[0] > 0 ? q.x > o.x - 0.02 : q.y < o.y + 0.02);
+                }
+                double[] gaps = spacing(m, was, now);
+                assertTrue(what + ": evenly " + gaps[0] + ".." + gaps[1], gaps[0] > 0.94 && gaps[1] < 1.02);
+            }
         }
     }
 

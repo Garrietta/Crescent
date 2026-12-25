@@ -2,7 +2,7 @@
 
 ## Five minutes on the phone
 
-Install `Crescent-preview.apk` from the [preview release](https://github.com/Garrietta/Crescent/releases/tag/preview). It goes over build 45, keeps everything, and build 45 goes back over it.
+This is build 46. In build 45, open Crescent, scroll to **Updates** and let it look; or install `Crescent-46.apk` from the [latest release](https://github.com/Garrietta/Crescent/releases/tag/latest). It goes over build 45 and over the preview, and keeps everything.
 
 1. **Unfolded, open any chat.** Your keys should be where they were. The exception is a key that H1 or H3 in the [audit](AUDIT.md) had bent out of shape: one that had grown oddly wide, or lay on its neighbour, goes back into its row, once. In a simulated phone with the old mistake in it, Y moved 2.8 mm that way and T 1.6; on phones without it no key moved more than 0.1 mm. Anything beyond that is a bug worth stopping for, and **Fit**, **Undo the last change to my keys** takes that screen back to how the update found it.
 2. **Fold it.** The same.
@@ -35,14 +35,14 @@ GitHub runs all of it on every push to `redesign`: **Preview APK** for the first
 On your phone, with USB debugging on. Do it folded, then unfolded. The number has to be that of the build on the phone, or Android won't install over it.
 
 ```
-CRESCENT_BUILD=45 ./gradlew assembleDebug assembleDebugAndroidTest
+CRESCENT_BUILD=46 ./gradlew assembleDebug assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -e class com.garrietta.crescent.VitalsHere com.garrietta.crescent.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s VITALS
 ```
 
-It opens the keyboard four times, types two hundred keys in a private field, which teaches it nothing, changes layout and back, and prints main-thread time, garbage and tap-to-text per key. Install the preview or the release over it again afterwards: a debug build is slower. (Once your builds are signed with your own key, run both of these APKs through `tools/sign.sh` first.) How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
+It opens the keyboard four times, types two hundred keys in a private field, which teaches it nothing, changes layout and back, and prints main-thread time, garbage and tap-to-text per key. Install the release over it again afterwards: a debug build is slower. (Once your builds are signed with your own key, run both of these APKs through `tools/sign.sh` first.) How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
 
 ```
 adb shell dumpsys gfxinfo com.garrietta.crescent reset
@@ -68,8 +68,7 @@ Nothing has to be migrated by hand. The fit of each screen is also kept aside on
 
 ## Going back
 
-- **From the preview:** install `Crescent-45.apk` from the `latest` release over it. Every file it reads is as it left it, or in the same format. It knows only one key size, so a screen whose size you changed in the preview goes back to the size you had before. And it forgets again: audit item C3 is in build 45, so what everyday typing taught either build is gone after its next start.
-- **After merging:** revert the merge. The next build of `main` is the old keyboard with a higher number, and the updater offers it.
+Revert the merge of pull request 1. The next build of `main` is the old keyboard with a higher number, and the updater offers it. Every file it reads is as build 45 left it, or in the same format. It knows only one key size, so a screen whose size you changed since goes back to the size you had before. And it forgets again: audit item C3 is in build 45, so what everyday typing taught either build is gone after its next start.
 
 ## Rotating the signing key
 

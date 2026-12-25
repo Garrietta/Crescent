@@ -1,5 +1,6 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.core.Even
 import com.garrietta.crescent.core.KeyCells
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.Templates
@@ -11,14 +12,18 @@ import com.garrietta.crescent.keyboard.SceneBuilder
 import com.garrietta.crescent.keyboard.SceneSpec
 import com.garrietta.crescent.layout.DisplayMm
 import com.garrietta.crescent.layout.Mode
+import com.garrietta.crescent.layout.Placed
 
 /** Real layouts on the Fold's two screens, as the app makes them. */
 object Scenes {
-    /** 1 px = 1 dp, so distances in tests read in dp. */
-    fun cover(mode: Mode = Mode.FULL, board: Board = Board.LETTERS, numberRow: Boolean = false, density: Float = 1f) = make(475.4, 751.2, mode, board, numberRow, density)
-    fun main(mode: Mode = Mode.SPLIT, board: Board = Board.LETTERS, numberRow: Boolean = false, density: Float = 1f) = make(911.2, 687.2, mode, board, numberRow, density)
+    /**
+     * 1 px = 1 dp, so distances in tests read in dp. [shape] is what somebody's thumbs have done to the
+     * keys before they are drawn, [lean] where the taps for a key land, mm from its middle.
+     */
+    fun cover(mode: Mode = Mode.FULL, board: Board = Board.LETTERS, numberRow: Boolean = false, density: Float = 1f, even: Boolean = true, shape: (Placed) -> Placed = { it }, lean: (Placed) -> Pair<Double, Double> = { 0.0 to 0.0 }) = make(475.4, 751.2, mode, board, numberRow, density, even, shape, lean)
+    fun main(mode: Mode = Mode.SPLIT, board: Board = Board.LETTERS, numberRow: Boolean = false, density: Float = 1f, even: Boolean = true, shape: (Placed) -> Placed = { it }, lean: (Placed) -> Pair<Double, Double> = { 0.0 to 0.0 }) = make(911.2, 687.2, mode, board, numberRow, density, even, shape, lean)
 
-    private fun make(wDp: Double, hDp: Double, mode: Mode, board: Board, numberRow: Boolean, density: Float): KeyScene {
+    private fun make(wDp: Double, hDp: Double, mode: Mode, board: Board, numberRow: Boolean, density: Float, even: Boolean, shape: (Placed) -> Placed, lean: (Placed) -> Pair<Double, Double>): KeyScene {
         val perMm = (160 / 25.4 * density).toFloat()
         val d = DisplayMm((wDp * density).toInt(), (hDp * density).toInt(), perMm, perMm)
         val w = d.widthMm
@@ -34,8 +39,9 @@ object Scenes {
         }
         val l = ThumbProfile.defaults(false, w, h)
         val r = ThumbProfile.defaults(true, w, h)
-        val q = LayoutSolver.solve(Templates.forMode(mode, intArrayOf(5, 5, 4), booleanArrayOf(false, true, true)), mode, l, r, null, null, p)
-        val cells = KeyCells.compute(q, emptyMap(), mode == Mode.SPLIT, p.pitchX, p.pitchY)
+        val q = LayoutSolver.solve(Templates.forMode(mode, intArrayOf(5, 5, 4), booleanArrayOf(false, true, true)), mode, l, r, null, null, p).map(shape).toTypedArray().let { if (even) Even.of(it, mode, p) else it }
+        val where = Array(q.size) { i -> q[i].copy().apply { val (dx, dy) = lean(this); x += dx; y += dy } }
+        val cells = KeyCells.compute(where, emptyMap(), mode == Mode.SPLIT, p.pitchX, p.pitchY)
         val caps = when (board) { Board.LETTERS -> Pages.letters; Board.SYMBOLS -> Pages.symbols; Board.SYMBOLS_MORE -> Pages.symbolsMore; else -> emptyMap() }
             .let { if (numberRow) Pages.underDigits(it) else it }
         return SceneBuilder.build(SceneSpec(board, mode, q, q, cells, emptyMap(), caps, d, p.pitchX, p.pitchY,

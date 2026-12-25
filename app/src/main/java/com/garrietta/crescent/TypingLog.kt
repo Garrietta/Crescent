@@ -46,6 +46,7 @@ object TypingLog {
             put("keyHeight", prefs.keyHeight.toDouble())
             put("keyWidth", prefs.keyWidth.toDouble())
             put("sculpt", prefs.sculpt.toDouble())
+            put("evenKeys", prefs.evenKeys)
             put("learning", prefs.learning)
             put("freeze", prefs.freeze)
             put("tileKeys", prefs.tileKeys)

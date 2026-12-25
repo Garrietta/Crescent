@@ -319,7 +319,7 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
             r.engine.save()
             if (moved == 0) repo.tune(r) { now, n ->
                 if (ready === r && !isInputViewShown) ready = now
-                if (n > 0) offer("Fit tuned: $n keys nudged", "Undo") { undoFit() }
+                if (n > 0) offer(if (now.engine.even) "Fit tuned: the keyboard moved a little" else "Fit tuned: $n keys nudged", "Undo") { undoFit() }
             }
         }
         language.save()

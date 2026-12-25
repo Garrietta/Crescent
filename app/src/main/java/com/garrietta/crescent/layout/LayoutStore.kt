@@ -267,8 +267,12 @@ class LayoutStore(private val context: Context) {
         return o.optString("what")
     }
 
-    /** Whether everyday tuning last moved keys of this layout, which the engine can undo by itself. */
-    fun hasStep(postureId: String, mode: String): Boolean = load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.optJSONArray("prev") != null
+    /**
+     * Whether everyday tuning last moved keys of this layout, which the engine can undo by itself.
+     * Not across the switch between even keys and keys of their own: there is no step back over that.
+     */
+    fun hasStep(postureId: String, mode: String, even: Boolean): Boolean =
+        load(postureId).optJSONObject("modes")?.optJSONObject(mode)?.let { it.optJSONArray("prev") != null && it.has("own") == even } == true
 
     /** New calibration: stores the profiles and discards layouts built for the old ones. */
     fun saveProfiles(postureId: String, left: ThumbProfile, right: ThumbProfile) {

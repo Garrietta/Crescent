@@ -63,6 +63,8 @@ public final class TuneAdvisor {
         public String posture = "";
         public String mode = "";
         public double pitchX, pitchY, keyScale = 1, keyHeight = 1, keyWidth = 1, sculpt = 1;
+        /** The keyboard is drawn to one standard ({@link Even}), so no key can be moved by itself. */
+        public boolean even;
         /** Letters per row typed by the left thumb (split only), else null. */
         public int[] splitRows;
         public double letters, accuracy = Double.NaN, swipes, swipeAccuracy = Double.NaN;
@@ -152,6 +154,12 @@ public final class TuneAdvisor {
             b.append(" splitRows=").append(s.splitRows[0]).append(',').append(s.splitRows[1]).append(',').append(s.splitRows[2]);
         }
         b.append('\n');
+        if (s.even) {
+            b.append("keys are kept evenly spaced, one size and ")
+                    .append("SPLIT".equals(s.mode) ? "with mirrored halves: no MOVE; a SHIFT of one half is shared by both"
+                            : "FULL".equals(s.mode) ? "centred on the screen: no MOVE, and SHIFT only up or down" : "in line: no MOVE")
+                    .append(" (each key's touch area follows its taps by itself)\n");
+        }
         b.append(String.format(Locale.US, "recent letters=%.0f accuracy=%s swipes=%.0f swipe_first_choice=%s%n",
                 s.letters, pct(s.accuracy), s.swipes, pct(s.swipeAccuracy)));
         boolean split = "SPLIT".equals(s.mode);
@@ -235,7 +243,7 @@ public final class TuneAdvisor {
                         if (a.summary.isEmpty()) a.summary = line.substring(p[0].length()).trim();
                         break;
                     case "MOVE": {
-                        if (p.length < 4) { a.dropped.add(line); break; }
+                        if (s.even || p.length < 4) { a.dropped.add(line); break; }
                         KeyInfo k = resolve(s, p[1]);
                         double dx = num(p[2]), dy = num(p[3]);
                         if (k == null || Math.max(k.taps, k.testTaps) < MIN_TAPS || Double.isNaN(dx) || Double.isNaN(dy)

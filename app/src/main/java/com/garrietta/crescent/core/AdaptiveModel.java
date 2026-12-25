@@ -45,6 +45,14 @@ public final class AdaptiveModel {
             return k;
         }
 
+        /** Keeps what the taps say, and lets it count for no more than so many of them. */
+        void limit(double taps) {
+            if (n <= taps) return;
+            double f = taps / n;
+            n *= f; sx *= f; sy *= f;
+            vn *= f; sxx *= f; syy *= f; sxy *= f;
+        }
+
         void addAim(double dx, double dy, double w) {
             n += w;
             sx += dx * w;
@@ -64,6 +72,12 @@ public final class AdaptiveModel {
     public static final double MAX_DRIFT = 1.0;
     /** ...and for everyday typing, which has no way to tell whether it helped. */
     public static final double MAX_CREEP = 0.3;
+    /** How far a touch target leans where every key can move by itself, and where all keep to one line ({@link Even}). */
+    public static final double LEAN = 0.35, LEAN_FAR = 0.5;
+    /** What is believed about a key's taps beforehand counts as this many of them. */
+    private static final double DOUBT = 8;
+    /** Share of a habit that is left at each tuning step (some 150 taps). */
+    private static final double HABIT_FADE = 0.8;
 
     public final Map<String, KeyStat> stats = new HashMap<>();
     public StrainField fieldL, fieldR;
@@ -73,6 +87,14 @@ public final class AdaptiveModel {
     public int totalTaps;
     /** Where each half's keys belong; a keyboard in one piece has only the first. */
     public final Place[] places = {new Place(), new Place()};
+    /**
+     * Where thumbs may still look for a key that was put somewhere else, {dx, dy} mm from where it is
+     * now. It is what is believed about a key's taps before there are any, and it fades: people
+     * get used to what they see.
+     */
+    public final Map<String, double[]> habit = new HashMap<>();
+    /** The furthest a touch target may lean away from its key, as a share of key pitch. */
+    public double most = LEAN;
 
     public AdaptiveModel(ThumbProfile left, ThumbProfile right) {
         fieldL = new StrainField(left);
@@ -177,10 +199,27 @@ public final class AdaptiveModel {
     /** Where to centre this key's invisible touch target, relative to the drawn key (mm). */
     public double[] hitOffset(String slot, double pitchX, double pitchY) {
         KeyStat k = stats.get(slot);
-        if (k == null || k.n < 3) return new double[]{0, 0};
-        double shrink = k.n / (k.n + 8.0);
-        double ox = k.sx / k.n * shrink, oy = k.sy / k.n * shrink;
-        return new double[]{Geo.clamp(ox, -0.35 * pitchX, 0.35 * pitchX), Geo.clamp(oy, -0.35 * pitchY, 0.35 * pitchY)};
+        double[] h = habit.get(slot);
+        double hx = h == null ? 0 : h[0], hy = h == null ? 0 : h[1];
+        double ox = hx, oy = hy;
+        if (k != null && k.n >= 3) {
+            ox = (k.sx + DOUBT * hx) / (k.n + DOUBT);
+            oy = (k.sy + DOUBT * hy) / (k.n + DOUBT);
+        }
+        return new double[]{Geo.clamp(ox, -most * pitchX, most * pitchX), Geo.clamp(oy, -most * pitchY, most * pitchY)};
+    }
+
+    /**
+     * How far this key's touch area stands from the key itself, mm. That is where its taps land,
+     * except along a wide key: it is hit wherever that is handiest, which says nothing about its ends.
+     */
+    public double[] area(LayoutSolver.Placed q, double pitchX, double pitchY) {
+        double[] to = hitOffset(q.slot, pitchX, pitchY);
+        if (q.w >= WIDE * pitchX) {
+            double[] h = habit.get(q.slot);
+            to[0] = h == null ? 0 : Geo.clamp(h[0], -most * pitchX, most * pitchX);
+        }
+        return to;
     }
 
     /** Probability the right thumb presses this key, learned (falls back to prior). */
@@ -311,6 +350,7 @@ public final class AdaptiveModel {
                     q.x = o.x + dx * cap / d;
                     q.y = o.y + dy * cap / d;
                 }
+                shiftHabit(q.slot, o.x - q.x, o.y - q.y);
                 KeyStat k = stats.get(q.slot);
                 if (k != null) {
                     // touches did not move, the key did: offsets are now relative to the new centre
@@ -330,10 +370,45 @@ public final class AdaptiveModel {
             k.vn *= 0.6; k.sxx *= 0.6; k.syy *= 0.6; k.sxy *= 0.6;
             k.strainSum *= 0.8; k.strainN *= 0.8;
         }
+        fadeHabit();
         fieldL.decay(0.97);
         fieldR.decay(0.97);
         tapsSinceTune = 0;
         return out;
+    }
+
+    private void shiftHabit(String slot, double dx, double dy) {
+        double[] h = habit.get(slot);
+        if (h == null) return;
+        h[0] += dx;
+        h[1] += dy;
+    }
+
+    /**
+     * All keys were put somewhere else at once. Nobody knows whether these thumbs will go on to where
+     * the keys were or follow what they see, so what was learned makes room for new taps soon.
+     */
+    public void doubt() {
+        for (KeyStat k : stats.values()) k.limit(NEW);
+    }
+
+    /** A tuning step that had nothing to move: old taps still make room for new ones. */
+    public void stay() {
+        fadeHabit();
+        for (KeyStat k : stats.values()) k.limit(PLENTY);
+        tapsSinceTune = 0;
+    }
+
+    /** Taps that everything learned about a key counts for: after its keyboard was drawn anew, and at any time. */
+    private static final double NEW = 20, PLENTY = 60;
+
+    /** One tuning step's worth of typing on what is there now: the old places count for less. */
+    private void fadeHabit() {
+        for (double[] h : habit.values()) {
+            h[0] *= HABIT_FADE;
+            h[1] *= HABIT_FADE;
+        }
+        habit.values().removeIf(h -> Geo.hypot(h[0], h[1]) < 0.05);
     }
 
     /**
@@ -346,6 +421,7 @@ public final class AdaptiveModel {
         for (LayoutSolver.Placed q : before) old.put(q.slot, q);
         for (LayoutSolver.Placed q : after) {
             LayoutSolver.Placed o = old.get(q.slot);
+            if (o != null) shiftHabit(q.slot, o.x - q.x, o.y - q.y);
             KeyStat k = stats.get(q.slot);
             if (o == null || k == null) continue;
             double mx = q.x - o.x, my = q.y - o.y;

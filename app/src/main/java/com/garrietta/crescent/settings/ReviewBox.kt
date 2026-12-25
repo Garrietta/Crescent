@@ -33,7 +33,10 @@ class ReviewBox(private val k: Kit, private val h: Host, private val inTest: Boo
         addView(acts)
         if (!inTest) {
             addView(k.choice("Ask", null, listOf("auto" to "Either", "gemini" to "Gemini", "groq" to "Groq"), { p.aiTuneProvider }) { p.aiTuneProvider = it; h.refresh() })
-            addView(k.toggle("Review by itself", "About once a day, after 400 new letters. Key moves are made while the keyboard is away, and can be undone from it", { p.aiTuneAuto }) { p.aiTuneAuto = it })
+            addView(k.toggle("Review by itself", "", { p.aiTuneAuto }) { p.aiTuneAuto = it }.apply {
+                // keys that keep to one line aren't moved one by one, so there is nothing to do without asking
+                h.follow { say("About once a day, after 400 new letters. " + if (p.evenKeys) "What it suggests waits here for you" else "Key moves are made while the keyboard is away, and can be undone from it") }
+            })
             val last = k.note("")
             addView(last.apply { setPadding(0, k.dp(4), 0, k.dp(6)) })
             h.follow {

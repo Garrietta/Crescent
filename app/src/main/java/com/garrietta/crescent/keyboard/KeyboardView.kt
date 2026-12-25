@@ -318,7 +318,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
             k.cap.command == Command.SELECT && selecting -> pal.sheen
             else -> 0
         }
-        art.draw(c, k, k.hw, k.hh, k.lightX, k.lightY, k.lit, tone, press, ring)
+        art.draw(c, k, k.hw, k.hh, k.lightX, k.lightY, k.lit, tone, press, ring, k.bend)
     }
 
     private val shiftPath = Path()

@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.garrietta.crescent.core.Even
 import com.garrietta.crescent.data.Prefs
 import com.garrietta.crescent.layout.DisplayMm
 import com.garrietta.crescent.layout.LayoutEngine
@@ -24,7 +25,8 @@ import kotlin.math.hypot
 /**
  * Two files written by build 45 itself, after a thousand taps on each layout: opened here, every
  * key has to be where it was with everything learned about it, and saved again they have to be
- * what build 45 would still recognise.
+ * what build 45 would still recognise. Drawn to the standard instead, they lose nothing either, and
+ * switching that off gives every key its place back.
  */
 @RunWith(AndroidJUnit4::class)
 class CarriesOver {
@@ -61,6 +63,7 @@ class CarriesOver {
                 }
                 File(dir, "ergo_${posture.id}.json").writeText(was.toString())
                 val prefs = Prefs(ctx)
+                prefs.evenKeys = false
                 val screen = Screen(posture, display, display.widthPx, 0, nav, 420 / 160f)
                 for (m in listOf(home, Mode.ONE_RIGHT)) {
                     val label = "${posture.id} $m above $nav px"
@@ -88,6 +91,25 @@ class CarriesOver {
                 d.check("${posture.id} above $nav px: the keys were held higher and came back", held > 5 && e1.layout.all { abs(it.y - at.getValue(it.slot)) < 1e-6 }) { "held %.2f mm".format(held) }
                 d.same("${posture.id} above $nav px: and nothing was forgotten", e0.model.stats.size, e1.model.stats.size)
                 d.same("${posture.id}: there is a way back to before the update", "the update", LayoutStore(ctx).undoable(posture.id)?.first)
+
+                for (m in listOf(home, Mode.ONE_RIGHT)) {
+                    val label = "${posture.id} $m above $nav px, even"
+                    prefs.evenKeys = false
+                    val own = LayoutRepository.engine(ctx, prefs, screen, m)
+                    prefs.evenKeys = true
+                    val e = LayoutRepository.engine(ctx, prefs, screen, m)
+                    d.check("$label: it is", e.even && Even.of(e.layout, m, e.params) === e.layout)
+                    d.same("$label: what it learned about each key is there", own.model.stats.size, e.model.stats.size)
+                    d.same("$label: its history is there", own.tunes, e.tunes)
+                    e.save()
+                    d.same("$label: build 45 would still recognise it", modes.getJSONObject(m.name).getString("sig"), LayoutStore(ctx).load(posture.id).getJSONObject("modes").getJSONObject(m.name).getString("sig"))
+                    val again = LayoutRepository.engine(ctx, prefs, screen, m)
+                    d.check("$label: opened again it stays", again.layout.indices.all { hypot(again.layout[it].x - e.layout[it].x, again.layout[it].y - e.layout[it].y) < 1e-6 })
+                    prefs.evenKeys = false
+                    val back = LayoutRepository.engine(ctx, prefs, screen, m)
+                    val far = own.layout.indices.maxOf { hypot(back.layout[it].x - own.layout[it].x, back.layout[it].y - own.layout[it].y) }
+                    d.check("$label: switched off, every key is where it was", far < 0.05) { "one is %.2f mm away".format(far) }
+                }
                 dir.deleteRecursively()
             }
         }

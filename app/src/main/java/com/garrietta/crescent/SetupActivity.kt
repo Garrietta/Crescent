@@ -9,6 +9,7 @@ import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.garrietta.crescent.core.Even
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbProfile
@@ -282,7 +283,8 @@ class SetupActivity : PageActivity(), SweepView.Host {
         val mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
         val params = LayoutEngine.paramsFor(prefs, s.posture.id, s.display, mode, LayoutRepository.reserve(LayoutStore(this), s, mode))
         val specs = Templates.forMode(mode, prefs.splitRowsFor(s.posture.id), prefs.splitSharedFor(s.posture.id))
-        val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params)
+        val solved = LayoutSolver.solve(specs, mode, l, r, null, null, params)
+        val keys = if (prefs.evenKeys) Even.of(solved, mode, params) else solved
         val scene = SceneBuilder.build(SceneSpec(
             Board.LETTERS, mode, keys, keys, null, emptyMap(), if (prefs.numberRow) Pages.underDigits(Pages.letters) else Pages.letters,
             s.display, params.pitchX, params.pitchY,

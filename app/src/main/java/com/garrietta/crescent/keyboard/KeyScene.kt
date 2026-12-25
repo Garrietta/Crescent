@@ -37,12 +37,14 @@ class SceneKey(
     /** Where this person's taps for it land. */
     val aimX: Float,
     val aimY: Float,
+    /** How far the ends of a wide stone stand above its middle, px: it bends with its row. */
+    val bend: Float = 0f,
 ) {
     private val c = cos(Math.toRadians(rot.toDouble())).toFloat()
     private val s = sin(Math.toRadians(rot.toDouble())).toFloat()
 
     /** Whether [o] is drawn on the very same stone, whatever it says. */
-    fun sameStone(o: SceneKey) = cx == o.cx && cy == o.cy && hw == o.hw && hh == o.hh && rot == o.rot &&
+    fun sameStone(o: SceneKey) = cx == o.cx && cy == o.cy && hw == o.hw && hh == o.hh && rot == o.rot && bend == o.bend &&
         lightX == o.lightX && lightY == o.lightY && lit == o.lit && cap.quiet == o.cap.quiet && (cap.kind == KeyKind.ENTER) == (o.cap.kind == KeyKind.ENTER)
 
     /** (x, y) in the stone's frame: along its row, and down it. */
@@ -53,7 +55,7 @@ class SceneKey(
     fun outside(x: Float, y: Float): Float = max(abs(u(x, y)) - hw, abs(v(x, y)) - hh)
 
     /** A copy with another cap (shift page, address row): the geometry is shared. */
-    fun with(cap: KeyCap) = SceneKey(id, cap, cluster, row, cx, cy, hw, hh, rot, lightX, lightY, lit, cell, aimX, aimY)
+    fun with(cap: KeyCap) = SceneKey(id, cap, cluster, row, cx, cy, hw, hh, rot, lightX, lightY, lit, cell, aimX, aimY, bend)
 }
 
 /** A stretch of the word line: one across the keyboard, or one above each half. */
@@ -92,9 +94,14 @@ class KeyScene(
     fun mmY(y: Float): Double = (height - y) / pxPerMmY.toDouble()
     val pxPerMm: Float get() = pxPerMmX
 
-    /** The key at a point as drawn: the cell it is in, else the nearest stone within [reach] px. */
+    /**
+     * The key at a point: the stone it is well inside of, else the touch area it is in, else the
+     * nearest stone within [reach] px. Touch areas follow where this person's taps land, so one may
+     * take the rim of the stone next to it, but never its middle: what is plainly hit is typed.
+     */
     fun literal(x: Float, y: Float, reach: Float): SceneKey? {
         for (k in aside) if (k.outside(x, y) <= 0) return k
+        for (k in keys) if (k.outside(x, y) <= -TouchDecoder.CORE.toFloat() * min(k.hw, k.hh)) return k
         for (k in keys) if (k.cell != null && inside(k.cell, x, y)) return k
         var best: SceneKey? = null
         var d = Float.MAX_VALUE
@@ -260,6 +267,7 @@ object SceneBuilder {
             lo[side] = min(lo[side], dist[i])
             hi[side] = max(hi[side], dist[i])
         }
+        val letter = raw.map { it.stone.w }.sorted().let { it[it.size / 2] }
         val keys = raw.mapIndexed { i, r ->
             val side = side(s.mode, r.cluster)
             val rot = -r.stone.rot // clockwise on screen
@@ -274,6 +282,7 @@ object SceneBuilder {
                 cos(ang).toFloat(), sin(ang).toFloat(), lit * dp,
                 r.cell?.let { m -> FloatArray(m.size) { j -> if (j % 2 == 0) (m[j] * px - s.originX).toFloat() else (height - m[j] * py).toFloat() } },
                 c.cx + ((aim?.get(0) ?: 0.0) * px).toFloat(), c.cy - ((aim?.get(1) ?: 0.0) * py).toFloat(),
+                if (r.stone.w < WIDE * letter) 0f else (turning(raw, r) * c.hw * c.hw / px / 2).toFloat().coerceIn(-0.15f * c.hh, 0.15f * c.hh),
             )
         }
         val decoder = raw.filter { it.id in s.caps }.map { r ->
@@ -329,6 +338,8 @@ object SceneBuilder {
     private const val ASIDE_ROOM = 60f
 
     const val STONE_ROUND = 0.86f
+    /** Stones this much wider than a letter bend with their row. */
+    private const val WIDE = 1.8
 
     private fun side(mode: Mode, cluster: Int) = when (mode) {
         Mode.ONE_LEFT -> 0
@@ -354,11 +365,24 @@ object SceneBuilder {
                 val k = r.stone
                 val h = k.h * 0.76
                 val off = k.h / 2 + h / 2
-                val d = Placed("n$n", k.x - sin(k.rot) * off, k.y + cos(k.rot) * off, k.rot, k.w, h, k.cluster, -1, k.gx)
+                // further in on a curve there is a little less room for each
+                val w = k.w * (1 - off * turning(out, r)).coerceIn(0.85, 1.1)
+                val d = Placed("n$n", k.x - sin(k.rot) * off, k.y + cos(k.rot) * off, k.rot, w, h, k.cluster, -1, k.gx)
                 out.add(Raw("n$n", Pages.digits[n], d, d, k.cluster, corners(d)))
             }
         }
         return out
+    }
+
+    /** How fast a row turns where [r] is, radians per mm to the right: more than nothing where its ends rise. */
+    private fun turning(all: List<Raw>, r: Raw): Double {
+        val row = all.filter { it.q.row == r.q.row }.sortedBy { it.stone.x }
+        // the key next to it, if there is one: across the gap of the split keyboard is another row
+        fun next(i: Int) = row.getOrNull(i)?.stone?.takeIf { abs(it.x - r.stone.x) < 0.7 * (it.w + r.stone.w) } ?: r.stone
+        val a = next(row.indexOf(r) - 1)
+        val b = next(row.indexOf(r) + 1)
+        val far = hypot(b.x - a.x, b.y - a.y)
+        return if (far < 1) 0.0 else (b.rot - a.rot) / far
     }
 
     /** Column of a top-row slot; null for other keys and for a letter's second key. */

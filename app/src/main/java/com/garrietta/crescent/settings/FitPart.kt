@@ -52,10 +52,6 @@ internal fun fitPart(h: Host): List<Group> {
         h.refresh()
     }
 
-    val slider: (String, String, Int, Int, () -> Int, (Int) -> String, (Int) -> Unit) -> Item = { name, words, lo, hi, get, label, set ->
-        Item(name, words) { k -> k.slider(name, lo, hi, 5, get, label, { set(it); h.refit() }) { set(it); h.refit() } }
-    }
-
     return listOf(
         Group("${here.posture.label} screen",
             Item("Layout", "split curved one hand handed thumb floating mode") { k ->
@@ -89,7 +85,7 @@ internal fun fitPart(h: Host): List<Group> {
                 }
                 h.follow { h.later({
                     val s = LayoutStore(h.activity)
-                    if (s.hasStep(id, mode().name)) "The last small move from everyday typing"
+                    if (s.hasStep(id, mode().name, p.evenKeys)) "The last small move from everyday typing"
                     else s.undoable(id)?.let { (what, at) -> "Back to before $what of ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))}" }
                 }) { r ->
                     val step = r.getOrNull()
@@ -114,10 +110,22 @@ internal fun fitPart(h: Host): List<Group> {
         ),
         Group("AI review", Item("AI review", "gemini groq suggestion layout analysis automatic") { k -> ReviewBox(k, h) }),
         Group("Shape",
-            slider("Curve", "sculpt shape grid classic ergonomic", 0, 160, { (p.sculpt * 100).toInt() },
-                { when { it < 15 -> "Straight grid"; it < 70 -> "Gentle"; it < 120 -> "Fitted"; else -> "Strong" } }) { p.sculpt = it / 100f },
+            Item("Even, mirrored keys", "aesthetic symmetry symmetrical design tidy neat uniform consistent align straight own size") { k ->
+                k.toggle("Even, mirrored keys", "One key size and one curve, with both sides alike. Your taps shape each key's touch area instead, out of sight. Off, every key has a size and place of its own", { p.evenKeys }) { p.evenKeys = it; h.refit(); h.refresh() }
+            },
+            Item("Curve", "sculpt shape grid classic ergonomic") { k ->
+                fun move(v: Int) { p.sculpt = v / 100f; h.refit() }
+                k.slider("Curve", 0, 160, 5, { (p.sculpt * 100).toInt() },
+                    { when { it < 15 -> "Straight grid"; it < 70 -> "Gentle"; it < 120 -> "Fitted"; else -> "Strong" } }, ::move, ::move).also { v ->
+                    // rows that run straight across have no curve to set
+                    h.follow { v.visibility = if (p.evenKeys && mode() != Mode.FULL && !p.convergingRows) View.GONE else View.VISIBLE }
+                }
+            },
             Item("Rows fan round each thumb", "converging rows curve") { k ->
-                k.toggle("Rows fan round each thumb", "Off, each row runs straight across", { p.convergingRows }) { p.convergingRows = it; h.refit() }
+                k.toggle("Rows fan round each thumb", "Off, each row runs straight across", { p.convergingRows }) { p.convergingRows = it; h.refit(); h.refresh() }.also { v ->
+                    // one curve goes right across the curved keyboard
+                    h.follow { v.visibility = if (mode() == Mode.FULL) View.GONE else View.VISIBLE }
+                }
             },
             if (Mode.SPLIT !in modes) null else Item("Tall space keys", "split bigger vertical space bar") { k ->
                 k.toggle("Tall space keys", "On the split keyboard", { p.verticalCenterSpace }) { p.verticalCenterSpace = it; h.refit() }
@@ -157,13 +165,16 @@ internal fun fitPart(h: Host): List<Group> {
                     h.follow { h.later({
                         val s = LayoutStore(h.activity)
                         val reach = s.reachSummary(q.id)
-                        s.summary(q.id).replace(" · ", ", ") + if (reach.isEmpty()) "" else ". Tests moved it: $reach"
+                        s.summary(q.id).replace(" · ", ", ") + if (reach.isEmpty()) "" else ". Last change: " + reach.replace(NOTHING, "")
                     }) { r -> line.say(r.getOrDefault("")) } }
                 }
             }
         }),
     )
 }
+
+/** The part of a move that is no move, as builds before 49 wrote it down: "0.0 mm right, 3.0 mm up". */
+private val NOTHING = Regex("0\\.0 mm (left|right|up|down)(, | and )")
 
 /** A letter's own name for people, from its slot. */
 internal fun letterOf(slot: String): String = Pages.letters[slot]?.let { if (it.isLetter) it.label.uppercase() else it.name.lowercase() } ?: slot

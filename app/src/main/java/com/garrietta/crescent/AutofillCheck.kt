@@ -1,14 +1,15 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.data.Prefs
 import android.content.Context
 import android.content.pm.PackageManager
 import android.view.autofill.AutofillManager
 import org.xmlpull.v1.XmlPullParser
 
 /**
- * Which autofill service (password manager) Android uses, and whether it can put its sign-ins
- * on a keyboard's toolbar. Settings shows this beside what happened at recent sign-in fields,
- * so it's clear whether a missing chip is the keyboard's doing or the service's.
+ * Which autofill service (password manager) Android uses, and whether it can put its logins on a
+ * keyboard. Settings shows this with what happened at the last sign-in field, so it's clear
+ * whether a missing login is the keyboard's doing or the service's.
  */
 object AutofillCheck {
 
@@ -55,29 +56,17 @@ object AutofillCheck {
         return Service(label, cn.packageName, chips)
     }
 
-    /** A few lines for Settings: the service, what it can do, and the latest sign-in fields. */
+    /** For Settings: the service, whether it can put logins on a keyboard, and what came of the last sign-in field. */
     fun summary(ctx: Context, prefs: Prefs): String {
-        val sb = StringBuilder()
         val s = service(ctx)
-        when {
-            s == null -> sb.append("No autofill service is chosen. Pick your password manager (Google, Bitwarden, Samsung Pass…) in Android's settings under Passwords & autofill.")
-            s.chips == false -> sb.append("Autofill service: ${s.label}. It can't put sign-ins on a keyboard, so Android shows them in its own pop-up under the field, whichever keyboard is up.")
-            else -> {
-                sb.append("Autofill service: ${s.label}")
-                if (s.chips == true) sb.append(", which can put sign-ins on the keyboard toolbar.") else sb.append(".")
-                if (s.pkg.contains("bitwarden")) {
-                    sb.append(" In Bitwarden, set Settings › Autofill › Display autofill suggestions to Inline and keep the vault unlocked.")
-                }
-            }
+        val who = when {
+            s == null -> "None chosen. Pick yours: Google, Samsung Pass, Bitwarden"
+            s.chips == false -> "${s.label}. It can't put logins on a keyboard, so Android shows them under the field"
+            s.pkg.contains("bitwarden") -> "${s.label}. In its settings, set autofill suggestions to Inline, and keep it unlocked"
+            s.chips == true -> "${s.label}. It can put logins above the keys"
+            else -> s.label
         }
-        val events = prefs.autofillEvents()
-        sb.append("\n\n")
-        if (events.isEmpty()) {
-            sb.append("No sign-in fields seen yet: tap a username or password field with Crescent up, then come back here.")
-        } else {
-            sb.append("Recent sign-in fields:")
-            for (e in events.take(4)) sb.append("\n• ").append(e)
-        }
-        return sb.toString()
+        val last = prefs.autofillEvents().firstOrNull() ?: return who
+        return "$who\nLast sign-in field, $last"
     }
 }

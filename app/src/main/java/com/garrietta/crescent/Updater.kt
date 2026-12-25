@@ -1,5 +1,6 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.data.Prefs
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -14,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /** The parts of the update check with no Android in them (unit-tested). */
 object UpdateCheck {
@@ -23,12 +25,14 @@ object UpdateCheck {
 
     fun isNewer(available: Int, installed: Long): Boolean = available > installed
 
-    /** The first lines of the release notes that say what changed (without the "Built from" line). */
-    fun whatsNew(notes: String, maxLines: Int = 6): String =
-        notes.lines().map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("Built from") }
-            .take(maxLines)
-            .joinToString("\n")
+    /**
+     * What the release notes say has changed: their first paragraphs, without the "Built from" line
+     * and what follows it. Lines somebody broke by hand run on; those of a list stay lines.
+     */
+    fun whatsNew(notes: String, most: Int = 4): String =
+        notes.lines().map { it.trim() }.takeWhile { !it.startsWith("Built from") }.joinToString("\n")
+            .split(Regex("\n{2,}")).filter { it.isNotBlank() }.take(most)
+            .joinToString("\n") { it.trim().replace(Regex("\n(?![-*•] )"), " ") }
 }
 
 /**
@@ -50,8 +54,9 @@ object Updater {
         val apkUrl: String,
         val apkName: String,
         val size: Long,
-        val publishedAt: String,
         val notes: String,
+        /** SHA-256 of the file as GitHub received it; "" from a server that doesn't say. */
+        val sha256: String = "",
     )
 
     fun installedBuild(ctx: Context): Long = try {
@@ -80,7 +85,7 @@ object Updater {
                 val name = a.optString("name")
                 val build = UpdateCheck.buildOf(name) ?: continue
                 return Release(build, a.optString("browser_download_url"), name, a.optLong("size", -1L),
-                    o.optString("published_at"), o.optString("body"))
+                    o.optString("body"), a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 } ?: "")
             }
             throw IOException("The release has no Crescent APK")
         } finally {
@@ -100,10 +105,11 @@ object Updater {
             c.readTimeout = 30000
             c.instanceFollowRedirects = true
             c.setRequestProperty("User-Agent", "Crescent-keyboard")
-            if (c.responseCode !in 200..299) throw IOException("Download failed (${c.responseCode})")
+            if (c.responseCode !in 200..299) throw IOException("GitHub answered ${c.responseCode}")
             val total = if (c.contentLengthLong > 0) c.contentLengthLong else r.size
             var done = 0L
             var last = -1
+            val sum = MessageDigest.getInstance("SHA-256")
             c.inputStream.use { input ->
                 tmp.outputStream().use { output ->
                     val buf = ByteArray(64 * 1024)
@@ -112,6 +118,7 @@ object Updater {
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
+                        sum.update(buf, 0, n)
                         done += n
                         if (total > 0) {
                             val p = (100 * done / total).toInt()
@@ -120,7 +127,8 @@ object Updater {
                     }
                 }
             }
-            if (r.size > 0 && done != r.size) throw IOException("Download incomplete")
+            if (r.size > 0 && done != r.size) throw IOException("The download broke off")
+            if (r.sha256.isNotEmpty() && sum.digest().joinToString("") { "%02x".format(it) } != r.sha256) throw IOException("The download isn't the file that was published")
             if (!tmp.renameTo(out)) throw IOException("Could not save the download")
             return out
         } finally {

@@ -1,5 +1,6 @@
 name: Build APK
 
+# Every push to main becomes the "latest" release, which the app's own updater reads.
 on:
   push:
     branches: [main]
@@ -31,29 +32,33 @@ jobs:
           ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       - name: Build
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk "Crescent-${{ github.run_number }}.apk"
+
+      - name: Check the APK
+        run: python3 tools/check_apk.py "Crescent-${{ github.run_number }}.apk" ${{ github.run_number }}
+
+      # does nothing until there is a key of your own: docs/redesign/VERIFY.md
+      - name: Sign with your own key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_LINEAGE: ${{ secrets.SIGNING_LINEAGE }}
+        run: bash tools/sign.sh "Crescent-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Crescent-apk
           path: Crescent-*.apk
 
-      - name: Publish to the "latest" release (easy phone download)
+      - name: Publish to the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
           # the commit message, so the in-app updater can say what changed (passed through the
           # environment, never pasted into the script)
           HEAD_MSG: ${{ github.event.head_commit.message }}
-        run: |
-          gh release delete latest --yes --cleanup-tag || true
-          printf '%s\n\nBuilt from %s. Download the APK on your phone and install it, or update from Crescent settings.\n' \
-            "$HEAD_MSG" "${{ github.sha }}" > release-notes.txt
-          gh release create latest "Crescent-${{ github.run_number }}.apk" \
-            --title "Crescent build ${{ github.run_number }}" \
-            --notes-file release-notes.txt \
-            --target "${{ github.sha }}" --prerelease
+          APK: Crescent-${{ github.run_number }}.apk
+          TITLE: Crescent build ${{ github.run_number }}
+        run: bash tools/publish.sh latest "$APK" "$TITLE"

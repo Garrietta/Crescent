@@ -398,16 +398,4 @@ public final class SwipeMemory {
     private static String round(double v) {
         return String.valueOf(Math.round(v * 100) / 100.0);
     }
-
-    /** For tests and the settings summary: the remembered words, most recent first. */
-    public synchronized List<String> recentWords(int max) {
-        List<Map.Entry<String, Entry>> l = new ArrayList<>(words.entrySet());
-        l.sort((a, b) -> Long.compare(b.getValue().last, a.getValue().last));
-        List<String> out = new ArrayList<>();
-        for (Iterator<Map.Entry<String, Entry>> it = l.iterator(); it.hasNext() && out.size() < max; ) {
-            Map.Entry<String, Entry> me = it.next();
-            if (!me.getValue().templates.isEmpty()) out.add(me.getKey());
-        }
-        return out;
-    }
 }

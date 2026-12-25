@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Sheen key adaptive background">
+<defs><linearGradient id="a1" x1=".2" y1="0" x2=".75" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DDE3EF"/></linearGradient>
+<linearGradient id="a2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D9E4FF"/><stop offset=".55" stop-color="#8FB2FF"/><stop offset="1" stop-color="#5B86F2"/></linearGradient>
+<linearGradient id="a0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22304C"/><stop offset="1" stop-color="#101828"/></linearGradient></defs>
+<rect width="108" height="108" fill="url(#a0)"/>
+</svg>

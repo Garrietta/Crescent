@@ -17,10 +17,12 @@ import java.util.Map;
  *   <li>learned strain: the per-thumb strain map gathered while typing;</li>
  *   <li>shape springs between neighbouring keys, so it still reads as QWERTY;</li>
  *   <li>row smoothing, so rows bend into curves instead of zig-zagging;</li>
- *   <li>no-overlap and screen-bounds constraints;</li>
- *   <li>optional targets from adaptive learning.</li>
+ *   <li>no-overlap and screen-bounds constraints.</li>
  * </ul>
- * Keys are finally rotated to follow their row, so they face the thumb's arc.
+ * It is taken from this long before it has come to rest, so asked again it answers differently:
+ * it makes layouts, and {@link Moves} changes them.
+ *
+ *  * Keys are finally rotated to follow their row, so they face the thumb's arc.
  *
  * <p>Rows are parallel across keys by default: the same row on both halves shares one
  * axis angle (a straight shared axis, kind 4 below) and the rows converge only past the
@@ -100,7 +102,6 @@ public final class LayoutSolver {
     private static final double K_BEND = 0.45;
     private static final double K_REPEL = 4.0;
     private static final double K_ORDER = 3.0;
-    private static final double K_TARGET = 2.0;
     private static final double K_AXIS = 0.9;
     /** Soft bilateral coupling between matching rows on the two halves. */
     private static final double K_BILATERAL = 0.25;
@@ -121,85 +122,6 @@ public final class LayoutSolver {
     public static final double BILATERAL_MAX_BIAS_MM = 0.55;
     /** Minimum vertical centre distance between adjacent rows, as a fraction of key height. */
     public static final double MIN_INNER_ROW_SPACING_FRAC = 0.96;
-    /**
-     * A warm start for re-fitting a saved layout after the split changed (a letter moved to the
-     * other half, or got a second key): each key of {@code fresh} (a fresh solve of the new keys)
-     * starts where it was in {@code old} if it is still on the same half there, else where the
-     * fresh solve put it. Keys that stay with their thumb keep their place and their learning.
-     */
-    /**
-     * After a re-fit for a split change: every row in which no key is new or changed halves keeps
-     * its keys exactly where they were in {@code old} (learned places); rows that changed (on both
-     * halves) take the re-fit's positions, making room for the letter that moved.
-     */
-    public static Placed[] keepUnchangedRows(Placed[] solved, Placed[] old) {
-        java.util.Map<String, Placed> was = new java.util.HashMap<>();
-        if (old != null) for (Placed q : old) was.put(q.slot, q);
-        java.util.Set<Integer> changed = new java.util.HashSet<>();
-        for (Placed q : solved) {
-            Placed o = was.get(q.slot);
-            if (o == null || o.cluster != q.cluster) changed.add(q.row);
-        }
-        if (old != null) {
-            java.util.Set<String> now = new java.util.HashSet<>();
-            for (Placed q : solved) now.add(q.slot);
-            for (Placed o : old) if (!now.contains(o.slot)) changed.add(o.row);
-        }
-        Placed[] out = new Placed[solved.length];
-        for (int i = 0; i < solved.length; i++) {
-            Placed o = was.get(solved[i].slot);
-            out[i] = (o != null && !changed.contains(solved[i].row) ? o : solved[i]).copy();
-        }
-        return out;
-    }
-
-    /**
-     * The same keys spread or drawn in by (sx, sy) about the centre of their half, each key's size
-     * scaled with them: where a saved layout starts from when the key size has changed since.
-     * Returns new keys ({@link Placed#w} and {@link Placed#h} are final; nothing may write to them).
-     */
-    public static Placed[] scaledAboutHalves(Placed[] keys, double sx, double sy) {
-        java.util.Map<Integer, double[]> mid = new java.util.HashMap<>();
-        for (Placed q : keys) {
-            double[] m = mid.computeIfAbsent(q.cluster, k -> new double[3]);
-            m[0] += q.x;
-            m[1] += q.y;
-            m[2]++;
-        }
-        Placed[] out = new Placed[keys.length];
-        for (int i = 0; i < keys.length; i++) {
-            Placed q = keys[i];
-            double[] m = mid.get(q.cluster);
-            double mx = m[0] / m[2], my = m[1] / m[2];
-            out[i] = new Placed(q.slot, mx + (q.x - mx) * sx, my + (q.y - my) * sy, q.rot,
-                    q.w * sx, q.h * sy, q.cluster, q.row, q.gx);
-        }
-        return out;
-    }
-
-    /** Whether any key is new, gone, or on the other half in {@code fresh} compared with {@code old}. */
-    public static boolean splitChanged(Placed[] fresh, Placed[] old) {
-        if (old == null || fresh.length != old.length) return true;
-        java.util.Map<String, Placed> was = new java.util.HashMap<>();
-        for (Placed q : old) was.put(q.slot, q);
-        for (Placed q : fresh) {
-            Placed o = was.get(q.slot);
-            if (o == null || o.cluster != q.cluster) return true;
-        }
-        return false;
-    }
-
-    public static Placed[] carryOver(Placed[] fresh, Placed[] old) {
-        java.util.Map<String, Placed> was = new java.util.HashMap<>();
-        if (old != null) for (Placed q : old) was.put(q.slot, q);
-        Placed[] out = new Placed[fresh.length];
-        for (int i = 0; i < fresh.length; i++) {
-            Placed o = was.get(fresh[i].slot);
-            out[i] = (o != null && o.cluster == fresh[i].cluster ? o : fresh[i]).copy();
-        }
-        return out;
-    }
-
     /** Tall space key height, as a multiple of key height. */
     public static final double VERTICAL_CENTER_SPACE_HEIGHT = 1.45;
 
@@ -208,14 +130,11 @@ public final class LayoutSolver {
     // ------------------------------------------------------------------ public API
 
     public static Placed[] solve(KeySpec[] keys, Mode mode, ThumbProfile left, ThumbProfile right,
-                                 StrainField strainL, StrainField strainR, Params p,
-                                 Placed[] start, Map<String, double[]> targets) {
+                                 StrainField strainL, StrainField strainR, Params p) {
         Solver s = new Solver(keys, mode, left, right, strainL, strainR, p);
-        if (start != null) s.initFrom(start); else s.initFresh();
-        s.targets = targets;
-        int iters = start != null ? Math.max(120, p.iterations / 3) : p.iterations;
-        s.run(iters, true);
-        // Item 5 post-pass: pull matching rows on the two halves to a shared height
+        s.initFresh();
+        s.run(p.iterations, true);
+        // Then pull matching rows on the two halves to a shared height
         // (capped shifts, so per-thumb bias survives) and enforce >= 96% key-height
         // row spacing at the innermost key, before the constraints-only tidy-up.
         s.alignRows();
@@ -236,7 +155,127 @@ public final class LayoutSolver {
             plain.updateRotations();
             out = plain.export();
         }
-        return out;
+        return inOrder(out, mode, p);
+    }
+
+    /** Keys put back in order stand this share of touching apart, as the solver's own springs aim for. */
+    public static final double ROW_FLOOR = 0.92;
+    /** Closer than this share of touching (or further than this over the edge, mm) and a row is put right. */
+    private static final double ROW_BROKEN = 0.78, OVER_EDGE = 0.5;
+    /** The first or last key of a row further than this share of its height off the row's line has left the row. */
+    private static final double LINE_BROKEN = 0.6;
+
+    /**
+     * The last word on every row: its keys stand in reading order, on the screen, and never on top
+     * of each other. Everything in the solver is a spring, and a thumb near the edge of a narrow
+     * screen could push a wide key straight through its neighbour: in the one-thumb layouts M and
+     * delete changed places, and M typed nothing. A row too long for the screen gets narrower keys,
+     * all by the same share. A key at the end of a row that the thumb's corner pulled out of it,
+     * onto the row above or below, comes back into line. A row that was fine is left exactly as it
+     * is, and when all are, the same array comes back.
+     */
+    public static Placed[] inOrder(Placed[] all, Mode mode, Params p) {
+        final Placed[] keys = inLine(all, mode, p);
+        Placed[] out = keys == all ? null : keys;
+        for (int g = 0; g < (mode == Mode.SPLIT ? 2 : 1); g++) {
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = new ArrayList<>();
+                for (int i = 0; i < keys.length; i++) {
+                    if (keys[i].row == r && (mode != Mode.SPLIT || keys[i].cluster == g)) row.add(i);
+                }
+                int m = row.size();
+                if (m == 0) continue;
+                row.sort(Comparator.comparingDouble(i -> keys[i].gx));
+                double[] x = new double[m], need = new double[m], lo = new double[m], hi = new double[m];
+                double f = 1;
+                for (int pass = 0; pass < 2; pass++) {
+                    double wide = 0, turned = 0; // what shrinks with the keys, and what their height adds
+                    for (int k = 0; k < m; k++) {
+                        Placed q = keys[row.get(k)];
+                        double c = Math.abs(Math.cos(q.rot)), s = Math.abs(Math.sin(q.rot));
+                        double ex = 0.5 * (f * q.w * c + q.h * s);
+                        x[k] = q.x;
+                        lo[k] = p.xMin + ex;
+                        hi[k] = p.xMax - ex;
+                        if (k == 0 || k == m - 1) {
+                            wide += 0.5 * q.w * c * (m == 1 ? 2 : 1);
+                            turned += 0.5 * q.h * s * (m == 1 ? 2 : 1);
+                        }
+                        if (k > 0) {
+                            Placed o = keys[row.get(k - 1)];
+                            double t = ROW_FLOOR * 0.5 * (q.w + o.w) * Math.cos(0.5 * (q.rot + o.rot));
+                            need[k] = f * t;
+                            wide += t;
+                        }
+                    }
+                    double room = p.xMax - p.xMin - turned;
+                    if (pass == 1 || wide <= room + 1e-6 || room <= 0) break;
+                    f = room / wide;
+                }
+                boolean fine = true;
+                for (int k = 0; k < m && fine; k++) {
+                    fine = x[k] >= lo[k] - OVER_EDGE && x[k] <= hi[k] + OVER_EDGE
+                            && (k == 0 || x[k] - x[k - 1] >= need[k] / f * ROW_BROKEN / ROW_FLOOR);
+                }
+                if (fine) continue;
+                // pushed to the right first, and to the left first: half way between is just as good and favours neither end
+                double[] a = x.clone(), b = x.clone();
+                for (int k = 0; k < m; k++) a[k] = Math.max(Math.max(a[k], lo[k]), k == 0 ? lo[k] : a[k - 1] + need[k]);
+                for (int k = m - 1; k >= 0; k--) a[k] = Math.min(Math.min(a[k], hi[k]), k == m - 1 ? hi[k] : a[k + 1] - need[k + 1]);
+                for (int k = m - 1; k >= 0; k--) b[k] = Math.min(Math.min(b[k], hi[k]), k == m - 1 ? hi[k] : b[k + 1] - need[k + 1]);
+                for (int k = 0; k < m; k++) b[k] = Math.max(Math.max(b[k], lo[k]), k == 0 ? lo[k] : b[k - 1] + need[k]);
+                if (out == null) out = keys.clone();
+                for (int k = 0; k < m; k++) {
+                    Placed q = keys[row.get(k)];
+                    double nx = 0.5 * (a[k] + b[k]);
+                    double s = Math.abs(Math.sin(q.rot)), c = Math.abs(Math.cos(q.rot));
+                    double ey = 0.5 * (f * q.w * s + q.h * c);
+                    double ny = q.y + (nx - q.x) * Math.tan(q.rot); // along its row
+                    if (p.yMin + ey <= p.yMax - ey) ny = Geo.clamp(ny, p.yMin + ey, p.yMax - ey);
+                    out[row.get(k)] = new Placed(q.slot, nx, ny, q.rot, q.w * f, q.h, q.cluster, q.row, q.gx);
+                }
+            }
+        }
+        return out == null ? keys : out;
+    }
+
+    /** The first and last key of every row, where they have left it, back on the line through the four keys next to them. */
+    private static Placed[] inLine(Placed[] keys, Mode mode, Params p) {
+        Placed[] out = null;
+        for (int g = 0; g < (mode == Mode.SPLIT ? 2 : 1); g++) {
+            for (int r = 0; r < 4; r++) {
+                List<Integer> row = new ArrayList<>();
+                for (int i = 0; i < keys.length; i++) {
+                    if (keys[i].row == r && (mode != Mode.SPLIT || keys[i].cluster == g)) row.add(i);
+                }
+                int m = row.size();
+                if (m < 4) continue;
+                row.sort(Comparator.comparingDouble(i -> keys[i].gx));
+                for (int end = 0; end < 2; end++) {
+                    int n = Math.min(4, m - 1);
+                    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+                    for (int k = 1; k <= n; k++) {
+                        Placed q = keys[row.get(end == 0 ? k : m - 1 - k)];
+                        sx += q.x;
+                        sy += q.y;
+                        sxx += q.x * q.x;
+                        sxy += q.x * q.y;
+                    }
+                    int i = row.get(end == 0 ? 0 : m - 1);
+                    Placed q = keys[i];
+                    double spread = sxx - sx * sx / n;
+                    double slope = spread < 1 ? 0 : Geo.clamp((sxy - sx * sy / n) / spread, -Math.tan(MAX_ROTATION_RAD), Math.tan(MAX_ROTATION_RAD));
+                    double y = sy / n + slope * (q.x - sx / n);
+                    if (Math.abs(q.y - y) <= LINE_BROKEN * q.h) continue;
+                    double ey = 0.5 * (q.w * Math.abs(Math.sin(q.rot)) + q.h * Math.abs(Math.cos(q.rot)));
+                    if (p.yMin + ey <= p.yMax - ey) y = Geo.clamp(y, p.yMin + ey, p.yMax - ey);
+                    if (out == null) out = keys.clone();
+                    out[i] = q.copy();
+                    out[i].y = y;
+                }
+            }
+        }
+        return out == null ? keys : out;
     }
 
     private static Params plainParams(Params p) {
@@ -260,14 +299,6 @@ public final class LayoutSolver {
         return true;
     }
 
-    /** Thumb comfort cost for a single point, mixing both thumbs by pRight (used by tools/tests). */
-    public static double pointCost(double x, double y, double pRight, ThumbProfile left, ThumbProfile right) {
-        double c = 0;
-        if (pRight < 1) c += (1 - pRight) * left.comfortCost(x, y);
-        if (pRight > 0) c += pRight * right.comfortCost(x, y);
-        return c;
-    }
-
     // ------------------------------------------------------------------ solver
 
     private static final class Solver {
@@ -287,7 +318,6 @@ public final class LayoutSolver {
         final List<int[]> rowNeighbours = new ArrayList<>(); // per key: left, right (or -1)
         final List<int[]> bilateralPairs = new ArrayList<>(); // same row, same rank from the inner edge, across halves
         final int[] above;
-        Map<String, double[]> targets;
         /**
          * Smooth row axes. Per key: kind 1 = curve family of a half {1, xo, side, a, yF, b},
          * kind 2 = quadratic {2, c0, c1, c2}, kind 3 = slope only {3, slope},
@@ -419,20 +449,6 @@ public final class LayoutSolver {
         }
 
         // -------------------------------------------------------- initialisation
-
-        void initFrom(Placed[] start) {
-            Map<String, Placed> m = new HashMap<>();
-            for (Placed q : start) m.put(q.slot, q);
-            boolean missing = false;
-            for (int i = 0; i < n; i++) {
-                Placed q = m.get(keys[i].slot);
-                if (q == null) { missing = true; break; }
-                x[i] = q.x;
-                y[i] = q.y;
-                rot[i] = q.rot;
-            }
-            if (missing) initFresh();
-        }
 
         void initFresh() {
             int groups = mode == Mode.SPLIT ? 2 : 1;
@@ -607,15 +623,6 @@ public final class LayoutSolver {
                         }
                         fx[i] -= K_REPEL * px; fy[i] -= K_REPEL * py;
                         fx[j] += K_REPEL * px; fy[j] += K_REPEL * py;
-                    }
-                }
-                // adaptive targets
-                if (targets != null && withComfort) {
-                    for (int i = 0; i < n; i++) {
-                        double[] t = targets.get(keys[i].slot);
-                        if (t == null) continue;
-                        fx[i] += K_TARGET * (t[0] - x[i]);
-                        fy[i] += K_TARGET * (t[1] - y[i]);
                     }
                 }
                 double eta = 0.14 * (1.0 - 0.6 * it / (double) iters);
@@ -1018,27 +1025,5 @@ public final class LayoutSolver {
         if (ax[0] == 3) return ax[1];
         if (ax[0] == 4) return ax[3];
         return 0;
-    }
-
-    /** Largest distance any key moved between two layouts (mm). */
-    public static double maxShift(Placed[] a, Placed[] b) {
-        Map<String, Placed> m = new HashMap<>();
-        for (Placed q : a) m.put(q.slot, q);
-        double mx = 0;
-        for (Placed q : b) {
-            Placed o = m.get(q.slot);
-            if (o != null) mx = Math.max(mx, Geo.hypot(q.x - o.x, q.y - o.y));
-        }
-        return mx;
-    }
-
-    /** Top edge (max y) of a layout including key rotation. */
-    public static double topEdge(Placed[] keys) {
-        double top = -Double.MAX_VALUE;
-        for (Placed q : keys) {
-            double c = Math.abs(Math.cos(q.rot)), s = Math.abs(Math.sin(q.rot));
-            top = Math.max(top, q.y + 0.5 * (q.w * s + q.h * c));
-        }
-        return top;
     }
 }

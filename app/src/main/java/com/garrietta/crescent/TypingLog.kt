@@ -1,8 +1,11 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.data.Prefs
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import com.garrietta.crescent.layout.LayoutStore
+import com.garrietta.crescent.layout.Posture
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -27,7 +30,7 @@ import java.util.Locale
 object TypingLog {
 
     fun build(context: Context, prefs: Prefs): JSONObject {
-        val store = ErgoStore(context)
+        val store = LayoutStore(context)
         val o = JSONObject()
         o.put("format", "crescent-typing-log/1")
         o.put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))
@@ -55,7 +58,11 @@ object TypingLog {
             s.put("label", p.label)
             s.put("split", JSONArray().apply { prefs.splitRowsFor(p.id).forEach { put(it) } })
             s.put("splitShared", JSONArray().apply { prefs.splitSharedFor(p.id).forEach { put(it) } })
-            s.put("reserveMm", prefs.reserveMm(p.id).toDouble())
+            val mode = prefs.modeFor(p.id, if (p.cover) "FULL" else "SPLIT")
+            s.put("keyScale", prefs.keyScaleFor(p.id).toDouble())
+            s.put("keyHeight", prefs.keyHeightFor(p.id).toDouble())
+            s.put("keyWidth", prefs.keyWidthFor(p.id).toDouble())
+            s.put("reserveMm", store.savedReserve(p.id, mode, null) ?: prefs.reserveMm(p.id).toDouble())
             s.put("fit", store.load(p.id))
             s.put("tests", store.testsJson(p.id))
             screens.put(p.id, s)

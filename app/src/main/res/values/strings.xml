@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Crescent</string>
     <string name="subtype_en">English (Crescent)</string>
+    <string name="spell_en">English</string>
 </resources>

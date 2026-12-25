@@ -1,0 +1,24 @@
+# Compiled ahead of time after installing: everything a keyboard does in its first second and on
+# every key. The app is small, so whole packages are named rather than recorded traces.
+HSPLcom/garrietta/crescent/CrescentIME;->**(**)**
+HSPLcom/garrietta/crescent/CrescentIME$*;->**(**)**
+HSPLcom/garrietta/crescent/core/**->**(**)**
+HSPLcom/garrietta/crescent/data/**->**(**)**
+HSPLcom/garrietta/crescent/design/**->**(**)**
+HSPLcom/garrietta/crescent/ime/**->**(**)**
+HSPLcom/garrietta/crescent/input/**->**(**)**
+HSPLcom/garrietta/crescent/keyboard/**->**(**)**
+HSPLcom/garrietta/crescent/layout/**->**(**)**
+HSPLcom/garrietta/crescent/suggest/**->**(**)**
+PLcom/garrietta/crescent/panels/**->**(**)**
+SPLcom/garrietta/crescent/settings/**->**(**)**
+SPLcom/garrietta/crescent/SettingsActivity;->**(**)**
+Lcom/garrietta/crescent/CrescentIME;
+Lcom/garrietta/crescent/core/**;
+Lcom/garrietta/crescent/data/**;
+Lcom/garrietta/crescent/design/**;
+Lcom/garrietta/crescent/ime/**;
+Lcom/garrietta/crescent/input/**;
+Lcom/garrietta/crescent/keyboard/**;
+Lcom/garrietta/crescent/layout/**;
+Lcom/garrietta/crescent/suggest/**;

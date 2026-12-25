@@ -24,8 +24,14 @@
         </intent>
     </queries>
 
+    <!-- Component names are part of the contract: the keyboard's id in Android's settings is
+         com.garrietta.crescent/.CrescentIME, and changing it would switch the keyboard off. -->
     <application
         android:allowBackup="true"
+        android:backupAgent=".data.SettingsBackup"
+        android:fullBackupOnly="true"
+        android:dataExtractionRules="@xml/data_extraction"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -45,10 +51,25 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- Android's spell checker, when chosen: red lines under typos in other apps. -->
+        <service
+            android:name=".spell.SpellService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_TEXT_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.textservice.SpellCheckerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.textservice.scs"
+                android:resource="@xml/spell_checker" />
+        </service>
+
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -56,16 +77,24 @@
             </intent-filter>
         </activity>
 
+        <!-- Folding must not throw away a typing test, so both handle it themselves. -->
         <activity
             android:name=".TrainActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
 
         <activity
             android:name=".SetupActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|uiMode"
-            android:theme="@style/Theme.Crescent.Fullscreen" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden" />
+
+        <!-- Hands one copied picture at a time to the app it is pasted into. -->
+        <provider
+            android:name=".ime.PictureProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- The system installer's answers for in-app updates (explicit intents only). -->
         <receiver

@@ -48,7 +48,7 @@ public final class Geo {
     }
 
     /**
-     * Solves the dense linear system A x = b in place with partial pivoting.
+     * Solves the dense linear system A x = b with partial pivoting, leaving both as they are.
      * Returns null when the system is singular.
      */
     public static double[] solve(double[][] a, double[] b) {

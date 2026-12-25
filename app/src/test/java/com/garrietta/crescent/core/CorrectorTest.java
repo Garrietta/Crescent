@@ -69,4 +69,15 @@ public final class CorrectorTest {
             for (char b = 'a'; b <= 'z'; b++) assertEquals(s.slip(a, b), s.slip(b, a), 0);
         }
     }
+
+    @Test
+    public void aCommonWordLeftOffEarlyIsFinished() throws Exception {
+        Corrector c = new Corrector(WordDict.parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/main/assets/words.txt")), "UTF-8")));
+        String[][] cases = {{"tomorr", "tomorrow"}, {"someth", "something"}, {"probabl", "probably"}, {"beautif", "beautiful"}, {"becaus", "because"}, {"restaur", "restaurant"}, {"governm", "government"}};
+        for (String[] p : cases) assertEquals(p[0], p[1], c.autocorrect(p[0]).word);
+        // a slip is still a slip, and what could be the start of several words isn't guessed at
+        assertEquals("would", c.autocorrect("wouls").word);
+        assertTrue(!"definition".equals(c.autocorrect("definit").word));
+        assertNull("a word is a word", c.autocorrect("person"));
+    }
 }

@@ -7,7 +7,8 @@ set -euo pipefail
 TAG="$1"; APK="$2"; TITLE="$3"
 SHA="$(git rev-parse HEAD)"
 SUM="$(sha256sum "$APK" | cut -d' ' -f1)"
-printf '%s\n\nBuilt from %s. Download the APK on your phone and install it, or update from Crescent settings.\nSHA-256: %s\n' "$HEAD_MSG" "$SHA" "$SUM" > release-notes.txt
+HOW="install it"; [ "$TAG" = latest ] && HOW="install it, or update from Crescent settings" # which looks at no other release
+printf '%s\n\nBuilt from %s. Download the APK on your phone and %s.\nSHA-256: %s\n' "$HEAD_MSG" "$SHA" "$HOW" "$SUM" > release-notes.txt
 
 if ! gh release view "$TAG" >/dev/null 2>&1; then
   gh release create "$TAG" "$APK" --title "$TITLE" --notes-file release-notes.txt --target "$SHA" --prerelease

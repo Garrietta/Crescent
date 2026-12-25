@@ -1,0 +1,7 @@
+ok    a build signed with the old key is on the phone
+ok    it is the keyboard in use
+ok    the one signed with both keys installs over it
+ok    what was stored is still there
+ok    it is still the keyboard in use
+ok    another one signed with both keys installs over that
+ok    one signed with the old key alone is refused

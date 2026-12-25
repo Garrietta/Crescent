@@ -1,0 +1,30 @@
+ok    the guest app installs
+      cover: no logins the first time
+      cover: Android tells of no logins; touching where the first one belongs
+ok    cover: no login lies over the microphone
+ok    cover: the saved logins are above the keys, and a touch on one fills in the name and the password
+ok    cover: there are keys to write with
+ok    cover: the line says what a space will write
+ok    cover: and it writes it
+ok    cover: there is “Emoji”
+ok    cover: there is “Search emoji”
+ok    cover: and letters to look for one with
+ok    cover: looking for “cat” finds some
+ok    cover: none of them lies over the microphone
+ok    cover: a touch on one writes it
+ok    cover: a picture just copied is offered
+ok    cover: and pasted into a field that takes pictures
+ok    cover: the spell checker marks a typo and knows the word
+ok    cover: there are keys to explore
+ok    cover: exploring by touch is on
+ok    cover: letters a finger is lifted from are typed, once each
+ok    cover: the word is there to be found
+ok    cover: and is written when the finger is lifted from it
+      main: no logins the first time
+      main: Android tells of no logins; touching where the first one belongs
+ok    main: no login lies over the microphone
+ok    main: the saved logins are above the keys, and a touch on one fills in the name and the password
+ok    main: there are keys to write with
+ok    main: the line says what a space will write
+ok    main: and it writes it
+0 wrong

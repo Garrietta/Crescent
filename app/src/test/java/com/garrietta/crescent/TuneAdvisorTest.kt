@@ -163,5 +163,7 @@ class TuneAdvisorTest {
         assertFalse(UpdateCheck.isNewer(37, 37L))
         val notes = "Swipe learning and AI layout review\n\n- learns your swipes\n\nBuilt from abc123. Download the APK."
         assertEquals("Swipe learning and AI layout review\n- learns your swipes", UpdateCheck.whatsNew(notes))
+        assertEquals("Fix the button\nOpening a layout saved at another size scaled it.\n- one\n- two and its rest",
+            UpdateCheck.whatsNew("Fix the button\n\nOpening a layout saved\nat another size\r\nscaled it.\n\n- one\n- two\nand its rest\n\nBuilt from abc.\nSHA-256: 12"))
     }
 }

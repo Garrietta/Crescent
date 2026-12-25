@@ -1,5 +1,10 @@
 package com.garrietta.crescent
 
+import android.view.textservice.SentenceSuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.garrietta.crescent.core.ShiftKey
@@ -14,6 +19,8 @@ import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -355,6 +362,61 @@ class KeyboardTour {
             p.oledBlack = false
             p.bumpErgo()
         }
+        d.finish()
+    }
+
+    /** Typing, choosing a word, the tools and the emoji, all by name: what TalkBack and switch access do. */
+    @Test fun h_byName() {
+        d.folded()
+        val a = d.lab()
+        val f = d.focus(a, "text")
+        d.pressNamed("capital t")
+        d.pressNamed("e")
+        d.pressNamed("h")
+        d.pause(400)
+        d.pressNamed("The, a space writes it")
+        d.same("by name: a word is typed and corrected", "The ", d.text(f))
+        d.pressNamed("Tools")
+        d.pressNamed("Emoji")
+        d.pause(1200)
+        d.pressNamed("\uD83D\uDE00")
+        d.pressNamed("Back to letters")
+        d.pressNamed("Delete")
+        d.same("by name: an emoji is chosen and deleted again", "The ", d.text(f))
+        d.check("by name: the microphone is there", d.named("Voice typing") != null)
+        d.check("by name: a key under a panel is not", run {
+            d.pressNamed("Emoji")
+            d.pause(900)
+            d.named("q") == null
+        })
+        d.onMain { a.finish() }
+        d.finish()
+    }
+
+    /** Android's spell checker, asked as another app would. */
+    @Test fun i_spellChecker() {
+        val ours = listOf("spell_checker_enabled" to "1", "selected_spell_checker" to "com.garrietta.crescent/.spell.SpellService", "selected_spell_checker_subtype" to "0")
+        val before = ours.associate { it.first to d.sh("settings get secure ${it.first}") }
+        for ((k, v) in ours) d.sh("settings put secure $k $v")
+        val tsm = d.ctx.getSystemService(TextServicesManager::class.java)!!
+        d.check("spelling: Android has a spell checker switched on", tsm.isSpellCheckerEnabled)
+        d.same("spelling: it is Crescent's", "com.garrietta.crescent/.spell.SpellService", tsm.currentSpellCheckerInfo?.id)
+        val said = LinkedBlockingQueue<Array<SentenceSuggestionsInfo>>()
+        val s = d.onMain {
+            tsm.newSpellCheckerSession(null, null, object : SpellCheckerSession.SpellCheckerSessionListener {
+                @Deprecated("Android's old way of asking") override fun onGetSuggestions(r: Array<SuggestionsInfo>?) {}
+                override fun onGetSentenceSuggestions(r: Array<SentenceSuggestionsInfo>?) { said.add(r ?: emptyArray()) }
+            }, true)
+        }
+        d.check("spelling: it can be asked", s != null)
+        s?.getSentenceSuggestions(arrayOf(TextInfo("I saw teh dog run")), 5)
+        val r = said.poll(15, TimeUnit.SECONDS)?.firstOrNull()
+        val marked = if (r == null) null else (0 until r.suggestionsCount).map { r.getSuggestionsInfoAt(it) to r.getOffsetAt(it) }
+            .filter { it.first.suggestionsAttributes and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 }
+            .map { (i, at) -> "$at " + (0 until i.suggestionsCount).joinToString(" ") { i.getSuggestionAt(it) } }
+        d.check("spelling: only the typo is marked, and the word is known", marked?.size == 1 && marked[0].startsWith("6 the")) { "$marked" }
+        s?.close()
+        for ((k, v) in before) d.sh(if (v == "null") "settings delete secure $k" else "settings put secure $k $v")
         d.finish()
     }
 

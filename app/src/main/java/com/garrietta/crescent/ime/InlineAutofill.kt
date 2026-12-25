@@ -28,16 +28,25 @@ import com.garrietta.crescent.keyboard.KeyboardDeck
  * Pass, 1Password...), as chips on the word line. The service draws each chip in its own process,
  * so the keyboard never sees what is in them; it only gives them a place and a style.
  */
-class InlineAutofill(private val service: InputMethodService, private val prefs: Prefs, private val deck: () -> KeyboardDeck?, private val changed: (Boolean) -> Unit) {
+class InlineAutofill(
+    private val service: InputMethodService, private val prefs: Prefs, private val deck: () -> KeyboardDeck?,
+    /** How wide a place there is for them on the word line, px, and whether it is free just now. */
+    private val room: () -> Float, private val free: () -> Boolean,
+    private val changed: (Boolean) -> Unit,
+) {
     private val main = Handler(Looper.getMainLooper())
     /** Bumped on each new answer or clear, so chips still being drawn for an old one are dropped. */
     private var seq = 0
     /** An answer that came before the keyboard's views were made. */
     private var pending: List<InlineSuggestion>? = null
 
-    val showing: Boolean get() = deck()?.chips?.visibility == View.VISIBLE && deck()?.line?.chipsShown == true
+    /** The logins have the word line. */
+    var showing = false; private set
 
     private fun px(v: Float) = (v * service.resources.displayMetrics.density).toInt()
+
+    /** As wide as a login may be and still leave the next one peeping out. */
+    private fun widest(): Int = room().let { (it - px(if (it < px(300f)) 14f else 28f)).toInt().coerceIn(px(120f), px(420f)) }
 
     /** The size and look of the chips we have room for. Null leaves Android's own pop-up under the field. */
     @SuppressLint("RestrictedApi")
@@ -58,7 +67,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
                 .setEndIconStyle(ImageViewStyle.Builder().setLayoutMargin(0, 0, 0, 0).build())
                 .build()
             val h = px(CHIP_DP)
-            val spec = InlinePresentationSpec.Builder(Size(px(48f), h), Size(px(420f), h))
+            val spec = InlinePresentationSpec.Builder(Size(px(48f), h), Size(widest(), h))
                 .setStyle(UiVersions.newStylesBuilder().addStyle(style).build()).build()
             val r = InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
             note("the keyboard asked for logins and none came")
@@ -83,6 +92,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
     }
 
     fun viewReady() {
+        showing = false // on the keyboard before this one, if at all
         val list = pending ?: return
         pending = null
         val my = seq
@@ -98,7 +108,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
         var done = false
         fun attach() {
             val d = deck() ?: return
-            if (done || my != seq) return
+            if (done || my != seq || !free()) return
             done = true
             val got = views.filterNotNull()
             if (got.isEmpty()) {
@@ -106,8 +116,14 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
                 return
             }
             d.chipRow.removeAllViews()
-            for (v in got) d.chipRow.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { setMargins(px(3f), 0, px(3f), 0) })
+            for (v in got) {
+                // It comes with its size. It can't be asked for it: what is in it belongs to another app, so
+                // "as wide as it needs" is nothing at all.
+                val w = v.layoutParams?.width?.takeIf { it > 0 } ?: px(160f)
+                d.chipRow.addView(v, LinearLayout.LayoutParams(w, h).apply { setMargins(px(3f), 0, px(3f), 0) })
+            }
             d.chips.scrollTo(0, 0)
+            showing = true
             d.showChips(true)
             changed(true)
         }
@@ -127,6 +143,7 @@ class InlineAutofill(private val service: InputMethodService, private val prefs:
         seq++
         pending = null
         if (showing) {
+            showing = false
             deck()?.showChips(false)
             changed(false)
         }

@@ -134,7 +134,8 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
     })
 
     /** What shift shows: only letters have capitals. */
-    private fun shiftState(): ShiftKey.State = typist.shift.state()
+    /** Looking for an emoji is no sentence: there the letters are small, and the text's own shift waits. */
+    private fun shiftState(): ShiftKey.State = if (emojiQuery != null) ShiftKey.State.OFF else typist.shift.state()
 
     // ------------------------------------------------------------------ life
 
@@ -155,7 +156,9 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         dictation = Dictation(this, prefs, this)
         clipboard = ClipWatch(this, prefs, Clips.of(this, prefs)) { main.post { refreshWords() } }
         feedback = Feedback(this, prefs)
-        autofill = InlineAutofill(this, prefs, { deck }) { shown -> if (!shown) refreshWords() else deck?.line?.setWords(Suggestions.NONE) }
+        autofill = InlineAutofill(this, prefs, { deck }, ::loginRoom, { emojiQuery == null }) { shown ->
+            if (!shown) refreshWords() else deck?.line?.setWords(Suggestions.NONE)
+        }
         upkeep = Upkeep(this, prefs)
         clipboard.start()
         // both start now, side by side, so they are ready by the time the window is
@@ -920,12 +923,20 @@ class CrescentIME : InputMethodService(), KeyboardView.Keys, WordLineView.Action
         emojiFirst = null
         deck?.showChips(false)
         deck?.keys?.swipeTyping = prefs.swipeTyping && !field.password
+        deck?.keys?.shift = shiftState()
         refreshWords()
     }
 
     // ------------------------------------------------------------------ autofill
 
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? = autofill.request(Theme.from(this, prefs))
+
+    /** Android asks before the first keyboard is up, so the place for logins may have to be worked out from the screen. */
+    private fun loginRoom(): Float = deck?.line?.chipArea()?.width() ?: screen().let {
+        val dp = resources.displayMetrics.density
+        if (repo.modeFor(it) == Mode.SPLIT) 205f * dp else it.widthPx - 92f * dp
+    }
+
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean = autofill.answer(response)
 
     // ------------------------------------------------------------------ voice

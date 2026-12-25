@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Puts Crescent on the running emulator and uses it: every part of the keyboard and the app by
-# touch, random hands through every layout, timings, and then the release build itself, typed on
-# from outside, and installed over the release people have (apks/Crescent-N.apk, if it is there).
+# touch, random hands through every layout, timings, and then the release build itself: typed on
+# from outside, used in somebody else's app (tools/emulator/guest, if it was built), installed
+# over the release people have (apks/Crescent-N.apk, if it is there), signed with another key, and
+# updated from inside the app (apks/older.apk, this build under an older number).
 # Screenshots, the report, the log and the timings end up in out/.
 set -u
 OUT=out; rm -rf "$OUT"; mkdir -p "$OUT/shots"
@@ -40,7 +42,7 @@ if [ -n "$FILTER" ]; then
   tests "$FILTER" 1500
 else
   tests "$PKG.CarriesOver" 200
-  tests "$PKG.KeyboardTour,$PKG.AppTour" 1500
+  tests "$PKG.KeyboardTour,$PKG.AppTour,$PKG.VoiceTour" 1500
   tests "$PKG.LayoutFuzz" 900
   # timings on a clean install, without animations, as the baseline was taken
   adb shell pm clear $PKG
@@ -85,6 +87,8 @@ release() {
 }
 REL=0
 [ -z "$FILTER" ] && { release || REL=1; }
+GUEST=tools/emulator/guest/build/outputs/apk/debug/guest-debug.apk
+[ -z "$FILTER" ] && [ -f "$GUEST" ] && { python3 tools/emulator/guest.py "$GUEST" "$OUT" || REL=1; }
 
 adb logcat -d -v time > "$OUT/logcat_full.txt" || true
 grep -E "VITALS|CRESCENT|KEYMAP|AndroidRuntime|FATAL|DEBUG   :|ANR in|InputMethodManagerService|am_crash|tombstone" "$OUT/logcat_full.txt" | tail -1200 > "$OUT/logcat.txt" || true
@@ -93,6 +97,10 @@ gzip -f "$OUT/logcat_full.txt" || true
 
 if [ -z "$FILTER" ] && ls apks/Crescent-*.apk >/dev/null 2>&1; then
   python3 tools/emulator/upgrade.py apks/Crescent-*.apk app/build/outputs/apk/release/app-release.apk "$OUT" || REL=1
+  bash tools/emulator/newkey.sh app/build/outputs/apk/release/app-release.apk "$OUT" || REL=1
+  if [ -f apks/older.apk ]; then
+    python3 tools/emulator/selfupdate.py apks/older.apk "$(ls apks | sed -n 's/^Crescent-\([0-9]*\)\.apk$/\1/p')" "$OUT" || REL=1
+  fi
 fi
 
 for f in "$OUT"/shots/*.png; do [ -f "$f" ] && convert "$f" -resize 60% -quality 84 "${f%.png}.jpg" && rm "$f"; done 2>/dev/null

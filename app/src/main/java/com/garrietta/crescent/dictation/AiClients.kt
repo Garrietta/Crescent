@@ -86,7 +86,8 @@ private fun json(url: String, headers: Map<String, String>, readMs: Int, body: J
 
 /** Google Gemini (generativelanguage.googleapis.com): sound in, clean text out, in one call. */
 object GeminiClient {
-    private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+    /** Somewhere else only in the tests. */
+    internal var base = "https://generativelanguage.googleapis.com/v1beta/models/"
     private const val SOUND = "@sound@"
 
     fun generate(apiKey: String, model: String, system: String, userText: String, wav: File?): String = try {
@@ -107,7 +108,7 @@ object GeminiClient {
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", how)
-        val url = BASE + URLEncoder.encode(model, "UTF-8") + ":generateContent"
+        val url = base + URLEncoder.encode(model, "UTF-8") + ":generateContent"
         val headers = mapOf("x-goog-api-key" to apiKey)
         val text = if (wav == null) json(url, headers, 60000, body) else {
             // the sound goes where its placeholder is, encoded on its way out

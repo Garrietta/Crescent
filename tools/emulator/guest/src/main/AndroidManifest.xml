@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Guest app">
+        <activity
+            android:name=".Page"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <provider
+            android:name=".Pictures"
+            android:authorities="com.garrietta.guest.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <service
+            android:name=".Logins"
+            android:exported="true"
+            android:label="Test logins"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/logins" />
+        </service>
+    </application>
+</manifest>

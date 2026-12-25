@@ -11,6 +11,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeProvider
 import com.garrietta.crescent.R
 import com.garrietta.crescent.design.Icons
 import com.garrietta.crescent.design.Motion
@@ -58,9 +59,12 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
     private var voiceText = ""
     var micOff = false
         set(v) { if (v != field) { field = v; invalidate() } }
-    /** Autofill chips cover the middle: nothing of ours is drawn or touched there. */
+    /** Saved logins, or the emoji found, have the middle: nothing of ours is drawn or touched there. */
     var chipsShown = false
         set(v) { if (v != field) { field = v; layoutSpots() } }
+    /** They step aside while the tools are open or the voice listens. */
+    val chipsFit get() = chipsShown && !tools && voice == Voice.OFF
+    var onChips: () -> Unit = {}
     /** Parts that stand out in the app's settings map ("words", "voice", "tools"). */
     var focus: String? = null
         set(v) { if (v != field) { field = v; invalidate() } }
@@ -130,6 +134,12 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = layoutSpots()
 
     private fun layoutSpots() {
+        onChips()
+        putSpots()
+        nodes.changed()
+    }
+
+    private fun putSpots() {
         spots.clear()
         val h = height.toFloat()
         if (h <= 0f || spans.isEmpty()) return
@@ -147,7 +157,7 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
         }
         spots.add(Spot(What.MOON, RectF(first.left, 0f, first.left + b, h)))
         spots.add(Spot(What.MIC, RectF(last.right - b, 0f, last.right, h)))
-        if (chipsShown) {
+        if (chipsFit) {
             invalidate()
             return
         }
@@ -216,11 +226,12 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
         }
     }
 
-    /** The middle, for the autofill chips. */
+    /** The middle, for the chips. On a split line that is the right half's. */
     fun chipArea(): RectF? {
         if (spans.isEmpty()) return null
         val b = dp(BUTTON)
-        return if (spans.size > 1) RectF(spans[1].left, 0f, spans[1].right - b, height.toFloat())
+        // the pad under it is round at the top, so its corner stays free
+        return if (spans.size > 1) RectF(spans[1].left + dp(15f), 0f, spans[1].right - b, height.toFloat())
         else RectF(spans[0].left + b, 0f, spans[0].right - b, height.toFloat())
     }
 
@@ -452,6 +463,39 @@ class WordLineView(context: Context, private val icons: Icons, private val actio
             What.DONE, What.VOICE -> actions.onVoiceDone()
         }
     }
+
+    // ------------------------------------------------------------------ TalkBack
+
+    val nodes = object : DrawnNodes(this@WordLineView) {
+        override val count get() = spots.size
+        override fun place(id: Int) = spots[id].r
+        override fun at(x: Float, y: Float) = spots.indexOfFirst { it.r.contains(x, y) }
+        override fun name(id: Int): String = spots[id].let { s ->
+            when (s.what) {
+                What.MOON -> if (tools) "Close the tools" else "Tools"
+                What.MIC -> "Voice typing"
+                What.WORD -> words.items.getOrNull(s.index)?.let { if (s.index == words.commit) "${it.text}, a space writes it" else "${it.text}, suggestion" } ?: ""
+                What.TOOL -> s.tool!!.label
+                What.NOTICE -> notice ?: ""
+                What.CLIP -> "Paste what you copied"
+                What.CANCEL -> "Cancel voice typing"
+                What.DONE -> "Done"
+                What.VOICE -> voiceText.ifBlank { "Listening" }
+            }
+        }
+        override fun canHold(id: Int) = spots[id].what == What.WORD && picker == null
+        override fun hold(id: Int) {
+            words.items.getOrNull(spots[id].index)?.let { actions.onWordHeld(it) }
+        }
+        override fun press(id: Int) {
+            val s = spots[id]
+            actions.onLineTouched()
+            if (s.what == What.MIC && picker == null) actions.onMic(true, 0)
+            release(s, 0)
+        }
+    }
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes
 
     companion object {
         private const val BUTTON = 46f

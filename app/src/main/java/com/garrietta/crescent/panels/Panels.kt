@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeProvider
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.GridView
@@ -25,6 +26,7 @@ import com.garrietta.crescent.core.EmojiSearch
 import com.garrietta.crescent.data.Clip
 import com.garrietta.crescent.design.Icons
 import com.garrietta.crescent.design.Theme
+import com.garrietta.crescent.keyboard.DrawnNodes
 import com.garrietta.crescent.layout.Mode
 
 /** Shared look of everything that opens where the keys were. */
@@ -191,9 +193,22 @@ class EmojiPanel(
             }
         }
 
+        private val nodes = object : DrawnNodes(this@EmojiRow) {
+            override val count get() = items.size
+            override fun name(id: Int) = Tones.with(items[id], tone)
+            override fun place(id: Int) = centre(id).let { RectF(it - dp(22f), 0f, it + dp(22f), height.toFloat()) }
+            override fun at(x: Float, y: Float) = items.indices.firstOrNull { place(it).contains(x, y) } ?: -1
+            override fun press(id: Int) = onEmoji(Tones.with(items[id], tone))
+            override fun canHold(id: Int) = Tones.takes(items[id])
+            override fun hold(id: Int) = pickTone(items[id])
+        }
+
+        override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes
+        override fun dispatchHoverEvent(e: MotionEvent) = nodes.hover(e) || super.dispatchHoverEvent(e)
+
         fun set(l: List<String>) {
             items = l
-            contentDescription = l.joinToString(" ")
+            nodes.changed()
             invalidate()
         }
 

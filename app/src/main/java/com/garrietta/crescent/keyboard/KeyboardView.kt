@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -143,7 +144,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         if (was == null || was.width != s.width || was.height != s.height || was.keys.size != s.keys.size || shift == ShiftKey.State.LOCK ||
             !was.keys.indices.all { was.keys[it].sameStone(s.keys[it]) }) stonesValid = false
         legendsValid = false
-        nodes?.changed()
+        nodes.changed()
         invalidate()
     }
 
@@ -164,7 +165,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
     private fun refreshLegends(stonesToo: Boolean = false) {
         if (stonesToo) stonesValid = false
         legendsValid = false
-        nodes?.changed()
+        nodes.changed()
         invalidate()
     }
 
@@ -487,16 +488,32 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
 
     // ------------------------------------------------------------------ TalkBack
 
-    private var nodes: KeyNodes? = null
+    val nodes = object : DrawnNodes(this@KeyboardView) {
+        private fun key(id: Int) = scene!!.keys[id]
+        override val count get() = if (covered) 0 else scene?.keys?.size ?: 0
+        override fun name(id: Int) = describe(key(id))
+        override fun place(id: Int) = key(id).let { RectF(it.cx - it.hw, it.cy - it.hh, it.cx + it.hw, it.cy + it.hh) }
+        override fun at(x: Float, y: Float): Int {
+            val s = scene ?: return -1
+            return if (covered) -1 else s.keys.indexOf(s.literal(x, y, dp(24f)) ?: return -1)
+        }
+        override fun types(id: Int) = key(id).cap.kind.let { it == KeyKind.CHAR || it == KeyKind.SPACE || it == KeyKind.DELETE }
+        override fun press(id: Int) {
+            val k = key(id)
+            picker?.let {
+                it(k)
+                return
+            }
+            keys.onPress(k)
+            keys.onTap(k, Touch(k.cx, k.cy, 0f, SystemClock.uptimeMillis()))
+        }
+    }
 
-    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider =
-        nodes ?: KeyNodes(this) { k -> keys.onPress(k); keys.onTap(k, Touch(k.cx, k.cy, 0f, SystemClock.uptimeMillis())) }.also { nodes = it }
-
-    override fun dispatchHoverEvent(e: MotionEvent): Boolean = nodes?.hover(e) == true || super.dispatchHoverEvent(e)
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes
 
     /** What TalkBack says for a key as it is now. */
     fun describe(k: SceneKey): String = when (k.cap.kind) {
-        KeyKind.CHAR -> if (shift != ShiftKey.State.OFF && k.cap.isLetter) "capital " + k.cap.label else KeyNodes.spoken(k.cap.label)
+        KeyKind.CHAR -> if (shift != ShiftKey.State.OFF && k.cap.isLetter) "capital " + k.cap.label else DrawnNodes.spoken(k.cap.label)
         KeyKind.SHIFT -> when (shift) { ShiftKey.State.OFF -> "Shift"; ShiftKey.State.ON -> "Shift, on"; else -> "Caps lock, on" }
         KeyKind.ENTER -> enterText ?: "New line"
         else -> k.cap.name

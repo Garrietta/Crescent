@@ -46,6 +46,14 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk Crescent-preview.apk
           python3 tools/check_apk.py Crescent-preview.apk "$CRESCENT_BUILD"
 
+      # does nothing until there is a key of your own: docs/redesign/VERIFY.md
+      - name: Sign with your own key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_LINEAGE: ${{ secrets.SIGNING_LINEAGE }}
+        run: bash tools/sign.sh Crescent-preview.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: Crescent-preview

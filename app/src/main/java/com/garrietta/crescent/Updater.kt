@@ -25,12 +25,14 @@ object UpdateCheck {
 
     fun isNewer(available: Int, installed: Long): Boolean = available > installed
 
-    /** The first lines of the release notes that say what changed (without the "Built from" line). */
-    fun whatsNew(notes: String, maxLines: Int = 6): String =
-        notes.lines().map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("Built from") }
-            .take(maxLines)
-            .joinToString("\n")
+    /**
+     * What the release notes say has changed: their first paragraphs, without the "Built from" line
+     * and what follows it. Lines somebody broke by hand run on; those of a list stay lines.
+     */
+    fun whatsNew(notes: String, most: Int = 4): String =
+        notes.lines().map { it.trim() }.takeWhile { !it.startsWith("Built from") }.joinToString("\n")
+            .split(Regex("\n{2,}")).filter { it.isNotBlank() }.take(most)
+            .joinToString("\n") { it.trim().replace(Regex("\n(?![-*•] )"), " ") }
 }
 
 /**

@@ -1,8 +1,9 @@
 name: Emulator
 
 # Boots a real Android and drives the keyboard by touch: every layout on the folded and the
-# unfolded screen, every kind of text field, and the update itself, from the build people have to
-# this one and back. Screenshots, logs and timings go to a ci-out branch.
+# unfolded screen, every kind of text field, signing in and writing in somebody else's app, the
+# update from the build people have to this one and back, the app updating itself, and the change to
+# another signing key. Screenshots, logs and timings go to a ci-out branch.
 on:
   push:
     branches: ['ci/**', 'redesign']
@@ -45,7 +46,18 @@ jobs:
       - name: Build
         run: |
           chmod +x gradlew
+          CRESCENT_BUILD=$((CRESCENT_BUILD - 1)) ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk apks/older.apk
           ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+          ./gradlew --no-daemon -p tools/emulator/guest assembleDebug
+
+      # does nothing until there is a key of your own: docs/redesign/VERIFY.md
+      - name: Sign with your own key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_LINEAGE: ${{ secrets.SIGNING_LINEAGE }}
+        run: bash tools/sign.sh app/build/outputs/apk/release/app-release.apk
       - name: Drive the keyboard
         id: drive
         uses: reactivecircus/android-emulator-runner@v2

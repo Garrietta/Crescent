@@ -1,5 +1,6 @@
 package com.garrietta.crescent
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,8 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inspector.WindowInspector
 import android.widget.EditText
@@ -225,6 +228,28 @@ class Driver {
     fun taught(): Int = onMain {
         val ime = deckNow()!!.context as CrescentIME
         (CrescentIME::class.java.getDeclaredField("ready").apply { isAccessible = true }.get(ime) as com.garrietta.crescent.layout.Ready).engine.model.totalTaps
+    }
+
+    // ------------------------------------------------------------------ without looking
+
+    /** The button a screen reader calls [name], anywhere on the keyboard. */
+    fun named(name: String): AccessibilityNodeInfo? {
+        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        fun look(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            n ?: return null
+            if (n.contentDescription?.toString().equals(name, true)) return n
+            for (i in 0 until n.childCount) look(n.getChild(i))?.let { return it }
+            return null
+        }
+        return ui.windows.filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }.firstNotNullOfOrNull { look(it.root) }
+    }
+
+    /** Presses it as a double tap with TalkBack does: by name, not by place. */
+    fun pressNamed(name: String) {
+        val n = named(name)
+        check("a screen reader finds “$name”", n != null)
+        n?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        pause(350)
     }
 
     // ------------------------------------------------------------------ thumbs

@@ -9,7 +9,7 @@ Install `Crescent-preview.apk` from the [preview release](https://github.com/Gar
 3. **Hold space.** Slide to Layout, let go, pick another layout, type on it. That is the button that used to crash.
 4. **Type a few lines the way you do**, with mistakes. Space fixes, delete right after puts your word back.
 5. **Slide on space, slide left on delete.** Nothing should happen by accident in ordinary typing. If the arc or the cursor ever opens when you only wanted a space, make **How long to hold** longer in *Space and delete*, or switch the slide off, and tell me.
-6. **A sign-in.** Your password manager's logins should sit above the keys.
+6. **A sign-in.** Your password manager's logins should sit above the keys, which they never did before: the line went blank instead. Touch one and the page is filled in. If yours don't come, *Clipboard and privacy*, **Password manager** says what happened.
 7. **Copy a password from it.** The keyboard should show dots.
 8. **Take one typing test** on the unfolded screen, make its changes, then touch **Undo**. The folded keyboard should not have changed at all.
 9. **Open Crescent.** Touch the space bar, a letter, the word line. Try *Finish* under *Keys and look*: Pebble is the look you had.
@@ -23,7 +23,12 @@ python3 tools/check_apk.py app/build/outputs/apk/release/app-release.apk 1
 bash tools/emulator/run.sh         # with an API 35 emulator running
 ```
 
-GitHub runs all of it on every push to `redesign`: **Preview APK** for the first three, **Emulator** for the last, whose screenshots and log land on the branch `ci-out/redesign`.
+GitHub runs all of it on every push to `redesign`: **Preview APK** for the first three, **Emulator** for the last, whose screenshots and log land on the branch `ci-out/redesign`. The emulator run does what you would do, folded and unfolded:
+
+- every layout, every kind of field, typing, correcting, swiping, the tools, and the whole keyboard by name, as TalkBack uses it; 24 random hands through every layout
+- voice, from the microphone to the text, with a server of its own in place of Whisper and Gemini
+- with the build people install, in somebody else's app: signing in with a saved login, writing, finding an emoji, pasting a picture, the spell checker's marks
+- the update from the release you have, a restart, and back; the app updating itself; the change to another signing key
 
 ## Measure
 
@@ -37,7 +42,7 @@ adb shell am instrument -w -e class com.garrietta.crescent.VitalsHere com.garrie
 adb logcat -d -s VITALS
 ```
 
-It opens the keyboard four times, types two hundred keys in a private field, which teaches it nothing, changes layout and back, and prints main-thread time, garbage and tap-to-text per key. Install the preview or the release over it again afterwards: a debug build is slower. How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
+It opens the keyboard four times, types two hundred keys in a private field, which teaches it nothing, changes layout and back, and prints main-thread time, garbage and tap-to-text per key. Install the preview or the release over it again afterwards: a debug build is slower. (Once your builds are signed with your own key, run both of these APKs through `tools/sign.sh` first.) How long the very first keyboard took is in the log of any build, this one or the one you install: `adb logcat -d -s Crescent`. For frames while you type yourself:
 
 ```
 adb shell dumpsys gfxinfo com.garrietta.crescent reset
@@ -68,15 +73,12 @@ Nothing has to be migrated by hand. The fit of each screen is also kept aside on
 
 ## Rotating the signing key
 
-Audit item C1. The key that signs every build is in the public repository. Until it is replaced, install Crescent only from its own updater or its own release page. This is a job for you, because the new key must never be in a chat, a commit or a log:
+Audit item C1. The key that signs every build is in the public repository, with its password. Until it is replaced, install Crescent only from its own updater or its own release page. This one is a job for you, because the new key must never be in a chat, a commit or a log:
 
-1. Make a key on your own computer, with a password you keep:
-   `keytool -genkeypair -keystore crescent.jks -alias crescent -keyalg RSA -keysize 4096 -validity 10000`
-2. Have the old key vouch for the new one:
-   `apksigner rotate --out crescent.lineage --old-signer --ks app/crescent-debug.keystore --ks-key-alias androiddebugkey --new-signer --ks crescent.jks --ks-key-alias crescent`
-3. Put the keystore (as base64), its password and the lineage file into the repository's **Actions secrets**.
-4. After `assembleRelease` in `build.yml`, sign again with both, so installed builds accept it:
-   `apksigner sign --ks app/crescent-debug.keystore --ks-key-alias androiddebugkey --next-signer --ks crescent.jks --ks-key-alias crescent --lineage crescent.lineage --rotation-min-sdk-version 31 Crescent-N.apk`
-5. Change `CERT` in `tools/check_apk.py` to the new certificate's SHA-1.
+1. On your own computer, in a copy of this repository, run `bash tools/new_key.sh`. It needs Java, and `apksigner` from Android's build tools. It makes a key with a password, has the old key vouch for the new one, and puts everything in `~/crescent-key`. Nothing leaves the computer unless you answer yes to its one question: if you are signed in to GitHub's `gh`, it can store the three secrets for you.
+2. Otherwise make them yourself: on GitHub, **Settings**, **Secrets and variables**, **Actions**, three secrets named like the three `SIGNING_….txt` files, each with what is in its file.
+3. Let `main` build again. `tools/sign.sh` signs that build with both keys, so it installs over the one you have and keeps everything.
 
-Once a build signed that way is on the phone, Android refuses anything signed with the old key alone. Try it on one build before relying on it, and keep a copy of `crescent.jks` somewhere safe: losing it means reinstalling from scratch.
+From the moment such a build is on the phone, Android refuses anything signed with the old key alone. That includes every build from before the change, so going back then means a fresh install. Keep a copy of `~/crescent-key` somewhere safe: without it there are no more updates at all.
+
+Without the three secrets nothing changes. The emulator run rehearses the whole change with a throwaway key and the same two scripts (`tools/emulator/newkey.sh`): the new build installs over the old one, what was stored is still there, Crescent is still the keyboard, and the old key is refused.

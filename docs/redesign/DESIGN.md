@@ -60,7 +60,7 @@ Three colours mean something, and are used for nothing else.
 | Blue | `#2857C8` | `#A6C0FF` | What is live: the light on the keys, voice, cursor, a swipe, a switch that is on |
 | Garnet | `#B3263F` | `#FF8494` | What deletes |
 
-Everything else is stone, canvas and ink. There are four palettes (Day, Night, New moon for OLED, and each again in **Pebble**, the finish you had, tuned as it was). `PaletteTest` holds every one of them to a contrast: letters 7:1 on their keys, the corner characters and all second text 4.5:1, Enter 7:1. The old white-on-orange Enter was 3:1.
+Everything else is stone, canvas and ink. There are three palettes, Day, Night and New moon for OLED, and each again in **Pebble**, the finish you had, tuned as it was. `PaletteTest` holds every one of them to a contrast: letters 7:1 on their keys, the corner characters and all second text 4.5:1, Enter 7:1. The old white-on-orange Enter was 3:1.
 
 ### Type
 
@@ -102,4 +102,4 @@ All three are in [`design/logos`](../../design/logos), each as an icon, a one-co
 
 ## Accessibility
 
-TalkBack can now read and press every key, which it could not at all before. Every control in the app names its role and state. Nothing is told by colour alone: the word a space will write also has a crescent under it, caps lock is a filled arrow, a slip in the typing test is a ring rather than a dot. Reduced motion is followed everywhere.
+TalkBack can now read and press every key, word, tool and emoji, which it could not at all before. Every control in the app names its role and state. Nothing is told by colour alone: the word a space will write also has a crescent under it, caps lock is a filled arrow, a slip in the typing test is a ring rather than a dot. Reduced motion is followed everywhere.

@@ -70,7 +70,7 @@ docs/redesign/          the audit, the design, and how to check it
 
 The five classes in the root package keep their names because Android knows the keyboard by them.
 
-The APK is signed with `app/crescent-debug.keystore`, whose password is public. That lets builds install over each other, and it also means anyone could sign one: see [the audit](docs/redesign/AUDIT.md), C1.
+The APK is signed with `app/crescent-debug.keystore`, whose password is public. That lets builds install over each other, and it also means anyone could sign one. [Make a key of your own](docs/redesign/VERIFY.md#rotating-the-signing-key) and every build after that is signed with both.
 
 ## Credits
 

@@ -5,12 +5,16 @@ import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Region
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.inline.InlineContentView
 import com.garrietta.crescent.design.Icons
 import com.garrietta.crescent.design.Motion
 import com.garrietta.crescent.design.Space
@@ -57,6 +61,8 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
         addView(chips)
         addView(overlay)
         keys.onOverlay = overlay::changed
+        line.onChips = { chips.visibility = if (line.chipsFit) VISIBLE else GONE }
+        chips.setOnScrollChangeListener { _, _, _, _, _ -> cutLogins() }
     }
 
     fun setTheme(t: Theme) {
@@ -115,6 +121,9 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
             val cw = chips.measuredWidth
             val x = (a.left + maxOf(0f, (a.width() - cw) / 2)).toInt()
             chips.layout(x, lt, x + cw, lt + dp(Space.LINE))
+            // popups may rise out of the keyboard, so nothing here is cut to its place by itself
+            chips.clipBounds = Rect(0, 0, cw, dp(Space.LINE))
+            cutLogins()
         }
         getLocationOnScreen(at)
         if (w != placedWidth || at[0] != placedX) {
@@ -151,10 +160,62 @@ class KeyboardDeck(context: Context, keyActions: KeyboardView.Keys, lineActions:
     }
 
     fun showChips(on: Boolean) {
-        chips.visibility = if (on) VISIBLE else GONE
         line.chipsShown = on
         if (!on) chipRow.removeAllViews()
         requestLayout()
+    }
+
+    /** A login is drawn by another app, on top of everything of ours, and knows none of our edges: past the end of the line it would cover the microphone. */
+    private fun cutLogins() {
+        for (i in 0 until chipRow.childCount) {
+            val v = chipRow.getChildAt(i) as? InlineContentView ?: continue
+            val from = maxOf(0, chips.scrollX - v.left)
+            val to = minOf(v.width, chips.scrollX + chips.width - v.left)
+            v.visibility = if (to > from) VISIBLE else INVISIBLE
+            if (to > from) v.clipBounds = if (from == 0 && to == v.width) null else Rect(from, 0, to, v.height)
+        }
+    }
+
+    // ------------------------------------------------------------------ TalkBack
+
+    private var under: DrawnNodes? = null
+    private var underId = -1
+    private var visited: View? = null
+
+    /**
+     * Exploring by touch: names whatever is under the finger, a key or a word, and presses it when
+     * the finger lifts there. Sliding off the keyboard presses nothing. Chips and panels are views of
+     * their own and answer for themselves.
+     */
+    override fun dispatchHoverEvent(e: MotionEvent): Boolean {
+        if (context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return super.dispatchHoverEvent(e)
+        val gone = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+        fun on(v: View) = v.visibility == VISIBLE && e.x >= v.left && e.x < v.right && e.y >= v.top && e.y < v.bottom
+        val child = if (on(chips)) chips else if (on(panel)) panel else null
+        visited?.let { if (it !== child) hover(it, e, MotionEvent.ACTION_HOVER_EXIT) }
+        child?.let { hover(it, e, e.actionMasked) }
+        visited = if (gone) null else child
+        val v: View = if (on(line)) line else keys
+        val nodes = if (child != null) null else if (v === line) line.nodes else keys.nodes
+        val id = nodes?.at(e.x - v.left, e.y - v.top) ?: -1
+        val edge = dp(5f)
+        val lifted = gone && nodes === under && id == underId && id >= 0 && e.x > edge && e.x < width - edge && e.y > line.top + edge && e.y < height - edge
+        if (gone || nodes !== under || id != underId) {
+            if (underId >= 0) under?.send(underId, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+            under = if (gone) null else nodes
+            underId = if (gone) -1 else id
+            if (underId >= 0) under?.send(underId, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
+        }
+        if (lifted) nodes?.lift(id)
+        return true
+    }
+
+    private fun hover(v: View, e: MotionEvent, action: Int) {
+        val m = MotionEvent.obtain(e)
+        m.action = action
+        m.offsetLocation(-v.left.toFloat(), -v.top.toFloat())
+        v.dispatchGenericMotionEvent(m)
+        m.recycle()
     }
 
     // ------------------------------------------------------------------ which touches are ours

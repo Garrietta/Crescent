@@ -1,8 +1,7 @@
 package com.garrietta.crescent
 
-import com.garrietta.crescent.layout.LayoutEngine
-
 import com.garrietta.crescent.core.LayoutSolver
+import com.garrietta.crescent.core.Moves
 import com.garrietta.crescent.core.ReachFit
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbProfile
@@ -12,22 +11,19 @@ import java.util.Random
 import kotlin.math.hypot
 
 /**
- * The typing test's reach fit end to end with the real solver, as LayoutEngine.planReach runs it:
- * fit both thumbs from the taps, correct the profiles, move every key by its thumb's fitted
- * offset, re-solve with those positions as targets. The person's thumbs differ from setup (pivots
- * off, outer reach shorter); their taps land where a layout solved for their real thumbs puts
- * each key. Each applied test should bring the split keyboard closer to that layout.
+ * The typing test's reach fit end to end, as LayoutEngine.planReach runs it: fit both thumbs from
+ * the taps, correct the profiles and the size, and have every key go where its thumb goes
+ * ([Moves.reach]). The person's thumbs differ from setup (pivots off, outer reach shorter); their
+ * taps land where a layout solved for their real thumbs puts each key. Each applied test should
+ * bring the split keyboard closer to that layout.
  */
 class ReachPipelineTest {
 
     private val boardW = 132.0
     private val boardH = 116.0
-    private val pitchX = 8.6
-    private val pitchY = 8.6 * 1.16
-
-    private fun params() = LayoutSolver.Params().apply {
-        pitchX = this@ReachPipelineTest.pitchX
-        pitchY = this@ReachPipelineTest.pitchY
+    private fun params(px: Double = 8.6, py: Double = 8.6 * 1.16) = LayoutSolver.Params().apply {
+        pitchX = px
+        pitchY = py
         xMin = 1.2
         xMax = boardW - 1.2
         yMin = 2.0
@@ -60,12 +56,13 @@ class ReachPipelineTest {
         // the real thumbs: pivots 3 mm inward and 2 mm down, outer reach 10% shorter
         val realL = copy(setupL).apply { pivotX += 3.0; pivotY -= 2.0; for (i in 0 until ThumbProfile.BINS) rOut[i] *= 0.9 }
         val realR = copy(setupR).apply { pivotX -= 3.0; pivotY -= 2.0; for (i in 0 until ThumbProfile.BINS) rOut[i] *= 0.9 }
-        val ideal = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, realL, realR, null, null, params(), null, null)
+        val ideal = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, realL, realR, null, null, params(), null)
             .associateBy { it.slot }
 
         var left = copy(setupL)
         var right = copy(setupR)
-        var layout = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, params(), null, null)
+        var now = params()
+        var layout = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, now, null)
         val errors = arrayListOf(meanError(layout, ideal))
         val rnd = Random(13)
         repeat(3) {
@@ -76,19 +73,12 @@ class ReachPipelineTest {
                 val pr = if (q.cluster == 1) 1.0 else 0.0
                 repeat(8) { taps.add(ReachFit.Tap(q.slot, q.x, q.y, t.x + rnd.nextGaussian() * 1.2, t.y + rnd.nextGaussian() * 1.2, pr)) }
             }
-            val fit = ReachFit.fit(taps, left, right, pitchX, pitchY)
-            val d = fit.damped(pitchX)
-            val nl = d.left?.apply(left) ?: left
-            val nr = d.right?.apply(right) ?: right
-            val start = layout.map { q ->
-                val m = d.move(left, right, q.x, q.y, if (q.cluster == 1) 1.0 else 0.0)
-                q.copy().also { it.x += m[0]; it.y += m[1] }
-            }.toTypedArray()
-            val targets = HashMap<String, DoubleArray>()
-            for (q in start) targets[q.slot] = doubleArrayOf(q.x, q.y)
-            layout = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, nl, nr, null, null, params(), start, targets)
-            left = nl
-            right = nr
+            val d = ReachFit.fit(taps, left, right, now.pitchX, now.pitchY).damped(now.pitchX)
+            fun way(f: ReachFit.ThumbFit?, p: ThumbProfile) = if (f == null) Moves.STAY else Moves.Way { x, y -> f.offsetAt(p, x, y) }
+            now = params(now.pitchX * d.widthScale, now.pitchY * d.heightScale)
+            layout = Moves.reach(layout, LayoutSolver.Mode.SPLIT, now, d.widthScale, d.heightScale, way(d.left, left), way(d.right, right), false)
+            left = d.left?.apply(left) ?: left
+            right = d.right?.apply(right) ?: right
             errors.add(meanError(layout, ideal))
         }
         println("ReachPipelineTest mean letter-key error by round (mm): " + errors.joinToString { String.format("%.2f", it) })

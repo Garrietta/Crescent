@@ -370,19 +370,19 @@ class KeyboardTour {
         d.folded()
         val a = d.lab()
         val f = d.focus(a, "text")
+        // not “teh”, which an earlier test taught it by taking the correction back
         d.pressNamed("capital t")
-        d.pressNamed("e")
-        d.pressNamed("h")
+        for (c in "hsi") d.pressNamed(c.toString())
         d.pause(400)
-        d.pressNamed("The, a space writes it")
-        d.same("by name: a word is typed and corrected", "The ", d.text(f))
+        d.pressNamed("This, a space writes it")
+        d.same("by name: a word is typed and corrected", "This ", d.text(f))
         d.pressNamed("Tools")
         d.pressNamed("Emoji")
         d.pause(1200)
         d.pressNamed("\uD83D\uDE00")
         d.pressNamed("Back to letters")
         d.pressNamed("Delete")
-        d.same("by name: an emoji is chosen and deleted again", "The ", d.text(f))
+        d.same("by name: an emoji is chosen and deleted again", "This ", d.text(f))
         d.check("by name: the microphone is there", d.named("Voice typing") != null)
         d.check("by name: a key under a panel is not", run {
             d.pressNamed("Emoji")
@@ -409,12 +409,12 @@ class KeyboardTour {
             }, true)
         }
         d.check("spelling: it can be asked", s != null)
-        s?.getSentenceSuggestions(arrayOf(TextInfo("I saw teh dog run")), 5)
+        s?.getSentenceSuggestions(arrayOf(TextInfo("I came wiht a dog")), 5)
         val r = said.poll(15, TimeUnit.SECONDS)?.firstOrNull()
         val marked = if (r == null) null else (0 until r.suggestionsCount).map { r.getSuggestionsInfoAt(it) to r.getOffsetAt(it) }
             .filter { it.first.suggestionsAttributes and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 }
             .map { (i, at) -> "$at " + (0 until i.suggestionsCount).joinToString(" ") { i.getSuggestionAt(it) } }
-        d.check("spelling: only the typo is marked, and the word is known", marked?.size == 1 && marked[0].startsWith("6 the")) { "$marked" }
+        d.check("spelling: only the typo is marked, and the word is known", marked?.size == 1 && marked[0].startsWith("7 with")) { "$marked" }
         s?.close()
         for ((k, v) in before) d.sh(if (v == "null") "settings delete secure $k" else "settings put secure $k $v")
         d.finish()

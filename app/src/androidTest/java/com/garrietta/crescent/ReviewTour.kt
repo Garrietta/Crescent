@@ -61,15 +61,15 @@ class ReviewTour {
         d.check("review: and what it would move", d.reads(a, "e: up 0.6 mm", 1000))
         d.shot("review_answer")
         val sent = ear.asked.single().text
-        d.check("review: it was sent numbers", "test_taps" in sent && Regex("\\br0c2\\b").containsMatchIn(sent))
+        d.check("review: it was sent numbers", "test_taps" in sent && "r0c2 e " in sent) { sent.take(1500) }
         d.check("review: and none of the words", listOf("trees", "seven", "leaves").none { it in sent })
         d.press(a, "Make these changes")
         d.check("review: it says what was done", d.reads(a, "The review moved 1 key"))
         val after = keys()
         val e = moved(before, after, "r0c2")
-        d.check("review: e went up", e[1] in 0.4..0.7 && kotlin.math.abs(e[0]) < 0.15) { "%.2f, %.2f mm".format(e[0], e[1]) }
+        d.check("review: e went up", e[1] in 0.55..0.65 && kotlin.math.abs(e[0]) < 0.05) { "%.2f, %.2f mm".format(e[0], e[1]) }
         val rest = (before.keys - "r0c2").maxOf { k -> moved(before, after, k).let { hypot(it[0], it[1]) } }
-        d.check("review: and nothing else moved", rest < 0.15) { "%.2f mm".format(rest) }
+        d.check("review: and nothing else moved", rest < 0.02) { "%.2f mm".format(rest) }
         d.press(a, "Undo")
         d.check("review: undo names it", d.reads(a, "This screen is as it was before the AI review"))
         val back = keys()

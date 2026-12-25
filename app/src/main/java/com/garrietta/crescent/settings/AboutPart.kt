@@ -161,7 +161,10 @@ class UpdateBox(private val k: Kit, private val h: Host) : LinearLayout(k.contex
                 if (UpdateCheck.isNewer(it.build, installed)) p.updateAvailableBuild = it.build
                 state.text = if (newer() != null) "Build ${it.build} is out" else "That is the newest"
             }
-            r.onFailure { state.text = "Couldn't look for a newer one: " + (it.message ?: "no connection") }
+            r.onFailure {
+                val away = it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.SocketTimeoutException
+                state.text = "Couldn't look for a newer one: " + if (away) "GitHub can't be reached just now" else it.message ?: "no connection"
+            }
             paint()
         }
     }

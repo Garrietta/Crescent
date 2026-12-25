@@ -29,8 +29,11 @@ jobs:
         run: |
           chmod +x gradlew
           mkdir -p apks
-          CRESCENT_BUILD=45 ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+          CRESCENT_BUILD=45 ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+          ./gradlew --no-daemon -p tools/emulator/guest assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk apks/debug.apk
+          cp app/build/outputs/apk/release/app-release.apk apks/release.apk
+          cp tools/emulator/guest/build/outputs/apk/debug/guest-debug.apk apks/guest.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/test.apk
           ls -l apks
       - name: Drive

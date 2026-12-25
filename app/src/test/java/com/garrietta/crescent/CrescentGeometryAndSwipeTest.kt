@@ -99,7 +99,7 @@ class CrescentGeometryAndSwipeTest {
 
     private fun solve(specs: Array<KeySpec>, variant: Int): Array<LayoutSolver.Placed> {
         val (left, right) = profilePair(variant)
-        return LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, params(), null, null)
+        return LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, params(), null)
     }
 
     /** Full-size rotated-rect corners of a placed slot, mm (BL/BR/TR/TL). */

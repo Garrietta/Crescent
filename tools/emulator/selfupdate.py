@@ -3,8 +3,8 @@
 
 Opens the page that a new build is announced on, lets it look, download and check the release people
 have, says yes to Android, and looks at which build is on the phone afterwards. Everything after
-this build depends on that working. GitHub may refuse to answer a shared address; that is no fault
-of the app and is only noted.
+this build depends on that working. GitHub may refuse to answer a shared address, or not be reached
+at all from here; that is no fault of the app and is only noted.
 """
 import re, sys, time
 from phone import PKG, Report, adb, calm, find, glass, says, screen, tap
@@ -37,11 +37,19 @@ screen(1248, 1972)
 calm()
 adb("shell", "am", "start", "-W", "-n", PKG + "/.SettingsActivity", "--ez", "show_update", "true")
 go = wait(f"Install build {latest}", 40)
+for _ in range(3):
+    if go is not None or not any("Couldn't look" in says(n) for n in glass()):
+        break
+    time.sleep(20)
+    again = find(glass(), "Check now")
+    if again is not None:
+        tap(again)
+    go = wait(f"Install build {latest}", 20)
 shot("page")
 if go is None:
     words = [says(n) for n in glass() if n.get("package") == PKG and says(n)]
-    if any("rate-limiting" in w for w in words):
-        say("      GitHub would not answer this address just now; not tried")
+    if any("rate-limiting" in w or "can't be reached" in w for w in words):
+        say("      GitHub could not be reached from here just now; not tried: " + next((w for w in words if "Couldn't look" in w or "rate-limiting" in w), ""))
         report.end()
     check("the page offers the newer build", False, words[:12])
     report.end()

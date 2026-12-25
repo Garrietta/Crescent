@@ -113,11 +113,12 @@ class AppTour {
         d.shot("test_results")
         fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
         val before = keys()
+        val kept = LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size
         d.press(a, "Make these changes")
         d.check("the changes are made", d.comes(a, "Done"))
         d.pause(600)
         d.shot("test_applied")
-        d.same("the test is kept", 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
+        d.same("the test is kept", kept + 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
         val after = keys()
         val right = before.keys.map { after.getValue(it).x - before.getValue(it).x }.average()
         val up = before.keys.map { after.getValue(it).y - before.getValue(it).y }.average()

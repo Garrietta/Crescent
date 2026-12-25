@@ -61,8 +61,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     private val bySlot = HashMap<String, Placed>()
     /**
      * Typing-test taps per slot, in the key's own frame (u along the row, v up, mm pairs), for
-     * the fitted key shapes. Kept across re-solves (an aim habit relative to a key outlives small
-     * layout changes) and re-expressed whenever a key moves; dropped for a key that changes half.
+     * the fitted key shapes. Kept while the layout changes (an aim habit relative to a key outlives
+     * that) and re-expressed when a key goes to meet its taps; dropped for a key that changes half.
      */
     private val fitSamples = HashMap<String, DoubleArray>()
     private val fitHalf = HashMap<String, Int>()
@@ -112,8 +112,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /**
      * Everything a signature says except key pitch, the split (which letters each thumb gets)
-     * and the reach revision: what must match for a saved layout to be re-fitted rather than
-     * solved afresh.
+     * and the reach revision: what must match for a saved layout to go along with a change rather
+     * than be solved afresh.
      */
     private fun shapeKey(sig: String): String = withoutReach(sig).split("|")
         .filterIndexed { i, f -> i >= 2 && i != 8 && !Regex("^b[01]+$").matches(f) }
@@ -168,7 +168,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         prefs.splitSharedFor(posture.id).let { sh -> if (mode == Mode.SPLIT && sh.any { it }) "|b" + sh.joinToString("") { if (it) "1" else "0" } else "" },
     )
 
-    /** The saved layout was made for other thumb profiles or key size (and is being re-fitted to these). */
+    /** The saved layout was made for other thumb profiles or key size, and goes along with these. */
     private var refit = false
     private var savedPitch: DoubleArray? = null
 
@@ -241,15 +241,8 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
             val moved = sized(way(0, left), way(1, right))
             val old = HashMap<String, Placed>()
             for (q in grown) old[q.slot] = q
-            // a letter that changed halves (or a new second key) starts where a fresh fit puts it, and
-            // only its row, on both halves, makes room for it
-            val solved = if (specs.size == restored.size && specs.all { old[it.slot]?.cluster == it.cluster }) moved else {
-                val fl = if (model.fieldL.samples() > 50) model.fieldL else null
-                val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-                val fresh = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null)
-                val refitted = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, LayoutSolver.carryOver(fresh, moved))
-                LayoutSolver.keepUnchangedRows(refitted, moved)
-            }
+            // a letter that changed halves joins its row there, and no other key makes way for it
+            val solved = Moves.joined(moved, specs, mode) ?: solve()
             // a key now typed by the other thumb starts its learning over
             for (q in solved) {
                 val o = old[q.slot]
@@ -264,13 +257,12 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         } else if (restored != null && restored.size == specs.size && base != null) {
             layout = restored
         } else {
-            val fl = if (model.fieldL.samples() > 50) model.fieldL else null
-            val fr = if (model.fieldR.samples() > 50) model.fieldR else null
-            layout = LayoutSolver.solve(specs, mode, left, right, fl, fr, params, null)
+            layout = solve()
             base = layout.map { it.copy() }.toTypedArray()
             prev = null
             tunes = 0
             model.stats.clear()
+            model.places.forEach { it.settle() }
         }
         // a key that moved to the other half starts over: its taps came from the other thumb
         for (q in layout) {
@@ -282,6 +274,10 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         }
         index()
     }
+
+    /** A layout made afresh for these thumbs and this size, away from where typing has strained them. */
+    private fun solve(): Array<Placed> = LayoutSolver.solve(specs, mode, left, right,
+        model.fieldL.takeIf { it.samples() > 50 }, model.fieldR.takeIf { it.samples() > 50 }, params)
 
     /** Key tiles (filling the space without overlaps), display mm. */
     var tiles: KeyCells.Result? = null; private set
@@ -898,10 +894,10 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
 
     /**
      * Applies a typing test's reach fit: corrects both thumb profiles (pivot, inner and outer
-     * reach, swept angles) and key width / row height, moves every key where its thumb's taps
-     * land, and re-solves rows and spacing around the corrected reach. Learned aim statistics and
-     * fitted shapes are kept (re-expressed around the moved keys). The setup profiles stay aside
-     * for Settings' reset. Returns what changed, or an empty list when nothing did.
+     * reach, swept angles) and key width / row height, and moves every key where its thumb's taps
+     * land ([Moves.reach]). Learned aim statistics and fitted shapes are kept (re-expressed around
+     * the moved keys). The setup profiles stay aside for Settings' reset. Returns what changed, or
+     * an empty list when nothing did.
      */
     fun applyReachFit(fit: ReachFit.Result): List<String> {
         val plan = try { planReach(fit) } catch (_: Exception) { null } ?: return emptyList()

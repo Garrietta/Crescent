@@ -282,7 +282,7 @@ class SetupActivity : PageActivity(), SweepView.Host {
         val mode = LayoutEngine.modeFor(prefs, s.posture, s.display)
         val params = LayoutEngine.paramsFor(prefs, s.posture.id, s.display, mode, LayoutRepository.reserve(LayoutStore(this), s, mode))
         val specs = Templates.forMode(mode, prefs.splitRowsFor(s.posture.id), prefs.splitSharedFor(s.posture.id))
-        val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params, null)
+        val keys = LayoutSolver.solve(specs, mode, l, r, null, null, params)
         val scene = SceneBuilder.build(SceneSpec(
             Board.LETTERS, mode, keys, keys, null, emptyMap(), Pages.letters, s.display, params.pitchX, params.pitchY,
             l.pivotX, l.pivotY, r.pivotX, r.pivotY, s.widthPx, s.originX, s.navPx, s.density,

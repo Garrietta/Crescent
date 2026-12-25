@@ -58,7 +58,7 @@ public final class RowOrderTest {
             for (LayoutSolver.Mode mode : LayoutSolver.Mode.values()) {
                 if (cover && mode == LayoutSolver.Mode.SPLIT) continue;
                 LayoutSolver.Params p = params(w, h, size);
-                LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, hand(false, w, h, r), hand(true, w, h, r), null, null, p, null);
+                LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, hand(false, w, h, r), hand(true, w, h, r), null, null, p);
                 check("hand " + seed + " " + mode, q, mode, p);
                 assertSame("nothing left to put right", q, LayoutSolver.inOrder(q, mode, p));
             }
@@ -70,7 +70,7 @@ public final class RowOrderTest {
     public void aKeyThatLeftItsRowComesBack() {
         LayoutSolver.Params p = params(MAIN, 109.1, 7.6);
         for (LayoutSolver.Mode mode : new LayoutSolver.Mode[]{LayoutSolver.Mode.ONE_LEFT, LayoutSolver.Mode.SPLIT}) {
-            LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, ThumbProfile.defaults(false, MAIN, 109.1), ThumbProfile.defaults(true, MAIN, 109.1), null, null, p, null);
+            LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, ThumbProfile.defaults(false, MAIN, 109.1), ThumbProfile.defaults(true, MAIN, 109.1), null, null, p);
             for (String slot : new String[]{"r0c0", "r2c0", "r3c0", "r0c9"}) {
                 LayoutSolver.Placed[] bad = new LayoutSolver.Placed[q.length];
                 int at = 0;
@@ -91,7 +91,7 @@ public final class RowOrderTest {
     public void aSavedRowWithTwoKeysSwappedIsPutRight() {
         LayoutSolver.Params p = params(COVER, 119.3, 6.8);
         LayoutSolver.Mode mode = LayoutSolver.Mode.ONE_RIGHT;
-        LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, ThumbProfile.defaults(false, COVER, 119.3), ThumbProfile.defaults(true, COVER, 119.3), null, null, p, null);
+        LayoutSolver.Placed[] q = LayoutSolver.solve(Templates.forMode(mode), mode, ThumbProfile.defaults(false, COVER, 119.3), ThumbProfile.defaults(true, COVER, 119.3), null, null, p);
         LayoutSolver.Placed[] bad = new LayoutSolver.Placed[q.length];
         LayoutSolver.Placed m = null, del = null;
         for (int i = 0; i < q.length; i++) {

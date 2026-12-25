@@ -93,7 +93,7 @@ object AiTuner {
     fun decodeSettings(s: String): Map<String, String> =
         s.split(";").mapNotNull { p -> p.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 
-    /** Applies size / shape / split suggestions to the settings of the screen they are about (re-solves its layout). */
+    /** Applies size / shape / split suggestions to the settings of the screen they are about (its layout goes along). */
     fun applySettings(prefs: Prefs, settings: Map<String, String>, postureId: String): Int {
         var n = 0
         val screen = settings["posture"] ?: postureId

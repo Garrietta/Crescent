@@ -6,6 +6,7 @@ import com.garrietta.crescent.core.LayoutSolver.Placed;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -179,6 +180,64 @@ public final class Moves {
             if (!any) break;
         }
         return out;
+    }
+
+    /**
+     * The same layout with the letters shared out differently between the thumbs. A letter that goes
+     * to the other half, or gets a second key there, joins the inner end of its row, one key
+     * further along the line of that row. Every key that stays with its thumb stays where it is.
+     * Null if a half has nothing in that row to join.
+     */
+    public static Placed[] joined(Placed[] was, KeySpec[] specs, Mode mode) {
+        Map<String, Placed> old = new HashMap<>(), now = new HashMap<>();
+        for (Placed q : was) old.put(q.slot, q);
+        Map<String, KeySpec> spec = new HashMap<>();
+        List<KeySpec> come = new ArrayList<>();
+        for (KeySpec k : specs) {
+            spec.put(k.slot, k);
+            Placed o = old.get(k.slot);
+            if (o == null || (mode == Mode.SPLIT && o.cluster != k.cluster)) come.add(k);
+            else now.put(k.slot, new Placed(k.slot, o.x, o.y, o.rot, o.w, o.h, k.cluster, k.row, k.gx));
+        }
+        while (!come.isEmpty()) {
+            // the one that belongs nearest to a key that is there, and the key after that for the line
+            KeySpec k = null;
+            Placed next = null;
+            for (KeySpec c : come) {
+                Placed q = nearest(now, c, c.gx, 0, null);
+                if (q != null && (k == null || Math.abs(q.gx - c.gx) < Math.abs(next.gx - k.gx))) {
+                    k = c;
+                    next = q;
+                }
+            }
+            if (k == null) return null;
+            double way = Math.signum(k.gx - next.gx), units = Math.abs(k.gx - next.gx);
+            Placed far = nearest(now, k, next.gx, -way, next.slot);
+            double ux = way * Math.cos(next.rot), uy = way * Math.sin(next.rot), unit = next.w / spec.get(next.slot).w;
+            if (far != null) {
+                double d = Geo.hypot(next.x - far.x, next.y - far.y);
+                ux = (next.x - far.x) / d;
+                uy = (next.y - far.y) / d;
+                unit = d / Math.abs(next.gx - far.gx);
+            }
+            KeySpec n = spec.get(next.slot);
+            now.put(k.slot, new Placed(k.slot, next.x + ux * unit * units, next.y + uy * unit * units, next.rot,
+                    next.w * k.w / n.w, next.h * k.h / n.h, k.cluster, k.row, k.gx));
+            come.remove(k);
+        }
+        Placed[] out = new Placed[specs.length];
+        for (int i = 0; i < specs.length; i++) out[i] = now.get(specs[i].slot);
+        return out;
+    }
+
+    /** The key of k's row and half nearest to gx: on either side of it (0), or only to the left (-1) or right (1). */
+    private static Placed nearest(Map<String, Placed> keys, KeySpec k, double gx, double side, String not) {
+        Placed best = null;
+        for (Placed q : keys.values()) {
+            if (q.row != k.row || q.cluster != k.cluster || q.slot.equals(not) || side * (q.gx - gx) < 0) continue;
+            if (best == null || Math.abs(q.gx - gx) < Math.abs(best.gx - gx)) best = q;
+        }
+        return best;
     }
 
     /**

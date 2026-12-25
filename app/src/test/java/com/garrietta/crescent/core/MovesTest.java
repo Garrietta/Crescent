@@ -37,7 +37,7 @@ public class MovesTest {
 
     private static Placed[] solved(Mode m, Params p) {
         return LayoutSolver.solve(Templates.forMode(m), m, ThumbProfile.defaults(false, w(m), h(m)),
-                ThumbProfile.defaults(true, w(m), h(m)), null, null, p, null);
+                ThumbProfile.defaults(true, w(m), h(m)), null, null, p);
     }
 
     private static Placed key(Placed[] keys, String slot) {

@@ -107,13 +107,13 @@ class AppTour {
 
     @Test fun c_typingTest() {
         d.folded()
+        val kept = LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size
         // a person whose thumbs land high and to the right
         val a = d.takeTest(21f, -18f)
         d.pause(600)
         d.shot("test_results")
         fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
         val before = keys()
-        val kept = LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size
         d.press(a, "Make these changes")
         d.check("the changes are made", d.comes(a, "Done"))
         d.pause(600)

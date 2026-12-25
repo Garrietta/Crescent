@@ -101,7 +101,7 @@ internal fun fitPart(h: Host): List<Group> {
         ),
         Group("As you type",
             Item("Keep learning", "adapt touch targets everyday typing tune") { k ->
-                k.toggle("Keep learning", "Between typing sessions, keys creep a fraction of a millimetre toward where you hit them", { p.learning }) { p.learning = it }
+                k.toggle("Keep learning", "Between typing sessions, keys creep a fraction of a millimetre toward where you hit them, for as long as that helps", { p.learning }) { p.learning = it }
             },
             Item("Hold the keys still", "freeze lock layout position") { k ->
                 k.toggle("Hold the keys still", "It still learns what you mean, but nothing you see moves", { p.freeze }) { p.freeze = it }

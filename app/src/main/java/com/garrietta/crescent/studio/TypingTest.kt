@@ -130,9 +130,18 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
         val moved = if (hand.isNotEmpty() && reach != null) engine.previewReach(reach) else null
         if (moved != null) {
             // said plainly, or it reads as a promise the screen can't keep
-            val wanted = reach!!.damped(engine.pitchX).let { d -> listOfNotNull(d.left?.dy, d.right?.dy).minOrNull() ?: 0.0 }
-            val real = moved.map { k -> k.y - (engine.placed(k.slot)?.y ?: k.y) }.average()
-            if (wanted <= -0.5 && real > 0.4 * wanted) said.add("The bottom row already stands on the navigation bar, so the keys can't go much lower. Your touches count as if they had")
+            val d = reach!!.damped(engine.pitchX)
+            val low = listOfNotNull(d.left?.dy, d.right?.dy).minOrNull() ?: 0.0
+            if (low <= -0.5 && moved.map { k -> k.y - (engine.placed(k.slot)?.y ?: k.y) }.average() > 0.4 * low)
+                said.add("The bottom row already stands on the navigation bar, so the keys can't go much lower. Your touches count as if they had")
+            for ((half, who) in if (split) listOf(0 to "The left half", 1 to "The right half") else listOf(-1 to "The keyboard")) {
+                val asked = listOfNotNull(if (half != 1) d.left?.dx else null, if (half != 0) d.right?.dx else null)
+                if (asked.isEmpty()) continue
+                val aside = asked.average()
+                val went = moved.filter { !split || it.cluster == half }.map { k -> k.x - (engine.placed(k.slot)?.x ?: k.x) }.average()
+                if (abs(aside) >= 0.5 && went / aside < 0.4)
+                    said.add("$who already reaches the edge of the screen, so it can't go much further ${if (aside > 0) "right" else "left"}. Your touches count as if it had")
+            }
         }
         changes = said
         then = moved ?: KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))

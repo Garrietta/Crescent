@@ -1,6 +1,7 @@
 package com.garrietta.crescent
 
 import com.garrietta.crescent.core.LayoutSolver
+import com.garrietta.crescent.core.Moves
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.ThumbProfile
 import com.garrietta.crescent.core.TuneAdvisor
@@ -91,47 +92,46 @@ class TestHistoryReviewTest {
     }
 
     @Test
-    fun aLetterChangingHalvesKeepsEveryOtherKeyNearlyWhereItWas() {
+    fun aLetterThatChangesHalvesJoinsItsRowAndNoOtherKeyMoves() {
         val l = ThumbProfile.defaults(false, boardW, boardH)
         val r = ThumbProfile.defaults(true, boardW, boardH)
         val mode = LayoutSolver.Mode.SPLIT
         // the learned layout: the solved one, nudged the way a person's typing would (keys moved 1-2 mm)
-        val before = LayoutSolver.solve(Templates.split(intArrayOf(5, 5, 4)), mode, l, r, null, null, params(), null)
+        val before = LayoutSolver.solve(Templates.split(intArrayOf(5, 5, 4)), mode, l, r, null, null, params())
         val learned = before.map { q -> q.copy().also { it.x += if (q.cluster == 0) 1.2 else -1.0; it.y += 0.8 } }.toTypedArray()
-        // t moves to the right half
-        val specs = Templates.split(intArrayOf(4, 5, 4))
-        val fresh = LayoutSolver.solve(specs, mode, l, r, null, null, params(), null)
-        val start = LayoutSolver.carryOver(fresh, learned)
-        // as the engine does: re-fit from there, then rows where nothing changed halves stay put
-        val refit = LayoutSolver.keepUnchangedRows(LayoutSolver.solve(specs, mode, l, r, null, null, params(), start), learned)
-
-        val was = learned.associateBy { it.slot }
-        fun drift(layout: Array<LayoutSolver.Placed>): Double {
-            var d = 0.0
-            var n = 0
-            for (q in layout) {
-                val o = was[q.slot] ?: continue
-                if (o.cluster != q.cluster) continue
-                d += hypot(q.x - o.x, q.y - o.y)
-                n++
+        fun check(now: Array<LayoutSolver.Placed>, was: Array<LayoutSolver.Placed>, vararg new: String) {
+            val old = was.associateBy { it.slot }
+            for (q in now) if (q.slot !in new) {
+                val o = old.getValue(q.slot)
+                assertEquals(q.slot, o.x, q.x, 0.0)
+                assertEquals(q.slot, o.y, q.y, 0.0)
+                assertEquals(q.slot, o.cluster, q.cluster)
             }
-            return d / n
+            var closest = Double.MAX_VALUE
+            for (i in now.indices) for (j in i + 1 until now.size) closest = minOf(closest, hypot(now[i].x - now[j].x, now[i].y - now[j].y))
+            assertTrue("closest key centres $closest mm", closest > 0.6 * 8.6)
         }
-        val tNow = refit.first { it.slot == "r0c4" }
-        assertEquals("t is on the right half now", 1, tNow.cluster)
-        // the home and bottom rows didn't change halves: exactly where they were learned
-        for (q in refit) if (q.row == 1 || q.row == 2) {
-            val o = was.getValue(q.slot)
-            assertEquals(q.slot, o.x, q.x, 1e-9)
-            assertEquals(q.slot, o.y, q.y, 1e-9)
-        }
-        assertTrue("keys that stay with their thumb stay close to where they were: ${drift(refit)} vs a fresh solve ${drift(fresh)}",
-            drift(refit) < 0.6 * drift(fresh))
-        // and nothing ends up on top of anything else
-        var closest = Double.MAX_VALUE
-        for (i in refit.indices) for (j in i + 1 until refit.size) {
-            closest = minOf(closest, hypot(refit[i].x - refit[j].x, refit[i].y - refit[j].y))
-        }
-        assertTrue("closest key centres $closest mm", closest > 0.6 * 8.6)
+        // t goes to the right half: one key inward of y, along the line of its row
+        val right = Moves.joined(learned, Templates.split(intArrayOf(4, 5, 4)), mode)!!
+        check(right, learned, "r0c4")
+        val (t, y, u) = listOf("r0c4", "r0c5", "r0c6").map { s -> right.first { it.slot == s } }
+        assertEquals(1, t.cluster)
+        assertEquals(y.x - (u.x - y.x), t.x, 1e-9)
+        assertEquals(y.y - (u.y - y.y), t.y, 1e-9)
+        assertEquals(y.w, t.w, 1e-9)
+        // and back again, to within a hair of where it was
+        val back = Moves.joined(right, Templates.split(intArrayOf(5, 5, 4)), mode)!!
+        check(back, learned, "r0c4")
+        val home = learned.first { it.slot == "r0c4" }
+        val again = back.first { it.slot == "r0c4" }
+        assertTrue(hypot(again.x - home.x, again.y - home.y) < 0.8)
+        // a second key for b, on the other half as well, and two letters at once
+        val both = Moves.joined(learned, Templates.split(intArrayOf(5, 5, 4), booleanArrayOf(false, false, true)), mode)!!
+        check(both, learned, "r2c4" + Templates.TWIN)
+        assertEquals(both.first { it.slot == "r2c5" }.x > both.first { it.slot == "r2c4" + Templates.TWIN }.x, true)
+        val two = Moves.joined(learned, Templates.split(intArrayOf(3, 5, 4)), mode)!!
+        check(two, learned, "r0c4", "r0c3")
+        assertTrue(two.first { it.slot == "r0c3" }.x < two.first { it.slot == "r0c4" }.x)
+        assertTrue(two.first { it.slot == "r0c4" }.x < two.first { it.slot == "r0c5" }.x)
     }
 }

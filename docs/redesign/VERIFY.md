@@ -11,7 +11,7 @@ Install `Crescent-preview.apk` from the [preview release](https://github.com/Gar
 5. **Slide on space, slide left on delete.** Nothing should happen by accident in ordinary typing. If the arc or the cursor ever opens when you only wanted a space, make **How long to hold** longer in *Space and delete*, or switch the slide off, and tell me.
 6. **A sign-in.** Your password manager's logins should sit above the keys, which they never did before: the line went blank instead. Touch one and the page is filled in. If yours don't come, *Clipboard and privacy*, **Password manager** says what happened.
 7. **Copy a password from it.** The keyboard should show dots.
-8. **Take one typing test** on the unfolded screen, make its changes, then touch **Undo**. The folded keyboard should not have changed at all.
+8. **Take a typing test** on the unfolded screen, make its changes, then touch **Undo**. The folded keyboard should not have changed at all. Then take three in a row and accept each: the letters should come nearer to your thumbs every time. They used to wander off again from the second one on (audit item C4).
 9. **Open Crescent.** Touch the space bar, a letter, the word line. Try *Finish* under *Keys and look*: Pebble is the look you had.
 
 ## Build and test
@@ -26,8 +26,8 @@ bash tools/emulator/run.sh         # with an API 35 emulator running
 GitHub runs all of it on every push to `redesign`: **Preview APK** for the first three, **Emulator** for the last, whose screenshots and log land on the branch `ci-out/redesign`. The emulator run does what you would do, folded and unfolded:
 
 - every layout, every kind of field, typing, correcting, swiping, the tools, and the whole keyboard by name, as TalkBack uses it; 24 random hands through every layout
-- voice, from the microphone to the text, with a server of its own in place of Whisper and Gemini
-- with the build people install, in somebody else's app: signing in with a saved login, writing, finding an emoji, pasting a picture, the spell checker's marks
+- voice, from the microphone to the text, and the AI review, from the question to the moved key and back, with a server of its own in place of Whisper, Gemini and Groq
+- with the build people install, in somebody else's app: signing in with a saved login, writing, finding an emoji, pasting a picture, the spell checker's marks, and writing with a finger that explores, as TalkBack has it
 - the update from the release you have, a restart, and back; the app updating itself; the change to another signing key
 
 ## Measure
@@ -56,7 +56,7 @@ The budgets those numbers are held to are in [AUDIT.md](AUDIT.md#budgets), with 
 
 | | |
 |---|---|
-| Thumb measurements, layouts, what was learned, typing tests | Same files, same format (`ergo_*.json`, `tests_*.json`). A layout keeps the height it was saved with, so no key moves; a taller navigation bar holds it higher only while it is there. One number is new, `room`, which build 45 ignores. Checked both ways with files written by build 45's own code (`CarriesOver`), and with the two APKs themselves (`tools/emulator/upgrade.py`) |
+| Thumb measurements, layouts, what was learned, typing tests | Same files, same format (`ergo_*.json`, `tests_*.json`). A layout keeps the height it was saved with, so no key moves; a taller navigation bar holds it higher only while it is there. Four entries are new (`room`, `place`, `thumbs`, `typed`), which build 45 ignores. Checked both ways with files written by build 45's own code (`CarriesOver`), and with the two APKs themselves (`tools/emulator/upgrade.py`) |
 | Settings and API keys | Same store, same names. New settings only add names |
 | Key size, width and height | Each screen starts from the one size you had, and keeps its own from the first change on |
 | Words, phrases, swipes, email addresses, clips | Same files, same format |

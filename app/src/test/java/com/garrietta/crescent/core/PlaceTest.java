@@ -95,7 +95,7 @@ public class PlaceTest {
         prm.yMin = 8;
         prm.yMax = 60;
         ThumbProfile l = ThumbProfile.defaults(false, w, h), r = ThumbProfile.defaults(true, w, h);
-        Placed[] first = LayoutSolver.solve(Templates.forMode(Mode.SPLIT), Mode.SPLIT, l, r, null, null, prm, null), now = first;
+        Placed[] first = LayoutSolver.solve(Templates.forMode(Mode.SPLIT), Mode.SPLIT, l, r, null, null, prm), now = first;
         double mx = 0;
         int n = 0;
         for (Placed q : first) if (q.cluster == 0) { mx += q.x; n++; }

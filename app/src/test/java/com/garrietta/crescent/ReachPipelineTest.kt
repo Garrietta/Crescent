@@ -56,13 +56,13 @@ class ReachPipelineTest {
         // the real thumbs: pivots 3 mm inward and 2 mm down, outer reach 10% shorter
         val realL = copy(setupL).apply { pivotX += 3.0; pivotY -= 2.0; for (i in 0 until ThumbProfile.BINS) rOut[i] *= 0.9 }
         val realR = copy(setupR).apply { pivotX -= 3.0; pivotY -= 2.0; for (i in 0 until ThumbProfile.BINS) rOut[i] *= 0.9 }
-        val ideal = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, realL, realR, null, null, params(), null)
+        val ideal = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, realL, realR, null, null, params())
             .associateBy { it.slot }
 
         var left = copy(setupL)
         var right = copy(setupR)
         var now = params()
-        var layout = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, now, null)
+        var layout = LayoutSolver.solve(specs, LayoutSolver.Mode.SPLIT, left, right, null, null, now)
         val errors = arrayListOf(meanError(layout, ideal))
         val rnd = Random(13)
         repeat(3) {
@@ -82,8 +82,9 @@ class ReachPipelineTest {
             errors.add(meanError(layout, ideal))
         }
         println("ReachPipelineTest mean letter-key error by round (mm): " + errors.joinToString { String.format("%.2f", it) })
-        assertTrue("the first test should already help: $errors", errors[1] < 0.75 * errors[0])
-        assertTrue("three tests close most of the gap: $errors", errors[3] < 0.5 * errors[0])
+        assertTrue("the first test should already help: $errors", errors[1] < 0.5 * errors[0])
+        assertTrue("and each one more: $errors", errors[2] < 0.6 * errors[1] && errors[3] < 0.8 * errors[2])
+        assertTrue("three tests close nearly all of the gap: $errors", errors[3] < 0.1 * errors[0])
         // and the corrected profiles moved toward the real thumbs
         assertTrue("left pivot moved inward: ${left.pivotX - setupL.pivotX}", left.pivotX - setupL.pivotX > 0.5)
         assertTrue("right pivot moved inward: ${right.pivotX - setupR.pivotX}", right.pivotX - setupR.pivotX < -0.5)

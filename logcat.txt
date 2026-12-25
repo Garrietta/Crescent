@@ -1,0 +1,512 @@
+12-25 17:56:25.267 D/AndroidRuntime( 2933): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 17:56:25.274 I/AndroidRuntime( 2933): Using default boot image
+12-25 17:56:25.275 I/AndroidRuntime( 2933): Leaving lock profiling enabled
+12-25 17:56:25.493 D/AndroidRuntime( 2933): Calling main entry com.android.commands.am.Am
+12-25 17:56:28.318 W/system_server(  554): Long monitor contention with owner android.imms (680) at com.android.internal.inputmethod.InputBindResult com.android.server.inputmethod.InputMethodManagerService.startInputOrWindowGainedFocus(int, com.android.internal.inputmethod.IInputMethodClient, android.os.IBinder, int, int, int, android.view.inputmethod.EditorInfo, com.android.internal.inputmethod.IRemoteInputConnection, com.android.internal.inputmethod.IRemoteAccessibilityInputConnection, int, int, android.window.ImeOnBackInvokedDispatcher)(InputMethodManagerService.java:3846) waiters=0 in void com.android.server.inputmethod.InputMethodManagerService$LocalServiceImpl.reportImeControl(android.os.IBinder) for 297ms
+12-25 17:56:38.529 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 17:56:41.743 I/CRESCENT( 2952): ok    cover_first: every key is there to see
+12-25 17:56:41.743 I/CRESCENT( 2952): ok    cover_first: every key says what it is
+12-25 17:56:41.745 I/CRESCENT( 2952): ok    cover first: the keyboard ends at the bottom of the screen
+12-25 17:56:42.882 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:56:43.493 I/CRESCENT( 2952): ok    cover: Right thumb is offered
+12-25 17:56:44.531 I/CRESCENT( 2952): ok    cover: Right thumb is up
+12-25 17:56:44.531 I/CRESCENT( 2952): ok    cover Right thumb: the keyboard ends at the bottom of the screen
+12-25 17:56:45.623 I/CRESCENT( 2952): ok    cover_layout_ONE_RIGHT: every key is there to see
+12-25 17:56:45.624 I/CRESCENT( 2952): ok    cover_layout_ONE_RIGHT: every key says what it is
+12-25 17:56:47.995 I/CRESCENT( 2952): ok    cover: typing on Right thumb
+12-25 17:56:49.038 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:56:49.038 I/CRESCENT( 2952): ok    cover: Left thumb is offered
+12-25 17:56:50.086 I/CRESCENT( 2952): ok    cover: Left thumb is up
+12-25 17:56:50.087 I/CRESCENT( 2952): ok    cover Left thumb: the keyboard ends at the bottom of the screen
+12-25 17:56:51.187 I/CRESCENT( 2952): ok    cover_layout_ONE_LEFT: every key is there to see
+12-25 17:56:51.187 I/CRESCENT( 2952): ok    cover_layout_ONE_LEFT: every key says what it is
+12-25 17:56:53.639 I/CRESCENT( 2952): ok    cover: typing on Left thumb
+12-25 17:56:54.673 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:56:54.673 I/CRESCENT( 2952): ok    cover: Curved is offered
+12-25 17:56:55.738 I/CRESCENT( 2952): ok    cover: Curved is up
+12-25 17:56:55.738 I/CRESCENT( 2952): ok    cover Curved: the keyboard ends at the bottom of the screen
+12-25 17:56:56.784 I/CRESCENT( 2952): ok    cover_layout_FULL: every key is there to see
+12-25 17:56:56.785 I/CRESCENT( 2952): ok    cover_layout_FULL: every key says what it is
+12-25 17:56:59.301 I/CRESCENT( 2952): ok    cover: typing on Curved
+12-25 17:57:00.426 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:57:00.427 I/CRESCENT( 2952): ok    cover: Right thumb is offered
+12-25 17:57:01.452 I/CRESCENT( 2952): ok    cover: Right thumb is up
+12-25 17:57:01.452 I/CRESCENT( 2952): ok    cover Right thumb: the keyboard ends at the bottom of the screen
+12-25 17:57:01.452 I/CRESCENT( 2952): ok    cover: Right thumb is as it was
+12-25 17:57:03.829 I/CRESCENT( 2952): ok    cover: typing on Right thumb
+12-25 17:57:04.972 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:57:04.972 I/CRESCENT( 2952): ok    cover: Left thumb is offered
+12-25 17:57:05.994 I/CRESCENT( 2952): ok    cover: Left thumb is up
+12-25 17:57:05.994 I/CRESCENT( 2952): ok    cover Left thumb: the keyboard ends at the bottom of the screen
+12-25 17:57:05.994 I/CRESCENT( 2952): ok    cover: Left thumb is as it was
+12-25 17:57:08.237 I/CRESCENT( 2952): ok    cover: typing on Left thumb
+12-25 17:57:09.307 I/CRESCENT( 2952): ok    cover: the layout panel opens
+12-25 17:57:09.307 I/CRESCENT( 2952): ok    cover: Curved is offered
+12-25 17:57:10.353 I/CRESCENT( 2952): ok    cover: Curved is up
+12-25 17:57:10.354 I/CRESCENT( 2952): ok    cover Curved: the keyboard ends at the bottom of the screen
+12-25 17:57:10.354 I/CRESCENT( 2952): ok    cover: Curved is as it was
+12-25 17:57:12.527 I/CRESCENT( 2952): ok    cover: typing on Curved
+12-25 17:57:15.676 I/CRESCENT( 2952): ok    cover: the keys come over to the left thumb
+12-25 17:57:16.729 I/CRESCENT( 2952): ok    cover: and back to both thumbs
+12-25 17:57:24.145 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 17:57:25.748 I/CRESCENT( 2952): ok    main_first: every key is there to see
+12-25 17:57:25.748 I/CRESCENT( 2952): ok    main_first: every key says what it is
+12-25 17:57:25.748 I/CRESCENT( 2952): ok    main first: the keyboard ends at the bottom of the screen
+12-25 17:57:26.840 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:27.546 I/CRESCENT( 2952): ok    main: Curved is offered
+12-25 17:57:28.572 I/CRESCENT( 2952): ok    main: Curved is up
+12-25 17:57:28.572 I/CRESCENT( 2952): ok    main Curved: the keyboard ends at the bottom of the screen
+12-25 17:57:29.933 I/CRESCENT( 2952): ok    main_layout_FULL: every key is there to see
+12-25 17:57:29.933 I/CRESCENT( 2952): ok    main_layout_FULL: every key says what it is
+12-25 17:57:32.258 I/CRESCENT( 2952): ok    main: typing on Curved
+12-25 17:57:33.692 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:33.692 I/CRESCENT( 2952): ok    main: Right thumb is offered
+12-25 17:57:34.740 I/CRESCENT( 2952): ok    main: Right thumb is up
+12-25 17:57:34.741 I/CRESCENT( 2952): ok    main Right thumb: the keyboard ends at the bottom of the screen
+12-25 17:57:36.197 I/CRESCENT( 2952): ok    main_layout_ONE_RIGHT: every key is there to see
+12-25 17:57:36.198 I/CRESCENT( 2952): ok    main_layout_ONE_RIGHT: every key says what it is
+12-25 17:57:38.618 I/CRESCENT( 2952): ok    main: typing on Right thumb
+12-25 17:57:39.686 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:39.688 I/CRESCENT( 2952): ok    main: Left thumb is offered
+12-25 17:57:40.763 I/CRESCENT( 2952): ok    main: Left thumb is up
+12-25 17:57:40.764 I/CRESCENT( 2952): ok    main Left thumb: the keyboard ends at the bottom of the screen
+12-25 17:57:42.235 I/CRESCENT( 2952): ok    main_layout_ONE_LEFT: every key is there to see
+12-25 17:57:42.235 I/CRESCENT( 2952): ok    main_layout_ONE_LEFT: every key says what it is
+12-25 17:57:44.513 I/CRESCENT( 2952): ok    main: typing on Left thumb
+12-25 17:57:45.509 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:45.509 I/CRESCENT( 2952): ok    main: Split is offered
+12-25 17:57:46.551 I/CRESCENT( 2952): ok    main: Split is up
+12-25 17:57:46.551 I/CRESCENT( 2952): ok    main Split: the keyboard ends at the bottom of the screen
+12-25 17:57:47.826 I/CRESCENT( 2952): ok    main_layout_SPLIT: every key is there to see
+12-25 17:57:47.826 I/CRESCENT( 2952): ok    main_layout_SPLIT: every key says what it is
+12-25 17:57:50.312 I/CRESCENT( 2952): ok    main: typing on Split
+12-25 17:57:51.375 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:51.375 I/CRESCENT( 2952): ok    main: Curved is offered
+12-25 17:57:52.401 I/CRESCENT( 2952): ok    main: Curved is up
+12-25 17:57:52.401 I/CRESCENT( 2952): ok    main Curved: the keyboard ends at the bottom of the screen
+12-25 17:57:52.401 I/CRESCENT( 2952): ok    main: Curved is as it was
+12-25 17:57:54.523 I/CRESCENT( 2952): ok    main: typing on Curved
+12-25 17:57:55.580 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:55.580 I/CRESCENT( 2952): ok    main: Right thumb is offered
+12-25 17:57:56.614 I/CRESCENT( 2952): ok    main: Right thumb is up
+12-25 17:57:56.614 I/CRESCENT( 2952): ok    main Right thumb: the keyboard ends at the bottom of the screen
+12-25 17:57:56.614 I/CRESCENT( 2952): ok    main: Right thumb is as it was
+12-25 17:57:58.790 I/CRESCENT( 2952): ok    main: typing on Right thumb
+12-25 17:57:59.805 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:57:59.806 I/CRESCENT( 2952): ok    main: Left thumb is offered
+12-25 17:58:00.835 I/CRESCENT( 2952): ok    main: Left thumb is up
+12-25 17:58:00.835 I/CRESCENT( 2952): ok    main Left thumb: the keyboard ends at the bottom of the screen
+12-25 17:58:00.835 I/CRESCENT( 2952): ok    main: Left thumb is as it was
+12-25 17:58:03.120 I/CRESCENT( 2952): ok    main: typing on Left thumb
+12-25 17:58:04.107 I/CRESCENT( 2952): ok    main: the layout panel opens
+12-25 17:58:04.107 I/CRESCENT( 2952): ok    main: Split is offered
+12-25 17:58:05.128 I/CRESCENT( 2952): ok    main: Split is up
+12-25 17:58:05.128 I/CRESCENT( 2952): ok    main Split: the keyboard ends at the bottom of the screen
+12-25 17:58:05.128 I/CRESCENT( 2952): ok    main: Split is as it was
+12-25 17:58:07.658 I/CRESCENT( 2952): ok    main: typing on Split
+12-25 17:58:10.793 I/CRESCENT( 2952): ok    main: the keys come over to the left thumb
+12-25 17:58:11.819 I/CRESCENT( 2952): ok    main: and back to both thumbs
+12-25 17:58:18.591 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 17:58:22.632 I/CRESCENT( 2952): ok    cover: autocorrect and capitals
+12-25 17:58:25.866 I/CRESCENT( 2952): ok    cover: delete takes a correction back
+12-25 17:58:28.485 I/CRESCENT( 2952): ok    cover: two spaces make a full stop
+12-25 17:58:30.989 I/CRESCENT( 2952): ok    cover: words run together
+12-25 17:58:33.184 I/CRESCENT( 2952): ok    cover: apostrophes
+12-25 17:58:35.657 I/CRESCENT( 2952): ok    cover: suggestions for “tomorr”
+12-25 17:58:36.876 I/CRESCENT( 2952): ok    cover: a suggestion is taken
+12-25 17:58:42.334 I/CRESCENT( 2952): ok    cover: delete, held, keeps deleting
+12-25 17:58:47.920 I/CRESCENT( 2952): ok    cover: slide left on delete
+12-25 17:58:51.249 I/CRESCENT( 2952): ok    cover: slide on space moves the cursor
+12-25 17:58:52.298 I/CRESCENT( 2952): ok    cover: pull a letter down
+12-25 17:58:54.515 I/CRESCENT( 2952): ok    cover: hold a letter for accents
+12-25 17:58:56.808 I/CRESCENT( 2952): ok    cover: caps lock
+12-25 17:58:57.060 I/CRESCENT( 2952): ok    cover: an empty field starts with a capital
+12-25 17:58:57.542 I/CRESCENT( 2952): ok    cover: the keys go back to small letters
+12-25 17:58:58.319 I/CRESCENT( 2952): ok    cover: one capital, then small letters again
+12-25 17:59:01.016 I/CRESCENT( 2952): ok    cover: a word left off early
+12-25 17:59:02.918 I/CRESCENT( 2952): ok    cover: slide off 123 to one symbol
+12-25 17:59:06.177 I/CRESCENT( 2952): ok    cover: the symbols page
+12-25 17:59:12.700 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 17:59:17.624 I/CRESCENT( 2952): ok    main: autocorrect and capitals
+12-25 17:59:21.424 I/CRESCENT( 2952): ok    main: delete takes a correction back
+12-25 17:59:24.414 I/CRESCENT( 2952): ok    main: two spaces make a full stop
+12-25 17:59:27.355 I/CRESCENT( 2952): ok    main: words run together
+12-25 17:59:29.882 I/CRESCENT( 2952): ok    main: apostrophes
+12-25 17:59:32.820 I/CRESCENT( 2952): ok    main: suggestions for “tomorr”
+12-25 17:59:34.179 I/CRESCENT( 2952): ok    main: a suggestion is taken
+12-25 17:59:40.183 I/CRESCENT( 2952): ok    main: delete, held, keeps deleting
+12-25 17:59:46.958 I/CRESCENT( 2952): ok    main: slide left on delete
+12-25 17:59:50.840 I/CRESCENT( 2952): ok    main: slide on space moves the cursor
+12-25 17:59:51.827 I/CRESCENT( 2952): ok    main: pull a letter down
+12-25 17:59:54.141 I/CRESCENT( 2952): ok    main: hold a letter for accents
+12-25 17:59:56.578 I/CRESCENT( 2952): ok    main: caps lock
+12-25 17:59:56.832 I/CRESCENT( 2952): ok    main: an empty field starts with a capital
+12-25 17:59:57.340 I/CRESCENT( 2952): ok    main: the keys go back to small letters
+12-25 17:59:58.126 I/CRESCENT( 2952): ok    main: one capital, then small letters again
+12-25 18:00:01.369 I/CRESCENT( 2952): ok    main: a word left off early
+12-25 18:00:03.482 I/CRESCENT( 2952): ok    main: slide off 123 to one symbol
+12-25 18:00:07.024 I/CRESCENT( 2952): ok    main: the symbols page
+12-25 18:00:13.494 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:19.625 I/CRESCENT( 2952): ok    cover: three swiped words
+12-25 18:00:25.809 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:26.481 I/CRESCENT( 2952): ok    cover: the board for text
+12-25 18:00:26.481 I/CRESCENT( 2952): ok    cover text: the keyboard ends at the bottom of the screen
+12-25 18:00:30.195 I/CRESCENT( 2952): ok    cover: everyday typing teaches it
+12-25 18:00:30.471 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:31.090 I/CRESCENT( 2952): ok    cover: the board for email
+12-25 18:00:31.091 I/CRESCENT( 2952): ok    cover email: the keyboard ends at the bottom of the screen
+12-25 18:00:32.160 I/CRESCENT( 2952): ok    cover: @ is on the first page for email
+12-25 18:00:32.181 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:32.812 I/CRESCENT( 2952): ok    cover: the board for url
+12-25 18:00:32.812 I/CRESCENT( 2952): ok    cover url: the keyboard ends at the bottom of the screen
+12-25 18:00:32.872 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:33.466 I/CRESCENT( 2952): ok    cover: the board for password
+12-25 18:00:33.466 I/CRESCENT( 2952): ok    cover password: the keyboard ends at the bottom of the screen
+12-25 18:00:37.817 I/CRESCENT( 2952): ok    cover: typing in password teaches it nothing
+12-25 18:00:39.624 I/CRESCENT( 2952): ok    cover: nothing is corrected in a password
+12-25 18:00:39.625 I/CRESCENT( 2952): ok    cover: nothing is suggested for a password
+12-25 18:00:39.749 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:40.377 I/CRESCENT( 2952): ok    cover: the board for number
+12-25 18:00:40.377 I/CRESCENT( 2952): ok    cover number: the keyboard ends at the bottom of the screen
+12-25 18:00:42.438 I/CRESCENT( 2952): ok    cover: digits in number
+12-25 18:00:42.516 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:43.108 I/CRESCENT( 2952): ok    cover: the board for decimal
+12-25 18:00:43.108 I/CRESCENT( 2952): ok    cover decimal: the keyboard ends at the bottom of the screen
+12-25 18:00:45.087 I/CRESCENT( 2952): ok    cover: digits in decimal
+12-25 18:00:45.160 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:45.752 I/CRESCENT( 2952): ok    cover: the board for phone
+12-25 18:00:45.752 I/CRESCENT( 2952): ok    cover phone: the keyboard ends at the bottom of the screen
+12-25 18:00:47.782 I/CRESCENT( 2952): ok    cover: digits in phone
+12-25 18:00:47.789 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:48.417 I/CRESCENT( 2952): ok    cover: the board for pin
+12-25 18:00:48.418 I/CRESCENT( 2952): ok    cover pin: the keyboard ends at the bottom of the screen
+12-25 18:00:50.361 I/CRESCENT( 2952): ok    cover: digits in pin
+12-25 18:00:50.386 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:51.007 I/CRESCENT( 2952): ok    cover: the board for date
+12-25 18:00:51.007 I/CRESCENT( 2952): ok    cover date: the keyboard ends at the bottom of the screen
+12-25 18:00:53.063 I/CRESCENT( 2952): ok    cover: digits in date
+12-25 18:00:53.209 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:53.862 I/CRESCENT( 2952): ok    cover: the board for search
+12-25 18:00:53.862 I/CRESCENT( 2952): ok    cover search: the keyboard ends at the bottom of the screen
+12-25 18:00:53.906 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:00:54.523 I/CRESCENT( 2952): ok    cover: the board for incognito
+12-25 18:00:54.524 I/CRESCENT( 2952): ok    cover incognito: the keyboard ends at the bottom of the screen
+12-25 18:00:58.177 I/CRESCENT( 2952): ok    cover: typing in incognito teaches it nothing
+12-25 18:01:04.572 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:05.367 I/CRESCENT( 2952): ok    main: the board for text
+12-25 18:01:05.368 I/CRESCENT( 2952): ok    main text: the keyboard ends at the bottom of the screen
+12-25 18:01:09.669 I/CRESCENT( 2952): ok    main: everyday typing teaches it
+12-25 18:01:09.954 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:10.652 I/CRESCENT( 2952): ok    main: the board for email
+12-25 18:01:10.652 I/CRESCENT( 2952): ok    main email: the keyboard ends at the bottom of the screen
+12-25 18:01:11.838 I/CRESCENT( 2952): ok    main: @ is on the first page for email
+12-25 18:01:11.884 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:12.490 I/CRESCENT( 2952): ok    main: the board for url
+12-25 18:01:12.491 I/CRESCENT( 2952): ok    main url: the keyboard ends at the bottom of the screen
+12-25 18:01:12.516 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:13.119 I/CRESCENT( 2952): ok    main: the board for password
+12-25 18:01:13.119 I/CRESCENT( 2952): ok    main password: the keyboard ends at the bottom of the screen
+12-25 18:01:18.319 I/CRESCENT( 2952): ok    main: typing in password teaches it nothing
+12-25 18:01:20.333 I/CRESCENT( 2952): ok    main: nothing is corrected in a password
+12-25 18:01:20.333 I/CRESCENT( 2952): ok    main: nothing is suggested for a password
+12-25 18:01:20.368 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:21.103 I/CRESCENT( 2952): ok    main: the board for number
+12-25 18:01:21.103 I/CRESCENT( 2952): ok    main number: the keyboard ends at the bottom of the screen
+12-25 18:01:23.424 I/CRESCENT( 2952): ok    main: digits in number
+12-25 18:01:23.452 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:24.107 I/CRESCENT( 2952): ok    main: the board for decimal
+12-25 18:01:24.107 I/CRESCENT( 2952): ok    main decimal: the keyboard ends at the bottom of the screen
+12-25 18:01:26.407 I/CRESCENT( 2952): ok    main: digits in decimal
+12-25 18:01:26.448 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:27.045 I/CRESCENT( 2952): ok    main: the board for phone
+12-25 18:01:27.045 I/CRESCENT( 2952): ok    main phone: the keyboard ends at the bottom of the screen
+12-25 18:01:29.547 I/CRESCENT( 2952): ok    main: digits in phone
+12-25 18:01:29.580 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:30.172 I/CRESCENT( 2952): ok    main: the board for pin
+12-25 18:01:30.172 I/CRESCENT( 2952): ok    main pin: the keyboard ends at the bottom of the screen
+12-25 18:01:32.644 I/CRESCENT( 2952): ok    main: digits in pin
+12-25 18:01:32.671 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:33.286 I/CRESCENT( 2952): ok    main: the board for date
+12-25 18:01:33.286 I/CRESCENT( 2952): ok    main date: the keyboard ends at the bottom of the screen
+12-25 18:01:35.656 I/CRESCENT( 2952): ok    main: digits in date
+12-25 18:01:35.838 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:36.498 I/CRESCENT( 2952): ok    main: the board for search
+12-25 18:01:36.499 I/CRESCENT( 2952): ok    main search: the keyboard ends at the bottom of the screen
+12-25 18:01:36.505 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:37.142 I/CRESCENT( 2952): ok    main: the board for incognito
+12-25 18:01:37.143 I/CRESCENT( 2952): ok    main incognito: the keyboard ends at the bottom of the screen
+12-25 18:01:41.531 I/CRESCENT( 2952): ok    main: typing in incognito teaches it nothing
+12-25 18:01:42.202 W/system_server(  554): Long monitor contention with owner binder:554_1B (1995) at void com.android.server.inputmethod.InputMethodManagerService.setAdditionalInputMethodSubtypes(java.lang.String, android.view.inputmethod.InputMethodSubtype[], int)(InputMethodManagerService.java:4284) waiters=0 in void com.android.server.inputmethod.InputMethodManagerService$LocalServiceImpl.reportImeControl(android.os.IBinder) for 151ms
+12-25 18:01:48.262 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:49.520 I/CRESCENT( 2952): ok    cover 1: symbols: every key is there to see
+12-25 18:01:49.520 I/CRESCENT( 2952): ok    cover 1: symbols: every key says what it is
+12-25 18:01:50.280 I/CRESCENT( 2952): ok    cover 1: letters again: every key is there to see
+12-25 18:01:50.280 I/CRESCENT( 2952): ok    cover 1: letters again: every key says what it is
+12-25 18:01:51.938 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:52.547 I/CRESCENT( 2952): ok    cover 1: shown again: every key is there to see
+12-25 18:01:52.547 I/CRESCENT( 2952): ok    cover 1: shown again: every key says what it is
+12-25 18:01:53.239 I/CRESCENT( 2952): ok    cover 1: a capital: every key is there to see
+12-25 18:01:53.239 I/CRESCENT( 2952): ok    cover 1: a capital: every key says what it is
+12-25 18:01:54.001 I/CRESCENT( 2952): ok    cover 1: and small letters: every key is there to see
+12-25 18:01:54.001 I/CRESCENT( 2952): ok    cover 1: and small letters: every key says what it is
+12-25 18:01:57.785 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:58.451 I/CRESCENT( 2952): ok    cover 1: after the screen changed and changed back: every key is there to see
+12-25 18:01:58.451 I/CRESCENT( 2952): ok    cover 1: after the screen changed and changed back: every key says what it is
+12-25 18:01:58.500 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:01:59.575 I/CRESCENT( 2952): ok    cover 2: symbols: every key is there to see
+12-25 18:01:59.575 I/CRESCENT( 2952): ok    cover 2: symbols: every key says what it is
+12-25 18:02:00.361 I/CRESCENT( 2952): ok    cover 2: letters again: every key is there to see
+12-25 18:02:00.362 I/CRESCENT( 2952): ok    cover 2: letters again: every key says what it is
+12-25 18:02:01.995 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:02.655 I/CRESCENT( 2952): ok    cover 2: shown again: every key is there to see
+12-25 18:02:02.655 I/CRESCENT( 2952): ok    cover 2: shown again: every key says what it is
+12-25 18:02:03.353 I/CRESCENT( 2952): ok    cover 2: a capital: every key is there to see
+12-25 18:02:03.353 I/CRESCENT( 2952): ok    cover 2: a capital: every key says what it is
+12-25 18:02:04.133 I/CRESCENT( 2952): ok    cover 2: and small letters: every key is there to see
+12-25 18:02:04.133 I/CRESCENT( 2952): ok    cover 2: and small letters: every key says what it is
+12-25 18:02:07.901 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:08.550 I/CRESCENT( 2952): ok    cover 2: after the screen changed and changed back: every key is there to see
+12-25 18:02:08.550 I/CRESCENT( 2952): ok    cover 2: after the screen changed and changed back: every key says what it is
+12-25 18:02:08.555 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:15.102 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:16.425 I/CRESCENT( 2952): ok    main 1: symbols: every key is there to see
+12-25 18:02:16.425 I/CRESCENT( 2952): ok    main 1: symbols: every key says what it is
+12-25 18:02:17.250 I/CRESCENT( 2952): ok    main 1: letters again: every key is there to see
+12-25 18:02:17.252 I/CRESCENT( 2952): ok    main 1: letters again: every key says what it is
+12-25 18:02:18.928 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:19.669 I/CRESCENT( 2952): ok    main 1: shown again: every key is there to see
+12-25 18:02:19.669 I/CRESCENT( 2952): ok    main 1: shown again: every key says what it is
+12-25 18:02:20.445 I/CRESCENT( 2952): ok    main 1: a capital: every key is there to see
+12-25 18:02:20.445 I/CRESCENT( 2952): ok    main 1: a capital: every key says what it is
+12-25 18:02:21.249 I/CRESCENT( 2952): ok    main 1: and small letters: every key is there to see
+12-25 18:02:21.249 I/CRESCENT( 2952): ok    main 1: and small letters: every key says what it is
+12-25 18:02:25.036 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:25.747 I/CRESCENT( 2952): ok    main 1: after the screen changed and changed back: every key is there to see
+12-25 18:02:25.747 I/CRESCENT( 2952): ok    main 1: after the screen changed and changed back: every key says what it is
+12-25 18:02:25.769 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:26.953 I/CRESCENT( 2952): ok    main 2: symbols: every key is there to see
+12-25 18:02:26.953 I/CRESCENT( 2952): ok    main 2: symbols: every key says what it is
+12-25 18:02:27.758 I/CRESCENT( 2952): ok    main 2: letters again: every key is there to see
+12-25 18:02:27.759 I/CRESCENT( 2952): ok    main 2: letters again: every key says what it is
+12-25 18:02:29.422 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:30.230 I/CRESCENT( 2952): ok    main 2: shown again: every key is there to see
+12-25 18:02:30.230 I/CRESCENT( 2952): ok    main 2: shown again: every key says what it is
+12-25 18:02:31.034 I/CRESCENT( 2952): ok    main 2: a capital: every key is there to see
+12-25 18:02:31.034 I/CRESCENT( 2952): ok    main 2: a capital: every key says what it is
+12-25 18:02:32.014 I/CRESCENT( 2952): ok    main 2: and small letters: every key is there to see
+12-25 18:02:32.016 I/CRESCENT( 2952): ok    main 2: and small letters: every key says what it is
+12-25 18:02:35.835 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:36.530 I/CRESCENT( 2952): ok    main 2: after the screen changed and changed back: every key is there to see
+12-25 18:02:36.530 I/CRESCENT( 2952): ok    main 2: after the screen changed and changed back: every key says what it is
+12-25 18:02:36.541 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:43.551 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:47.175 I/CRESCENT( 2952): ok    cover: the arc opens emoji
+12-25 18:02:48.201 I/CRESCENT( 2952): ok    cover: an emoji is typed
+12-25 18:02:48.202 I/CRESCENT( 2952): ok    cover: ABC is there
+12-25 18:02:48.636 I/CRESCENT( 2952): ok    cover: ABC brings the letters back
+12-25 18:02:48.969 I/CRESCENT( 2952): ok    cover after the emoji panel: every key is there to see
+12-25 18:02:48.970 I/CRESCENT( 2952): ok    cover after the emoji panel: every key says what it is
+12-25 18:02:50.196 I/CRESCENT( 2952): ok    cover: space is still a space
+12-25 18:02:51.764 I/CRESCENT( 2952): ok    cover: the arc opens the edit board
+12-25 18:02:52.734 I/CRESCENT( 2952): ok    cover_board_edit: every key is there to see
+12-25 18:02:52.734 I/CRESCENT( 2952): ok    cover_board_edit: every key says what it is
+12-25 18:02:53.529 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:02:54.876 I/CRESCENT( 2952): ok    cover_clip_offer: every key is there to see
+12-25 18:02:54.876 I/CRESCENT( 2952): ok    cover_clip_offer: every key says what it is
+12-25 18:02:57.178 I/CRESCENT( 2952): ok    cover: the arc opens the clipboard
+12-25 18:03:03.292 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:07.330 I/CRESCENT( 2952): ok    main: the arc opens emoji
+12-25 18:03:08.449 I/CRESCENT( 2952): ok    main: an emoji is typed
+12-25 18:03:08.449 I/CRESCENT( 2952): ok    main: ABC is there
+12-25 18:03:08.863 I/CRESCENT( 2952): ok    main: ABC brings the letters back
+12-25 18:03:09.272 I/CRESCENT( 2952): ok    main after the emoji panel: every key is there to see
+12-25 18:03:09.272 I/CRESCENT( 2952): ok    main after the emoji panel: every key says what it is
+12-25 18:03:10.670 I/CRESCENT( 2952): ok    main: space is still a space
+12-25 18:03:12.312 I/CRESCENT( 2952): ok    main: the arc opens the edit board
+12-25 18:03:13.431 I/CRESCENT( 2952): ok    main_board_edit: every key is there to see
+12-25 18:03:13.431 I/CRESCENT( 2952): ok    main_board_edit: every key says what it is
+12-25 18:03:13.968 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:15.648 I/CRESCENT( 2952): ok    main_clip_offer: every key is there to see
+12-25 18:03:15.648 I/CRESCENT( 2952): ok    main_clip_offer: every key says what it is
+12-25 18:03:17.854 I/CRESCENT( 2952): ok    main: the arc opens the clipboard
+12-25 18:03:24.540 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:27.424 I/CRESCENT( 2952): ok    look_cover_day: every key is there to see
+12-25 18:03:27.424 I/CRESCENT( 2952): ok    look_cover_day: every key says what it is
+12-25 18:03:30.443 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:33.150 I/CRESCENT( 2952): ok    look_cover_night: every key is there to see
+12-25 18:03:33.150 I/CRESCENT( 2952): ok    look_cover_night: every key says what it is
+12-25 18:03:36.117 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:38.426 I/CRESCENT( 2952): ok    look_cover_newmoon: every key is there to see
+12-25 18:03:38.426 I/CRESCENT( 2952): ok    look_cover_newmoon: every key says what it is
+12-25 18:03:41.157 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:44.023 I/CRESCENT( 2952): ok    look_cover_pebble_day: every key is there to see
+12-25 18:03:44.023 I/CRESCENT( 2952): ok    look_cover_pebble_day: every key says what it is
+12-25 18:03:46.262 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:49.012 I/CRESCENT( 2952): ok    look_cover_pebble_night: every key is there to see
+12-25 18:03:49.012 I/CRESCENT( 2952): ok    look_cover_pebble_night: every key says what it is
+12-25 18:03:51.631 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:03:54.183 I/CRESCENT( 2952): ok    look_cover_numbers: every key is there to see
+12-25 18:03:54.183 I/CRESCENT( 2952): ok    look_cover_numbers: every key says what it is
+12-25 18:03:54.201 I/CRESCENT( 2952): ok    a screen reader finds “Numbers and symbols”
+12-25 18:03:55.054 I/CRESCENT( 2952): ok    cover: with a number row the 123 page has every digit once
+12-25 18:03:56.099 I/CRESCENT( 2952): ok    look_cover_numbers_123: every key is there to see
+12-25 18:03:56.100 I/CRESCENT( 2952): ok    look_cover_numbers_123: every key says what it is
+12-25 18:04:01.640 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:02.284 I/CRESCENT( 2952): WRONG something to touch
+12-25 18:04:04.401 I/CRESCENT( 2952): ok    look_main_day: every key is there to see
+12-25 18:04:04.401 I/CRESCENT( 2952): ok    look_main_day: every key says what it is
+12-25 18:04:06.787 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:09.889 I/CRESCENT( 2952): ok    look_main_night: every key is there to see
+12-25 18:04:09.889 I/CRESCENT( 2952): ok    look_main_night: every key says what it is
+12-25 18:04:12.294 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:15.063 I/CRESCENT( 2952): ok    look_main_newmoon: every key is there to see
+12-25 18:04:15.063 I/CRESCENT( 2952): ok    look_main_newmoon: every key says what it is
+12-25 18:04:17.755 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:20.908 I/CRESCENT( 2952): ok    look_main_pebble_day: every key is there to see
+12-25 18:04:20.908 I/CRESCENT( 2952): ok    look_main_pebble_day: every key says what it is
+12-25 18:04:23.194 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:26.152 I/CRESCENT( 2952): ok    look_main_pebble_night: every key is there to see
+12-25 18:04:26.153 I/CRESCENT( 2952): ok    look_main_pebble_night: every key says what it is
+12-25 18:04:28.983 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:31.778 I/CRESCENT( 2952): ok    look_main_numbers: every key is there to see
+12-25 18:04:31.778 I/CRESCENT( 2952): ok    look_main_numbers: every key says what it is
+12-25 18:04:31.783 I/CRESCENT( 2952): ok    a screen reader finds “Numbers and symbols”
+12-25 18:04:32.637 I/CRESCENT( 2952): ok    main: with a number row the 123 page has every digit once
+12-25 18:04:33.826 I/CRESCENT( 2952): ok    look_main_numbers_123: every key is there to see
+12-25 18:04:33.826 I/CRESCENT( 2952): ok    look_main_numbers_123: every key says what it is
+12-25 18:04:40.274 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:40.811 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:41.188 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:42.911 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:43.371 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:44.908 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:45.325 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:46.857 I/CRESCENT( 2952): ok    after three size changes on main_land every key is back
+12-25 18:04:53.291 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:04:53.728 I/CRESCENT( 2952): ok    a screen reader finds “capital t”
+12-25 18:04:54.095 I/CRESCENT( 2952): ok    a screen reader finds “h”
+12-25 18:04:54.463 I/CRESCENT( 2952): ok    a screen reader finds “s”
+12-25 18:04:54.823 I/CRESCENT( 2952): ok    a screen reader finds “i”
+12-25 18:04:55.584 I/CRESCENT( 2952): ok    a screen reader finds “This, a space writes it”
+12-25 18:04:55.940 I/CRESCENT( 2952): ok    by name: a word is typed and corrected
+12-25 18:04:55.946 I/CRESCENT( 2952): ok    a screen reader finds “Tools”
+12-25 18:04:56.303 I/CRESCENT( 2952): ok    a screen reader finds “Emoji”
+12-25 18:04:57.873 I/CRESCENT( 2952): ok    a screen reader finds “😀”
+12-25 18:04:58.237 I/CRESCENT( 2952): ok    a screen reader finds “Back to letters”
+12-25 18:04:58.594 I/CRESCENT( 2952): ok    a screen reader finds “Delete”
+12-25 18:04:58.949 I/CRESCENT( 2952): ok    by name: an emoji is chosen and deleted again
+12-25 18:04:58.954 I/CRESCENT( 2952): ok    by name: the microphone is there
+12-25 18:04:58.959 I/CRESCENT( 2952): ok    a screen reader finds “Emoji”
+12-25 18:05:00.227 I/CRESCENT( 2952): ok    by name: a key under a panel is not
+12-25 18:05:02.364 I/CRESCENT( 2952): ok    spelling: Android has a spell checker switched on
+12-25 18:05:02.364 I/CRESCENT( 2952): ok    spelling: it is Crescent's
+12-25 18:05:02.366 I/CRESCENT( 2952): ok    spelling: it can be asked
+12-25 18:05:02.435 I/CRESCENT( 2952): ok    spelling: only the typo is marked, and the word is known
+12-25 18:05:02.705 I/CRESCENT( 2952): ok    gemini, 48000 bytes: the answer, without what it was thinking
+12-25 18:05:02.705 I/CRESCENT( 2952): ok    gemini, 48000 bytes: asked at the right place
+12-25 18:05:02.706 I/CRESCENT( 2952): ok    gemini, 48000 bytes: with the key
+12-25 18:05:02.712 I/CRESCENT( 2952): ok    gemini, 48000 bytes: the sound arrives whole
+12-25 18:05:02.712 I/CRESCENT( 2952): ok    gemini, 48000 bytes: and what is round the cursor
+12-25 18:05:02.724 I/CRESCENT( 2952): ok    gemini, 48002 bytes: the answer, without what it was thinking
+12-25 18:05:02.724 I/CRESCENT( 2952): ok    gemini, 48002 bytes: asked at the right place
+12-25 18:05:02.725 I/CRESCENT( 2952): ok    gemini, 48002 bytes: with the key
+12-25 18:05:02.731 I/CRESCENT( 2952): ok    gemini, 48002 bytes: the sound arrives whole
+12-25 18:05:02.731 I/CRESCENT( 2952): ok    gemini, 48002 bytes: and what is round the cursor
+12-25 18:05:02.740 I/CRESCENT( 2952): ok    gemini, 48004 bytes: the answer, without what it was thinking
+12-25 18:05:02.740 I/CRESCENT( 2952): ok    gemini, 48004 bytes: asked at the right place
+12-25 18:05:02.740 I/CRESCENT( 2952): ok    gemini, 48004 bytes: with the key
+12-25 18:05:02.746 I/CRESCENT( 2952): ok    gemini, 48004 bytes: the sound arrives whole
+12-25 18:05:02.746 I/CRESCENT( 2952): ok    gemini, 48004 bytes: and what is round the cursor
+12-25 18:05:02.857 I/CRESCENT( 2952): ok    gemini, 2000002 bytes: the answer, without what it was thinking
+12-25 18:05:02.857 I/CRESCENT( 2952): ok    gemini, 2000002 bytes: asked at the right place
+12-25 18:05:02.857 I/CRESCENT( 2952): ok    gemini, 2000002 bytes: with the key
+12-25 18:05:02.967 I/CRESCENT( 2952): ok    gemini, 2000002 bytes: the sound arrives whole
+12-25 18:05:02.967 I/CRESCENT( 2952): ok    gemini, 2000002 bytes: and what is round the cursor
+12-25 18:05:03.706 I/CRESCENT( 2952): ok    a passing error is tried once more
+12-25 18:05:03.706 I/CRESCENT( 2952): ok    twice in all
+12-25 18:05:03.710 I/CRESCENT( 2952): ok    a wrong key is said to be one
+12-25 18:05:03.710 I/CRESCENT( 2952): ok    and not tried again
+12-25 18:05:03.716 I/CRESCENT( 2952): ok    a model that refuses the thinking setting is asked without it
+12-25 18:05:03.716 I/CRESCENT( 2952): ok    really without
+12-25 18:05:03.765 I/CRESCENT( 2952): ok    whisper: the answer
+12-25 18:05:03.765 I/CRESCENT( 2952): ok    whisper: asked at the right place
+12-25 18:05:03.765 I/CRESCENT( 2952): ok    whisper: with the key
+12-25 18:05:03.766 I/CRESCENT( 2952): ok    whisper: model, format, names, sound and the end
+12-25 18:05:03.766 I/CRESCENT( 2952): ok    whisper: names it might hear
+12-25 18:05:03.770 I/CRESCENT( 2952): ok    whisper: the sound arrives whole
+12-25 18:05:03.770 I/CRESCENT( 2952): ok    whisper: closed as it should be
+12-25 18:05:08.294 I/CRESCENT( 2952): ok    a keyboard is up
+12-25 18:05:12.884 I/CRESCENT( 2952): ok    voice: what was said is in the text
+12-25 18:05:12.884 I/CRESCENT( 2952): ok    voice: one call to hear it, one to tidy it
+12-25 18:05:12.901 I/CRESCENT( 2952): ok    voice: over a second of sound was sent
+12-25 18:05:12.901 I/CRESCENT( 2952): ok    voice: the second was told what the first heard
+12-25 18:05:16.861 I/CRESCENT( 2952): ok    voice: a call that fails says why, and offers another
+12-25 18:05:18.539 I/CRESCENT( 2952): ok    voice: the same recording is sent again, and untidied is better than nothing
+12-25 18:05:18.540 I/CRESCENT( 2952): ok    voice: nothing of it stays behind
+12-25 18:05:25.980 I/VITALS  ( 2952): main open#0 visible=275ms busy=588ms worst=168ms
+12-25 18:05:25.983 I/VITALS  ( 2952): main open#0  68% of 89 looks: android: performDraw
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0  19% of 89 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: CrescentIME.onCreateInputView > Tool.arc [StringsKt__StringsKt.indexOf]
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: performLayout
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: MessageQueue.next
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: ContainerHelpers.binarySearch
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: StringBuilder.<init>
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: CrescentIME.run > WordLineView.layoutSpots > DrawnNodes.changed [BinderProxy.transactNative]
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: Integer.valueOf
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: DisplayEventReceiver.nativeGetLatestVsyncEventData
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: relayoutWindow
+12-25 18:05:25.984 I/VITALS  ( 2952): main open#0   1% of 89 looks: android: performMeasure
+12-25 18:05:27.590 I/VITALS  ( 2952): main open#1 visible=3ms busy=102ms worst=78ms
+12-25 18:05:29.194 I/VITALS  ( 2952): main open#2 visible=2ms busy=99ms worst=61ms
+12-25 18:05:30.799 I/VITALS  ( 2952): main open#3 visible=2ms busy=182ms worst=84ms
+12-25 18:06:51.895 I/VITALS  ( 2952): main typing keys=190 busy/key=242.55ms worst=151.7ms p99msg=111.2ms tapToText p50=178ms p95=233ms alloc/key=120.2KB
+12-25 18:06:51.994 I/VITALS  ( 2952): main frames=846 for 190 keys p50=117ms p90=150ms gpu p50=4950ms p90=4950ms slow: ui=578 uploads=132 draw=842
+12-25 18:07:21.520 I/VITALS  ( 2952): main garbage/key=88.6KB, the app typed into included
+12-25 18:07:31.440 I/VITALS  ( 2952): main garbage/letter without a keyboard=48.5KB
+12-25 18:07:31.503 I/VITALS  ( 2952): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0  92% of 80 looks: android: performDraw
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: android: System.arraycopy
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: android: BinderProxy.transactNative
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: LayoutRepository.run > DrawnNodes.changed > DrawnNodes.listening [SystemServiceRegistry.getSystemService]
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: android: relayoutWindow
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: android: HardwareRenderer.nSetSurface
+12-25 18:07:32.616 I/VITALS  ( 2952): main layoutSwitch#0   1% of 80 looks: KeyboardView.onDraw > KeyboardView.render [DisplayEventReceiver.nativeScheduleVsync]
+12-25 18:07:35.935 I/VITALS  ( 2952): main layoutSwitch worst=110/89/115/153ms busy=425/433/440/432ms
+12-25 18:07:35.955 I/VITALS  ( 2952): main pss=90MB java=26028KB native=31432KB graphics=0KB height=1074
+12-25 18:07:44.226 I/VITALS  ( 2952): cover open#0 visible=347ms busy=747ms worst=230ms
+12-25 18:07:44.228 I/VITALS  ( 2952): cover open#0  47% of 97 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-25 18:07:44.228 I/VITALS  ( 2952): cover open#0  28% of 97 looks: android: performDraw
+12-25 18:07:44.228 I/VITALS  ( 2952): cover open#0   4% of 97 looks: android: relayoutWindow
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   2% of 97 looks: android: performLayout
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   2% of 97 looks: Vitals.run > Vitals.$r8$lambda$PHsBpjqWOLBo2n4Tzin_98NH5SE > Vitals.run$lambda$13$lambda$12 [BinderProxy.transactNative]
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   2% of 97 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   2% of 97 looks: android: Thread.currentThread
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: SurfaceControl.nativeApplyTransaction
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: AbstractStringBuilder.append
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: InputMethodManager.reportPerceptible
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: Trace.isTagEnabled
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: MessageQueue.next
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: HardwareRenderer.nNotifyFramePending
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeInitBaseEventQueue]
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: BinderProxy.transactNative
+12-25 18:07:44.229 I/VITALS  ( 2952): cover open#0   1% of 97 looks: android: performMeasure
+12-25 18:07:45.837 I/VITALS  ( 2952): cover open#1 visible=6ms busy=103ms worst=64ms
+12-25 18:07:47.443 I/VITALS  ( 2952): cover open#2 visible=2ms busy=77ms worst=51ms
+12-25 18:07:49.047 I/VITALS  ( 2952): cover open#3 visible=2ms busy=87ms worst=58ms
+12-25 18:08:50.632 I/VITALS  ( 2952): cover typing keys=190 busy/key=181.72ms worst=140.5ms p99msg=78.7ms tapToText p50=127ms p95=172ms alloc/key=125.1KB
+12-25 18:08:50.729 I/VITALS  ( 2952): cover frames=936 for 190 keys p50=81ms p90=117ms gpu p50=4950ms p90=4950ms slow: ui=571 uploads=97 draw=857
+12-25 18:09:12.799 I/VITALS  ( 2952): cover garbage/key=88.6KB, the app typed into included
+12-25 18:09:20.458 I/VITALS  ( 2952): cover garbage/letter without a keyboard=50.5KB
+12-25 18:09:20.460 I/VITALS  ( 2952): cover text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0  85% of 61 looks: android: performDraw
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   3% of 61 looks: android: relayoutWindow
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   3% of 61 looks: MotionSensor.onSensorChanged [MotionSensor.onSensorChanged]
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   1% of 61 looks: android: StringLatin1.newString
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   1% of 61 looks: CrescentIME.onComputeInsets > KeyboardDeck.touchRegion [EmptyList.isEmpty]
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   1% of 61 looks: KeyboardView.onDraw > KeyboardView.drawKey > KeyboardView.legend [Paint.setColor]
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   1% of 61 looks: android: Object.hashCode
+12-25 18:09:21.577 I/VITALS  ( 2952): cover layoutSwitch#0   1% of 61 looks: android: SystemSensorManager$SensorEventQueue.dispatchSensorEvent
+12-25 18:09:24.889 I/VITALS  ( 2952): cover layoutSwitch worst=154/92/109/86ms busy=289/445/444/432ms
+12-25 18:09:24.909 I/VITALS  ( 2952): cover pss=88MB java=22452KB native=31976KB graphics=0KB height=933
+12-25 18:09:25.810 I/AndroidRuntime( 2933): VM exiting with result code 0.

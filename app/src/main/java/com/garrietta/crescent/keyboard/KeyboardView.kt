@@ -350,7 +350,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
                 val s = if (cap.label == " ") "␣" else if (up) cap.label.uppercase() else cap.label
                 label(c, s, if (cap.quiet) size - 3f else size, 0f, pal.legend, t.type.medium)
                 val h = cap.hint
-                if (h != null && showHints && !(k.row == 0 && scene!!.keys.any { it.row == -1 })) {
+                if (h != null && showHints) {
                     text.color = pal.hint
                     text.typeface = t.type.medium
                     text.textSize = dp(Type.HINT)

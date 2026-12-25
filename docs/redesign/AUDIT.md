@@ -108,7 +108,7 @@ Both versions on one Android 15 emulator, in turns, three rounds each, medians. 
 
 ¹ From an earlier round of the same comparison; in this one build 45 ran out of time.
 
-Two things did not get better. Memory is the same. And the very first keyboard after a start blocks the main thread for 1.1 seconds in this test, as before, nine tenths of it Android starting software graphics; the release build has its first keyboard on the glass 0.2 to 0.3 seconds after it is asked for.
+Two things did not get better. Memory is the same. And the very first keyboard after a start blocks the main thread for 1.1 seconds in this test, as before, nine tenths of it Android starting software graphics. The release build has its first keyboard on the glass 0.2 to 0.3 seconds after it is asked for when Android still has the process, and about 1 second from nothing. That is over the budget; whether it is on a phone, with real graphics, only the phone can say.
 
 ## Gboard's basics
 

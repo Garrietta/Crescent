@@ -292,7 +292,10 @@ class Driver {
     /** [dx], [dy]: thumbs that always land this far beside the middle of the key, px. */
     fun type(s: String, gap: Long = 45, dx: Float = 0f, dy: Float = 0f) {
         for (c in s) {
-            tap(char(c)?.let { floatArrayOf(it[0] + dx, it[1] + dy) })
+            // on a slow machine the keyboard may still be on its way up
+            var at = char(c)
+            for (i in 1..20) if (at == null) { pause(200); at = char(c) }
+            tap(at?.let { floatArrayOf(it[0] + dx, it[1] + dy) })
             SystemClock.sleep(gap)
         }
         pause(250)

@@ -520,20 +520,33 @@ public final class ReachFit {
         }
 
         /**
-         * This memory with its planned move replaced by what really happened: the keys of this
-         * thumb moved by (ax, ay) on average between the two tests (other changes in between
-         * included, a move undone excluded). The rest of the planned move counts in proportion.
+         * This memory with its planned move replaced by what really happened to this thumb's keys
+         * between the two tests (other changes in between included, a move undone left out).
+         * {@code went} is {x, y, dx, dy} for each of them: where it was, and how far it went, mm.
+         * A plan needn't come true everywhere alike: at the edge of the screen a half stops short,
+         * and keys drawn to one standard ({@link Even}) go along with a shift, but not with a lean.
          */
-        public Memory realized(double ax, double ay) {
-            double mm = mdx * mdx + mdy * mdy;
-            double r = mm >= 0.16 ? Geo.clamp((ax * mdx + ay * mdy) / mm, 0, 1) : 1;
+        public Memory realized(double[][] went) {
             Memory m = fromArray(toArray());
-            if (m == null) return this;
-            for (int i = 0; i < m.px.length; i++) {
-                m.px[i] += (ax - mdx) - (1 - r) * mx[i];
-                m.py[i] += (ay - mdy) - (1 - r) * my[i];
-                m.mx[i] *= r;
-                m.my[i] *= r;
+            if (m == null || went.length == 0) return this;
+            double ax = 0, ay = 0;
+            for (double[] k : went) {
+                ax += k[2] / went.length;
+                ay += k[3] / went.length;
+            }
+            for (int i = 0; i < px.length; i++) {
+                double x = px[i] - mdx - mx[i], y = py[i] - mdy - my[i]; // where it was measured
+                double gx = 0, gy = 0, all = 0;
+                for (double[] k : went) {
+                    double far = (k[0] - x) * (k[0] - x) + (k[1] - y) * (k[1] - y), w = 1 / (1 + far * far);
+                    gx += w * k[2];
+                    gy += w * k[3];
+                    all += w;
+                }
+                m.mx[i] = gx / all - ax;
+                m.my[i] = gy / all - ay;
+                m.px[i] = x + gx / all;
+                m.py[i] = y + gy / all;
             }
             m.mdx = ax;
             m.mdy = ay;

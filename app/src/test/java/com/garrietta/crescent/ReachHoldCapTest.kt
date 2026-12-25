@@ -82,7 +82,7 @@ class ReachHoldCapTest {
         judgedByPlan.learnFrom(memory, p)
         assertTrue("judged by the plan, the offset seems to follow the keys: ${judgedByPlan.followX}", judgedByPlan.followX > 0.7)
         val judgedByWhatHappened = second.left!!
-        judgedByWhatHappened.learnFrom(memory.realized(0.0, 0.0), p)
+        judgedByWhatHappened.learnFrom(memory.realized(k.values.map { doubleArrayOf(it[0], it[1], 0.0, 0.0) }.toTypedArray()), p)
         assertTrue("judged by what really moved, nothing says so: ${judgedByWhatHappened.followX}", judgedByWhatHappened.followX < 0.3)
     }
 
@@ -106,12 +106,8 @@ class ReachHoldCapTest {
             val res = ReachFit.fit(taps(k, { s, _ -> thumbs.getValue(s) }, rnd), p, profile(true), pitchX, pitchY)
             val f = res.left ?: return@repeat
             // how far the keys really moved since the last test
-            var ax = 0.0
-            var ay = 0.0
-            for ((s, c) in k) { ax += c[0] - lastKeys.getValue(s)[0]; ay += c[1] - lastKeys.getValue(s)[1] }
-            ax /= k.size
-            ay /= k.size
-            f.learnFrom(memory?.realized(ax, ay), p)
+            val went = k.map { (s, c) -> lastKeys.getValue(s).let { doubleArrayOf(it[0], it[1], c[0] - it[0], c[1] - it[1]) } }.toTypedArray()
+            f.learnFrom(memory?.realized(went), p)
             val d = res.damped(pitchX).left!!
             memory = ReachFit.Memory.of(f, d, p)
             lastKeys = k.mapValues { it.value.clone() }

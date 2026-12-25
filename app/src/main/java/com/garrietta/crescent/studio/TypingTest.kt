@@ -14,6 +14,7 @@ import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Placed
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -108,6 +109,9 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
     private val verdicts: List<PadChoice.Verdict> =
         if (split) PadChoice.decide(prefs.splitRowsFor(screen), prefs.splitSharedFor(screen), engine.padHistoryEvidence()) else emptyList()
 
+    /** Keys whose touch area goes to where they were tapped, where the keys themselves keep to one line. */
+    private val areas: List<String> = if (engine.even) engine.areasMoved(test.samples) else emptyList()
+
     /** The keys as they are drawn now, and as they would be. */
     val now: Array<Placed> = engine.stones()
     val then: Array<Placed>
@@ -115,7 +119,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
     val changes: List<String>
 
     init {
-        val fit = engine.previewFit(test.samples)
+        val fit = if (engine.even) null else engine.previewFit(test.samples)
         val said = ArrayList<String>()
         val hand = reach?.let { engine.describeReach(it) } ?: emptyList()
         said.addAll(hand)
@@ -127,8 +131,14 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
             said.add(if (by > 0) "${name(slot)} grows $pct% where your taps for it land" else "${name(slot)} gives $pct% to a neighbour your taps land on")
         }
         if (sized.size > 5) said.add("${sized.size - 5} more keys change size a little")
+        // nobody sees a touch area, so it isn't promised as something to look for
+        if (areas.isNotEmpty()) said.add("The keys stay in line. Out of sight, " + when {
+            areas.size == 1 -> "the touch area of ${name(areas[0])} goes to where you tap"
+            areas.size <= 5 -> "the touch areas of ${listed(areas)} go to where you tap"
+            else -> "${areas.size} touch areas go to where you tap, ${listed(areas.take(3))} the furthest"
+        })
         val moved = if (hand.isNotEmpty() && reach != null) engine.previewReach(reach) else null
-        if (moved != null) {
+        if (moved != null && !engine.even) {
             // said plainly, or it reads as a promise the screen can't keep
             val d = reach!!.damped(engine.pitchX)
             val low = listOfNotNull(d.left?.dy, d.right?.dy).minOrNull() ?: 0.0
@@ -144,7 +154,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
             }
         }
         changes = said
-        then = moved ?: KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))
+        then = moved ?: if (engine.even) now else KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))
     }
 
     /** The letters that were missed most. */
@@ -185,13 +195,17 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
         // read back what was saved: the moved keys, a fresh solve if a letter changed halves, the fitted shapes
         reopen()
         val done = ArrayList<String>()
-        if (hand.isNotEmpty()) done.add("moved the keyboard to your reach")
+        val keys = engine.stones()
+        // keys that keep to one line go together, or not at all
+        val went = if (engine.even) differ(now, keys) else hand.isNotEmpty()
+        if (went) done.add("moved the keyboard to your reach")
         for (v in moves) done.add("put ${v.letter.uppercase()} on " + when (v.to) { PadChoice.BOTH -> "both halves"; PadChoice.LEFT -> "the left half"; else -> "the right half" })
         val shaped = engine.fitted?.change?.count { abs(it.value) >= SEEN } ?: 0
         if (shaped > 0) done.add("fitted ${keys(shaped)} to your taps")
-        if (nudged > 0) done.add("nudged ${keys(nudged)}")
+        if (areas.isNotEmpty()) done.add("fitted ${if (areas.size == 1) "1 touch area" else "${areas.size} touch areas"} to your taps")
+        if (nudged > 0 && !engine.even) done.add("nudged ${keys(nudged)}")
         engine.markTestApplied(record.time, done.joinToString("; "))
-        return (if (done.isEmpty()) "Not enough to go on yet. Another round will tell" else sentence(done)) to engine.stones()
+        return (if (done.isEmpty()) "Not enough to go on yet. Another round will tell" else sentence(done)) to keys
     }
 
     /** Everything as it was before [apply], the test's own taps kept for the next one to build on. Returns the keys. */
@@ -207,6 +221,17 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
     private fun reopen() { engine.open(engine.posture, engine.display, engine.mode, engine.params.yMin) }
 
     private fun keys(n: Int) = if (n == 1) "1 key" else "$n keys"
+
+    /** Whether somebody would see a difference between two pictures of the keyboard. */
+    private fun differ(a: Array<Placed>, b: Array<Placed>): Boolean {
+        val was = a.associateBy { it.slot }
+        return b.any { q -> was[q.slot]?.let { hypot(q.x - it.x, q.y - it.y) > 0.2 || abs(q.w - it.w) > 0.1 || abs(q.h - it.h) > 0.1 } ?: true }
+    }
+
+    private fun listed(slots: List<String>): String {
+        val all = slots.map { name(it) }.distinct() // a letter on both halves is one name
+        return if (all.size == 1) all[0] else all.dropLast(1).joinToString(", ") + " and " + all.last()
+    }
 
     private fun sentence(l: List<String>): String {
         val s = if (l.size == 1) l[0] else l.dropLast(1).joinToString(", ") + " and " + l.last()

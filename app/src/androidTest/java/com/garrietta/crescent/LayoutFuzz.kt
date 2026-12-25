@@ -77,6 +77,7 @@ class LayoutFuzz {
         prefs.convergingRows = r.nextInt(3) == 0
         prefs.verticalCenterSpace = r.nextInt(3) == 0
         prefs.sculpt = 1.6f * r.nextFloat()
+        prefs.evenKeys = r.nextInt(3) != 0
         prefs.setKeyScaleFor(s.posture.id, 0.8f + 0.5f * r.nextFloat())
         prefs.setKeyHeightFor(s.posture.id, 0.85f + 0.4f * r.nextFloat())
         prefs.setKeyWidthFor(s.posture.id, 0.85f + 0.4f * r.nextFloat())
@@ -164,6 +165,10 @@ class LayoutFuzz {
             val cycle = LayoutEngine.modeCycle(s.display)
             for (i in 0 until cycle.size + 2) {
                 val m = cycle[(seed + i) % cycle.size]
+                if (i % 3 == 2) {
+                    prefs.evenKeys = !prefs.evenKeys
+                    prefs.bumpErgo()
+                }
                 val e = step("open $m", seed, false) { LayoutRepository.engine(ctx, prefs, s, m) } ?: continue
                 val ready = Ready(s, e, prefs.finish == "pebble", prefs.numberRow, prefs.background != "solid", LayoutRepository.wideMode(prefs, s), "fuzz")
                 val board = Board.entries[if (r.nextInt(3) == 0) r.nextInt(Board.entries.size) else 0]

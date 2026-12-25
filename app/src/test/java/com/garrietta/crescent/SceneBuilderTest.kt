@@ -3,9 +3,11 @@ package com.garrietta.crescent
 import com.garrietta.crescent.keyboard.Board
 import com.garrietta.crescent.keyboard.KeyKind
 import com.garrietta.crescent.keyboard.KeyScene
+import com.garrietta.crescent.keyboard.SceneKey
 import com.garrietta.crescent.keyboard.StoneGap
 import com.garrietta.crescent.keyboard.Tool
 import com.garrietta.crescent.layout.Mode
+import com.garrietta.crescent.layout.Placed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -19,9 +21,9 @@ class SceneBuilderTest {
 
     private fun all(density: Float = 2.625f): List<Pair<String, KeyScene>> {
         val out = ArrayList<Pair<String, KeyScene>>()
-        for (b in Board.entries) for (row in if (b == Board.LETTERS) listOf(false, true) else listOf(false)) {
-            for (m in listOf(Mode.FULL, Mode.ONE_LEFT, Mode.ONE_RIGHT)) out.add(Pair("cover $m $b $row", Scenes.cover(m, b, row, density)))
-            for (m in Mode.entries) out.add(Pair("main $m $b $row", Scenes.main(m, b, row, density)))
+        for (even in listOf(true, false)) for (b in Board.entries) for (row in if (b == Board.LETTERS) listOf(false, true) else listOf(false)) {
+            for (m in listOf(Mode.FULL, Mode.ONE_LEFT, Mode.ONE_RIGHT)) out.add(Pair("cover $m $b $row $even", Scenes.cover(m, b, row, density, even)))
+            for (m in Mode.entries) out.add(Pair("main $m $b $row $even", Scenes.main(m, b, row, density, even)))
         }
         return out
     }
@@ -54,6 +56,74 @@ class SceneBuilderTest {
                 val x = k.cx + (u * k.hw * cos(a) - v * k.hh * sin(a)).toFloat()
                 val y = k.cy + (u * k.hw * sin(a) + v * k.hh * cos(a)).toFloat()
                 assertEquals("$name at $u,$v", k.id, s.meant(x, y, 70f, emptyMap(), null)?.id)
+            }
+        }
+    }
+
+    /** The folded keyboard with its rows bent up at both ends, as thumbs that sit low have it. */
+    private fun smile(numberRow: Boolean = false, density: Float = 2.625f) = Scenes.cover(Mode.FULL, Board.LETTERS, numberRow, density, shape = { q ->
+        val x = q.x - 475.4 / 160 * 25.4 / 2
+        Placed(q.slot, q.x * 0.95 + 0.05 * 475.4 / 160 * 25.4 / 2, q.y + 0.0016 * x * x, q.rot + 0.0032 * x, q.w, q.h, q.cluster, q.row, q.gx)
+    })
+
+    /** (x, y) px on a stone: u across it and v down it, in half widths and half heights, bent as it is drawn. */
+    private fun at(k: SceneKey, u: Float, v: Float): Pair<Double, Double> {
+        val a = Math.toRadians(k.rot.toDouble())
+        val x = u * k.hw + 2 * k.bend * u * v * k.hh / k.hw
+        val y = v * k.hh - k.bend * u * u
+        return k.cx + x * cos(a) - y * sin(a) to k.cy + x * sin(a) + y * cos(a)
+    }
+
+    @Test fun theSpaceBarBendsWithItsRow() {
+        val s = smile()
+        val space = s.keys.first { it.cap.kind == KeyKind.SPACE }
+        assertTrue("its ends stand up: ${space.bend}", space.bend > 2)
+        // the room between it and the letters over it is the same at its ends as at its middle
+        fun gap(u: Float): Double {
+            val (x, y) = at(space, u, -1f)
+            val over = s.keys.filter { it.row == 2 }.minByOrNull { Math.abs(it.cx - x) }!!
+            return (over.v(x.toFloat(), y.toFloat()) - over.hh).toDouble()
+        }
+        val gaps = listOf(-0.75f, -0.5f, -0.1f, 0.1f, 0.5f, 0.75f).map { gap(it) }
+        assertTrue("the room above it is even: $gaps", gaps.max() - gaps.min() < 0.7 * 2.625)
+        for (k in s.keys) if (k.id != space.id) assertEquals("${k.id} is too short to bend", 0f, k.bend)
+        for (m in listOf(Mode.SPLIT, Mode.ONE_LEFT)) for (k in Scenes.main(m, density = 2.625f).keys) assertEquals("$m ${k.id}: a straight row has straight keys", 0f, k.bend, 1e-3f)
+    }
+
+    @Test fun digitsStandOverTheirLettersWithTheSameRoomBetween() {
+        val s = smile(numberRow = true)
+        val digits = s.keys.filter { it.row == -1 }.sortedBy { it.cx }
+        val letters = s.keys.filter { it.row == 0 }.sortedBy { it.cx }
+        assertEquals(10, digits.size)
+        for ((n, l) in digits.zip(letters)) {
+            assertEquals("${n.cap.label} is turned as ${l.cap.label}", l.rot, n.rot, 0.01f)
+            assertEquals("and right over it", 0f, l.u(n.cx, n.cy), 0.5f)
+        }
+        fun rooms(row: List<SceneKey>) = row.zipWithNext { a, b -> hypot((b.cx - a.cx).toDouble(), (b.cy - a.cy).toDouble()) - a.hw - b.hw }
+        val room = rooms(letters).average()
+        for (r in rooms(digits) + rooms(letters)) assertEquals("the same room between any two", room, r, 0.6)
+    }
+
+    /**
+     * What can't be seen has to be felt: where keys keep to one line, a touch goes to the key whose
+     * taps land there. It may take the rim of the stone beside it, but never its middle.
+     */
+    @Test fun touchAreasGoWhereTheTapsLand() {
+        // somebody who hits every key 1.8 mm to the right of its middle
+        val s = Scenes.cover(density = 2.625f, lean = { 1.8 to 0.0 })
+        val f = s.keys.first { it.id == "r1c3" }
+        val g = s.keys.first { it.id == "r1c4" }
+        fun hit(k: SceneKey, u: Float) = s.literal(k.cx + u * k.hw, k.cy, 70f)?.id
+        assertEquals("the near rim of G is where F is tapped", f.id, hit(g, -0.85f))
+        assertEquals("the middle of G is G", g.id, hit(g, -0.5f))
+        assertEquals("the middle of F is F", f.id, hit(f, -0.5f))
+        // and wherever somebody's taps may land, what is plainly hit is typed
+        val r = java.util.Random(3)
+        for (m in listOf(Mode.FULL, Mode.ONE_LEFT)) repeat(12) {
+            val any = Scenes.cover(m, density = 2.625f, numberRow = true, lean = { q -> (r.nextDouble() - 0.5) * q.w.coerceAtMost(7.0) to (r.nextDouble() - 0.5) * q.h })
+            for (k in any.keys) for ((u, v) in listOf(0f to 0f, 0.55f to 0f, -0.55f to 0f, 0f to 0.55f, 0f to -0.55f)) {
+                val (x, y) = at(k, u, v)
+                assertEquals("$m ${k.id} at $u, $v", k.id, any.literal(x.toFloat(), y.toFloat(), 70f)?.id)
             }
         }
     }

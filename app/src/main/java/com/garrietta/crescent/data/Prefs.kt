@@ -209,6 +209,8 @@ class Prefs(context: Context) {
     /** How long space is held before the arc opens, ms. */
     var arcHoldMs: Int get() = sp.getInt("arcHold", 260); set(v) = sp.edit().putInt("arcHold", v).apply()
     var numberRow: Boolean get() = bool("numberRow", false); set(v) = setBool("numberRow", v)
+    /** Fitted keyboards are drawn to one standard (core.Even). Off, every key takes a size and a place of its own. */
+    var evenKeys: Boolean get() = bool("evenKeys", true); set(v) = setBool("evenKeys", v)
     var cursorSlide: Boolean get() = bool("cursorSlide", true); set(v) = setBool("cursorSlide", v)
     var deleteSlide: Boolean get() = bool("deleteSlide", true); set(v) = setBool("deleteSlide", v)
     var emojiSuggestions: Boolean get() = bool("emojiSuggest", true); set(v) = setBool("emojiSuggest", v)

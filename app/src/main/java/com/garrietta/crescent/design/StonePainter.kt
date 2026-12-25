@@ -49,13 +49,13 @@ class StonePainter(private val theme: Theme, private val density: Float) {
     }
 
     /** Draws at the canvas origin, unrotated: the caller has moved the canvas to the key. [press] is 0..1. */
-    fun draw(c: Canvas, owner: Any, hw: Float, hh: Float, lightX: Float, lightY: Float, lit: Float, tone: Tone, press: Float, ring: Int = 0) {
+    fun draw(c: Canvas, owner: Any, hw: Float, hh: Float, lightX: Float, lightY: Float, lit: Float, tone: Tone, press: Float, ring: Int = 0, bend: Float = 0f) {
         val map = when (tone) {
             Tone.LETTER -> letters
             Tone.QUIET -> quiets
             Tone.GO -> goes
         }
-        val a = map[owner] ?: make(hw, hh, lightX, lightY, lit, tone).also { map[owner] = it }
+        val a = map[owner] ?: make(hw, hh, lightX, lightY, lit, tone, bend).also { map[owner] = it }
         paint.alpha = 255
         if (p.shade ushr 24 != 0 && press < 1f) {
             paint.shader = null
@@ -94,7 +94,7 @@ class StonePainter(private val theme: Theme, private val density: Float) {
         paint.shader = null
     }
 
-    private fun make(hw: Float, hh: Float, lx: Float, ly: Float, lit: Float, tone: Tone): Art {
+    private fun make(hw: Float, hh: Float, lx: Float, ly: Float, lit: Float, tone: Tone, bend: Float): Art {
         val far = 0.8f * density
         val ihw = hw - (abs(lx) * lit + (2 - abs(lx)) * far) / 2
         val ihh = hh - (abs(ly) * lit + (2 - abs(ly)) * far) / 2
@@ -119,7 +119,7 @@ class StonePainter(private val theme: Theme, private val density: Float) {
         }
         val inset = 2.6f * density
         return Art(
-            Path().also { pebble(it, hw, hh, ROUND) }, Path().also { pebble(it, ihw, ihh, ROUND - 0.02f) }, rim, body, down, glow,
+            Path().also { pebble(it, hw, hh, ROUND, bend) }, Path().also { pebble(it, ihw, ihh, ROUND - 0.02f, bend) }, rim, body, down, glow,
             -lx * (lit - far) / 2, -ly * (lit - far) / 2, 1f - inset / ihw, 1f - inset / ihh,
         )
     }
@@ -127,20 +127,42 @@ class StonePainter(private val theme: Theme, private val density: Float) {
     companion object {
         const val ROUND = 0.86f
 
-        /** A pebble centred on the origin: straight sides running into soft, continuous corners. */
-        fun pebble(out: Path, hw: Float, hh: Float, round: Float) {
+        /**
+         * A pebble centred on the origin: straight sides running into soft, continuous corners. With
+         * [bend] its ends stand that much above its middle, and it lies along its row's curve.
+         */
+        fun pebble(out: Path, hw: Float, hh: Float, round: Float, bend: Float = 0f) {
             val r = min(hw, hh) * round
             val k = r * 0.34f
             out.rewind()
-            out.moveTo(-hw + r, -hh)
-            out.lineTo(hw - r, -hh)
-            out.cubicTo(hw - k, -hh, hw, -hh + k, hw, -hh + r)
-            out.lineTo(hw, hh - r)
-            out.cubicTo(hw, hh - k, hw - k, hh, hw - r, hh)
-            out.lineTo(-hw + r, hh)
-            out.cubicTo(-hw + k, hh, -hw, hh - k, -hw, hh - r)
-            out.lineTo(-hw, -hh + r)
-            out.cubicTo(-hw, -hh + k, -hw + k, -hh, -hw + r, -hh)
+            if (bend == 0f) {
+                out.moveTo(-hw + r, -hh)
+                out.lineTo(hw - r, -hh)
+                out.cubicTo(hw - k, -hh, hw, -hh + k, hw, -hh + r)
+                out.lineTo(hw, hh - r)
+                out.cubicTo(hw, hh - k, hw - k, hh, hw - r, hh)
+                out.lineTo(-hw + r, hh)
+                out.cubicTo(-hw + k, hh, -hw, hh - k, -hw, hh - r)
+                out.lineTo(-hw, -hh + r)
+                out.cubicTo(-hw, -hh + k, -hw + k, -hh, -hw + r, -hh)
+                out.close()
+                return
+            }
+            // every point goes up with the square of its distance from the middle, and turns with the curve
+            val b = bend / (hw * hw)
+            fun x(u: Float, v: Float) = u + 2 * b * u * v
+            fun y(u: Float, v: Float) = v - b * u * u
+            fun corner(u1: Float, v1: Float, u2: Float, v2: Float, u3: Float, v3: Float) = out.cubicTo(x(u1, v1), y(u1, v1), x(u2, v2), y(u2, v2), x(u3, v3), y(u3, v3))
+            val a = hw - r
+            out.moveTo(x(-a, -hh), y(-a, -hh))
+            out.quadTo(0f, -hh + b * a * a, x(a, -hh), y(a, -hh))
+            corner(hw - k, -hh, hw, -hh + k, hw, -hh + r)
+            out.lineTo(x(hw, hh - r), y(hw, hh - r))
+            corner(hw, hh - k, hw - k, hh, a, hh)
+            out.quadTo(0f, hh + b * a * a, x(-a, hh), y(-a, hh))
+            corner(-hw + k, hh, -hw, hh - k, -hw, hh - r)
+            out.lineTo(x(-hw, -hh + r), y(-hw, -hh + r))
+            corner(-hw, -hh + k, -hw + k, -hh, -a, -hh)
             out.close()
         }
     }

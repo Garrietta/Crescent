@@ -34,7 +34,7 @@ class ReviewTour {
     @After fun put() {
         GeminiClient.base = google
         ear.close()
-        p.apply { geminiKey = ""; oaiKey = ""; oaiBase = Prefs.GROQ_BASE; aiPendingSettings = ""; aiLastResult = "" }
+        p.apply { geminiKey = ""; oaiKey = ""; oaiBase = Prefs.GROQ_BASE; aiPendingSettings = ""; aiLastResult = ""; evenKeys = true; bumpErgo() }
         d.reset()
     }
 
@@ -50,6 +50,9 @@ class ReviewTour {
         d.pause(2500) // it saves as it goes away
         d.onMain { lab.finish() }
 
+        // single keys only move by themselves where they needn't keep to one line
+        p.evenKeys = false
+        p.bumpErgo()
         p.geminiKey = "key-4"
         val a = d.open(SettingsActivity::class.java)
         d.pause(1500)
@@ -86,6 +89,34 @@ class ReviewTour {
         d.same("review: at its own address", "/v1/chat/completions", ear.asked.singleOrNull()?.path)
         d.check("review: with nothing to change there is nothing to press", !d.seen(a, "Make these changes"))
         d.onMain { a.finish() }
+
+        // even keys: the keyboard goes as a whole or not at all
+        p.evenKeys = true
+        p.bumpErgo()
+        p.oaiKey = ""
+        p.geminiKey = "key-7"
+        ear.asked.clear()
+        val b = d.open(SettingsActivity::class.java)
+        d.pause(1500)
+        d.press(b, "Fit")
+        val even = keys()
+        ear.willAsGemini("SUMMARY Every key is hit high.\nMOVE r0c2/e 0.00 0.60\nSHIFT ALL 0.80 0.90")
+        d.press(b, "Review my typing")
+        d.check("review of even keys: what the keyboard can do is offered", d.reads(b, "Whole keyboard: up 0.9 mm"))
+        d.check("review of even keys: and no single key", !d.reads(b, "e: up", 500))
+        d.check("review of even keys: it was told so", "no MOVE" in (ear.asked.singleOrNull()?.text ?: ""))
+        d.shot("review_even")
+        d.press(b, "Make these changes")
+        d.check("review of even keys: it says what was done", d.reads(b, "The review moved the keyboard"))
+        val higher = keys()
+        val all = even.keys.map { moved(even, higher, it) }
+        d.check("review of even keys: all of them went up together", all.all { kotlin.math.abs(it[0]) < 0.02 && it[1] in 0.85..0.95 }) { "%.2f to %.2f mm".format(all.minOf { it[1] }, all.maxOf { it[1] }) }
+        d.press(b, "Undo")
+        d.check("review of even keys: undo names it", d.reads(b, "This screen is as it was before the AI review"))
+        val again = keys()
+        val far = even.keys.maxOf { k -> moved(even, again, k).let { hypot(it[0], it[1]) } }
+        d.check("review of even keys: and puts them back", far < 0.02) { "%.2f mm".format(far) }
+        d.onMain { b.finish() }
         d.finish()
     }
 

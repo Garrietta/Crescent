@@ -105,29 +105,41 @@ class AppTour {
         d.finish()
     }
 
-    @Test fun c_typingTest() {
+    @Test fun c_typingTest() = typingTest(true)
+
+    /** As it was before there was a standard to keep to: every key by itself. */
+    @Test fun d_typingTestOwnKeys() = try { typingTest(false) } finally { Prefs(d.ctx).apply { evenKeys = true; bumpErgo() } }
+
+    private fun typingTest(even: Boolean) {
+        val name = if (even) "test" else "test_own"
         d.folded()
+        Prefs(d.ctx).apply { evenKeys = even; bumpErgo() }
         val kept = LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size
         // a person whose thumbs land high and to the right
         val a = d.takeTest(21f, -18f)
         d.pause(600)
-        d.shot("test_results")
+        d.shot("${name}_results")
+        if (even) d.check("it says what will be seen", d.reads(a, "The keyboard moves ", 1000))
         fun keys() = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).layout.associateBy { it.slot }
         val before = keys()
         d.press(a, "Make these changes")
         d.check("the changes are made", d.comes(a, "Done"))
         d.pause(600)
-        d.shot("test_applied")
+        d.shot("${name}_applied")
         d.same("the test is kept", kept + 1, LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size)
         val after = keys()
         val right = before.keys.map { after.getValue(it).x - before.getValue(it).x }.average()
         val up = before.keys.map { after.getValue(it).y - before.getValue(it).y }.average()
-        d.check("the keys went to where the taps land", right > 0.25 && up > 0.15) { "%.2f mm right, %.2f mm up".format(right, up) }
+        if (even) {
+            d.check("the keyboard went up to where the taps land, and stayed in the middle", kotlin.math.abs(right) < 0.01 && up > 0.15) { "%.2f mm right, %.2f mm up".format(right, up) }
+            val lean = LayoutRepository.engine(d.ctx, Prefs(d.ctx), Screen.of(d.ctx)).let { e -> listOf("r0c2", "r0c4", "r1c0", "r0c8").map { e.touchModelMm(it)[0] }.average() }
+            d.check("touch areas went to the right, where it can't", lean > 0.3) { "%.2f mm".format(lean) }
+        } else d.check("the keys went to where the taps land", right > 0.25 && up > 0.15) { "%.2f mm right, %.2f mm up".format(right, up) }
         d.log("the test moved the keys %.2f mm right, %.2f mm up".format(right, up))
         d.press(a, "Undo")
         d.check("the changes are offered again", d.comes(a, "Make these changes"))
         d.pause(600)
-        d.shot("test_undone")
+        d.shot("${name}_undone")
         val back = keys()
         val off = before.keys.maxOf { kotlin.math.hypot(back.getValue(it).x - before.getValue(it).x, back.getValue(it).y - before.getValue(it).y) }
         d.check("undo puts every key back", off < 0.05) { "one is $off mm away" }

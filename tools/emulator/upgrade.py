@@ -5,6 +5,10 @@ Types on the release people have, folded and unfolded, installs this build over 
 key and types again, folds and unfolds once more, and goes back. Both APKs need the same build
 number, so that either installs over the other. Reads the keyboard's own files, so adb has to be
 allowed to be root: any google_apis emulator is.
+
+A build from before 49 left every key a place of its own. This one draws them to a standard
+(core/Even.java), so there the keys go a little, once. What is typed where they used to be has to
+be what was meant all the same.
 """
 import json, math, re, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -89,7 +93,7 @@ def fit(posture, mode):
     raw = adb("exec-out", "cat", f"/data/data/{PKG}/files/ergo_{posture}.json", raw=True)
     try:
         m = json.loads(raw)["modes"][mode]
-        return {"sig": m["sig"], "keys": {k[0]: k[1:] for k in m["cur"]}, "learned": len(m["stats"]), "taps": m["taps"]}
+        return {"sig": m["sig"], "keys": {k[0]: k[1:] for k in m["cur"]}, "learned": len(m["stats"]), "taps": m["taps"], "even": "own" in m}
     except (ValueError, KeyError):
         return None
 
@@ -137,6 +141,17 @@ def unseen(f, w, h):
     return gone
 
 
+def uneven(f, w):
+    """What keeps a keyboard from being drawn to the standard: letters of one size, and both sides alike."""
+    keys, wide = f["keys"], float(f["sig"].split("|")[3]) + 1.2  # to a tenth of a millimetre
+    letters = [k for k in keys if k[:2] in ("r0", "r1") or (k[:2] == "r2" and k not in ("r2c0", "r2c8"))]
+    out = [k for k in letters if abs(keys[k][3] - keys["r0c0"][3]) > 0.001 or abs(keys[k][4] - keys["r0c0"][4]) > 0.001]
+    for a, b in [("r0c0", "r0c9"), ("r0c1", "r0c8"), ("r1c0", "r1c8"), ("r2c0", "r2c8"), ("r3c0", "r3c5")]:
+        if abs(keys[a][0] + keys[b][0] - wide) > 0.06 or abs(keys[a][1] - keys[b][1]) > 0.001:
+            out.append(a + "/" + b)
+    return out
+
+
 def turn(which, words, before):
     """Uses the installed build on both screens. Returns what it saved."""
     after = {}
@@ -155,7 +170,12 @@ def turn(which, words, before):
             check(f"{which}, {posture}: it saved a layout", False)
             continue
         if before:  # this build's own turns: the one before it draws its keys in other places
-            gone = unseen(f, w, h)
+            here = f
+            if not f["even"]:  # it writes down where it has put them when it goes away
+                close()
+                here = fit(posture, mode) or f
+                check(f"{which}, {posture}: the keyboard comes up again", field())
+            gone = unseen(here, w, h)
             check(f"{which}, {posture}: every key is there to see", not gone, " ".join(gone))
         type_on(f, w, h, words)
         got = typed()
@@ -166,7 +186,12 @@ def turn(which, words, before):
         if posture in before and now:
             was = before[posture]
             off = max(math.hypot(now["keys"][k][0] - v[0], now["keys"][k][1] - v[1]) if k in now["keys"] else 99 for k, v in was["keys"].items())
-            check(f"{which}, {posture}: every key is where it was", off < 0.3, "one moved %.2f mm" % off)
+            if was["even"]:
+                check(f"{which}, {posture}: every key is where it was", off < 0.3, "one moved %.2f mm" % off)
+            else:
+                say("      %s, %s: keys went up to %.2f mm to line up" % (which, posture, off))
+                check(f"{which}, {posture}: the keys line up", now["even"] and not uneven(now, w), " ".join(uneven(now, w)))
+                check(f"{which}, {posture}: and went no further than half a key", off < 4.4, "one moved %.2f mm" % off)
             check(f"{which}, {posture}: the layout is recognised", now["sig"] == was["sig"], f'{was["sig"]} became {now["sig"]}')
             check(f"{which}, {posture}: what it learned is there", now["learned"] >= was["learned"] and now["taps"] >= was["taps"], (was["learned"], was["taps"], now["learned"], now["taps"]))
     return after

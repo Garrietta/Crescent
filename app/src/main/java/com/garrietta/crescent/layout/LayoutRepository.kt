@@ -54,10 +54,10 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
 
     /** The scene for a board. The letter pages share one geometry; grids are small and made on first use. */
     fun scene(board: Board, address: Field.Address): KeyScene {
-        if (shapes !== engine.fitted) {
-            // everyday typing refined the key shapes since: everything drawn from them is stale
+        if (shapes !== engine.tiles) {
+            // everyday typing refined the touch areas (and the key shapes) since: everything made from them is stale
             scenes.clear()
-            shapes = engine.fitted
+            shapes = engine.tiles
         }
         val name = if (board == Board.LETTERS) "LETTERS$address" else board.name
         return scenes.getOrPut(name) {

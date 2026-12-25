@@ -1,0 +1,96 @@
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.KeyboardTour
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+com.garrietta.crescent.KeyboardTour:
+INSTRUMENTATION_STATUS: test=h_byName
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.KeyboardTour
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=h_byName
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.KeyboardTour
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=i_spellChecker
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.KeyboardTour
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=i_spellChecker
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.ReviewTour
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+com.garrietta.crescent.ReviewTour:
+INSTRUMENTATION_STATUS: test=a_everydayTyping
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.ReviewTour
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=a_everydayTyping
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.ReviewTour
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=b_aTypingTest
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.ReviewTour
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=b_aTypingTest
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.AppTour
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+com.garrietta.crescent.AppTour:
+INSTRUMENTATION_STATUS: test=c_typingTest
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.garrietta.crescent.AppTour
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: the test is kept: wanted <3>, got <2>
+	at com.garrietta.crescent.Driver.finish(Driver.kt:68)
+	at com.garrietta.crescent.AppTour.c_typingTest(AppTour.kt:135)
+
+INSTRUMENTATION_STATUS: stream=
+Error in c_typingTest(com.garrietta.crescent.AppTour):
+java.lang.AssertionError: the test is kept: wanted <3>, got <2>
+	at com.garrietta.crescent.Driver.finish(Driver.kt:68)
+	at com.garrietta.crescent.AppTour.c_typingTest(AppTour.kt:135)
+
+INSTRUMENTATION_STATUS: test=c_typingTest
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 297.011
+There was 1 failure:
+1) c_typingTest(com.garrietta.crescent.AppTour)
+java.lang.AssertionError: the test is kept: wanted <3>, got <2>
+	at com.garrietta.crescent.Driver.finish(Driver.kt:68)
+	at com.garrietta.crescent.AppTour.c_typingTest(AppTour.kt:135)
+
+FAILURES!!!
+Tests run: 5,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1

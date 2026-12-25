@@ -1,0 +1,50 @@
+ok    the guest app installs
+ok    cover: the saved logins are above the keys
+      cover: anna@example.com [143, 1095, 796, 1194], work@example.com [810, 1095, 1248, 1194]
+ok    cover: a screen reader finds the tools and the microphone
+ok    cover: no login lies over the microphone
+ok    cover: the tools have the line while they are open
+ok    cover: and the logins have it back after
+ok    cover: a touch on one fills in the name and the password
+ok    cover: then they make room for words again
+ok    cover: they come again for another page
+ok    cover: typing something else sends them away
+      cover, six logins: anna@example.com [143, 1095, 796, 1194], work@example.com [810, 1095, 1248, 1194]
+      cover, slid along: anna@example.com [0, 1095, 145, 1194], work@example.com [159, 1095, 810, 1194], family@example.com [824, 1095, 1248, 1194]
+ok    cover: sliding along brings the others
+ok    cover: still none over the microphone
+ok    cover: there are keys to write with
+ok    cover: the line says what a space will write
+ok    cover: and it writes it
+ok    cover: there is “Emoji”
+ok    cover: there is “Search emoji”
+ok    cover: and letters to look for one with
+ok    cover: looking for “cat” finds some
+ok    cover: none of them lies over the microphone
+ok    cover: a touch on one writes it
+ok    cover: a picture just copied is offered
+ok    cover: and pasted into a field that takes pictures
+ok    cover: the spell checker marks a typo and knows the word
+ok    cover: there are keys to explore
+ok    cover: exploring by touch is on
+ok    cover: letters a finger is lifted from are typed, once each
+ok    cover: the word is there to be found
+ok    cover: and is written when the finger is lifted from it
+ok    main: the saved logins are above the keys
+      main: anna@example.com [1749, 753, 2226, 852], work@example.com [2240, 753, 2392, 852]
+ok    main: a screen reader finds the tools and the microphone
+ok    main: no login lies over the microphone
+ok    main: the tools have the line while they are open
+ok    main: and the logins have it back after
+ok    main: a touch on one fills in the name and the password
+ok    main: then they make room for words again
+ok    main: they come again for another page
+ok    main: typing something else sends them away
+      main, six logins: anna@example.com [1749, 753, 2226, 852], work@example.com [2240, 753, 2392, 852]
+      main, slid along: work@example.com [1659, 753, 2136, 852], family@example.com [2150, 753, 2392, 852]
+ok    main: sliding along brings the others
+ok    main: still none over the microphone
+ok    main: there are keys to write with
+ok    main: the line says what a space will write
+ok    main: and it writes it
+0 wrong

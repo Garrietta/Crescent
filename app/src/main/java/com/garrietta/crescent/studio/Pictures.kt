@@ -6,39 +6,42 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import com.garrietta.crescent.core.Pebbles
 import com.garrietta.crescent.core.TapLabeler
 import com.garrietta.crescent.core.TestHistory
 import com.garrietta.crescent.design.Hue
 import com.garrietta.crescent.design.Motion
+import com.garrietta.crescent.design.Space
 import com.garrietta.crescent.design.StonePainter
 import com.garrietta.crescent.keyboard.Pages
 import com.garrietta.crescent.layout.Placed
 import com.garrietta.crescent.settings.Kit
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
- * The keyboard as a drawing: its stones, where they would go (a blue line round the new place),
- * and where every tap of the test landed.
+ * The keyboard as a drawing: its stones, what they would become (a blue line round the new shape),
+ * and where every tap of the test landed. The halves of a [split] keyboard have nothing to do with each
+ * other. [use] is how much each key is used, where that shows in its size.
  */
 @SuppressLint("ViewConstructor")
-class FitPicture(private val k: Kit, private var keys: Array<Placed>, private var then: Array<Placed>?, private val taps: List<TapLabeler.Sample>) : View(k.context) {
+class FitPicture(private val k: Kit, private var keys: Array<Placed>, private var then: Array<Placed>?, private val taps: List<TapLabeler.Sample>, private val split: Boolean, private val use: Map<String, Double>) : View(k.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val path = Path()
-    private var from: Map<String, Placed> = emptyMap()
     private var p = 1f
     private var before: Array<Placed>? = null
+    /** The stones of [keys], and of what they are compared with, for the size the picture has. */
+    private var here: Map<String, Pebbles.Pebble> = emptyMap()
+    private var there: Map<String, Pebbles.Pebble> = emptyMap()
+    private var grownFor: List<Any?> = emptyList()
 
     init { contentDescription = "Your keyboard with the taps of this test on it" }
 
     /** The changes were made: the keys go to their new places, and a line stays where they were. */
     fun settle(now: Array<Placed>) {
         before = keys
-        from = keys.associateBy { it.slot }
         keys = now
         then = null
         if (!Motion.on) {
@@ -58,10 +61,8 @@ class FitPicture(private val k: Kit, private var keys: Array<Placed>, private va
     private fun bounds(): Box {
         val b = Box(Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE)
         for (l in listOfNotNull(keys, then, before)) for (q in l) {
-            val w = (abs(cos(q.rot)) * q.w + abs(sin(q.rot)) * q.h) / 2
-            val h = (abs(cos(q.rot)) * q.h + abs(sin(q.rot)) * q.w) / 2
-            b.x0 = min(b.x0, q.x - w); b.x1 = max(b.x1, q.x + w)
-            b.y0 = min(b.y0, q.y - h); b.y1 = max(b.y1, q.y + h)
+            b.x0 = min(b.x0, q.x - q.w / 2); b.x1 = max(b.x1, q.x + q.w / 2)
+            b.y0 = min(b.y0, q.y - q.h / 2); b.y1 = max(b.y1, q.y + q.h / 2)
         }
         return b
     }
@@ -84,21 +85,28 @@ class FitPicture(private val k: Kit, private var keys: Array<Placed>, private va
         paint.style = Paint.Style.FILL
         paint.color = pal.canvas
         c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), k.dp(22f).toFloat(), k.dp(22f).toFloat(), paint)
-        val gap = 0.45f * s
         val small = keys.map { min(it.w, it.h) }.sorted().let { it[it.size / 2] } * s
         text.typeface = k.theme.type.medium
         text.textSize = (small * 0.42f).toFloat()
 
-        fun stone(q: Placed, was: Placed?, draw: () -> Unit) {
-            val f = if (was == null) 1f else p
-            c.save()
-            c.translate(mix(was?.let { px(it.x) } ?: 0f, px(q.x), f), mix(was?.let { py(it.y) } ?: 0f, py(q.y), f))
-            c.rotate((-Math.toDegrees(q.rot)).toFloat())
-            StonePainter.pebble(path, (q.w * s / 2).toFloat() - gap, (q.h * s / 2).toFloat() - gap, StonePainter.ROUND)
-            draw()
-            c.restore()
+        val others = then ?: before
+        val state = listOf(keys, others, width, height)
+        if (state != grownFor) {
+            fun grow(l: Array<Placed>) = Pebbles.grow(Array(l.size) { i ->
+                val q = l[i]
+                Pebbles.Seed(q.slot, if (split) q.cluster else 0, q.row, px(q.x).toDouble(), py(q.y).toDouble(), q.w * s / 2, q.h * s / 2, use[q.slot] ?: 1.0, Pages.letters[q.slot]?.isLetter == true)
+            }, GAP * s.toDouble(), 0.0, width.toDouble(), 0.0).associateBy { it.slot }
+            here = grow(keys)
+            there = others?.let(::grow) ?: emptyMap()
+            grownFor = state
         }
-        for (q in keys) stone(q, from[q.slot]) {
+        for (q in keys) {
+            val stone = here.getValue(q.slot)
+            // on its way from where it was
+            val was = if (then == null) there[q.slot] else null
+            c.save()
+            c.translate(mix(was?.x?.toFloat() ?: 0f, stone.x.toFloat(), if (was == null) 1f else p), mix(was?.y?.toFloat() ?: 0f, stone.y.toFloat(), if (was == null) 1f else p))
+            StonePainter.trace(path, stone.outline(stone.x, stone.y, 0.0, null))
             paint.style = Paint.Style.FILL
             paint.color = if (Pages.letters[q.slot]?.quiet == true) pal.fnTop else pal.stoneTop
             c.drawPath(path, paint)
@@ -111,18 +119,18 @@ class FitPicture(private val k: Kit, private var keys: Array<Placed>, private va
                 text.color = pal.hint
                 c.drawText(cap.label, 0f, text.textSize * 0.35f, text)
             }
+            c.restore()
         }
-        // where they would go, or where they came from
+        // what they would become, or what they were
         val now = keys.associateBy { it.slot }
-        for (q in then ?: before ?: emptyArray()) {
-            val here = now[q.slot]
-            if (here != null && abs(here.x - q.x) + abs(here.y - q.y) + abs(here.w - q.w) + abs(here.h - q.h) < 0.25) continue
-            stone(q, null) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = k.dp(if (then != null) 1.8f else 1.2f).toFloat()
-                paint.color = if (then != null) pal.live else Hue.fade(pal.hint, 0.6f)
-                c.drawPath(path, paint)
-            }
+        for (q in others ?: emptyArray()) {
+            val stands = now[q.slot]
+            if (stands != null && abs(stands.x - q.x) + abs(stands.y - q.y) + abs(stands.w - q.w) + abs(stands.h - q.h) < 0.25) continue
+            StonePainter.trace(path, there.getValue(q.slot).outline(0.0, 0.0, 0.0, null))
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = k.dp(if (then != null) 1.8f else 1.2f).toFloat()
+            paint.color = if (then != null) pal.live else Hue.fade(pal.hint, 0.6f)
+            c.drawPath(path, paint)
         }
         val r = k.dp(2.6f).toFloat()
         for (t in taps) {
@@ -159,6 +167,8 @@ class FitPicture(private val k: Kit, private var keys: Array<Placed>, private va
 
     private companion object {
         const val EDGE = 3.0
+        /** Room between two stones, mm: as on the keyboard itself. */
+        const val GAP = Space.GAP * 25.4 / 160
     }
 }
 

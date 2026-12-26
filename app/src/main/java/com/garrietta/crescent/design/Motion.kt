@@ -29,7 +29,6 @@ object Space {
     const val LINE_TOP = 5f
     const val LINE_GAP = 6f
     const val PAGE = 22f
-    /** Room between two stones, all of it. */
-    const val KEY_GAP = 5f
-    const val ROW_GAP = 6f
+    /** Room between two stones. */
+    const val GAP = 2.2f
 }

@@ -111,7 +111,7 @@ internal fun fitPart(h: Host): List<Group> {
         Group("AI review", Item("AI review", "gemini groq suggestion layout analysis automatic") { k -> ReviewBox(k, h) }),
         Group("Shape",
             Item("Even, mirrored keys", "aesthetic symmetry symmetrical design tidy neat uniform consistent align straight own size") { k ->
-                k.toggle("Even, mirrored keys", "One key size and one curve, with both sides alike. Your taps shape each key's touch area instead, out of sight. Off, every key has a size and place of its own", { p.evenKeys }) { p.evenKeys = it; h.refit(); h.refresh() }
+                k.toggle("Even, mirrored keys", "Letters of one size, and both sides alike. Your taps then shape only the touch areas, out of sight. Off, they shape the keys", { p.evenKeys }) { p.evenKeys = it; h.refit(); h.refresh() }
             },
             Item("Curve", "sculpt shape grid classic ergonomic") { k ->
                 fun move(v: Int) { p.sculpt = v / 100f; h.refit() }

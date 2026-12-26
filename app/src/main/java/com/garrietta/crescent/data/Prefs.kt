@@ -209,8 +209,11 @@ class Prefs(context: Context) {
     /** How long space is held before the arc opens, ms. */
     var arcHoldMs: Int get() = sp.getInt("arcHold", 260); set(v) = sp.edit().putInt("arcHold", v).apply()
     var numberRow: Boolean get() = bool("numberRow", false); set(v) = setBool("numberRow", v)
-    /** Fitted keyboards are drawn to one standard (core.Even). Off, every key takes a size and a place of its own. */
-    var evenKeys: Boolean get() = bool("evenKeys", true); set(v) = setBool("evenKeys", v)
+    /**
+     * Fitted keyboards are drawn to one standard (core.Even). Off, as it comes, every stone takes the size and the
+     * place that this person's taps give its key. Build 49 had it on for everybody, under the name "evenKeys".
+     */
+    var evenKeys: Boolean get() = bool("evenByChoice", false); set(v) = setBool("evenByChoice", v)
     var cursorSlide: Boolean get() = bool("cursorSlide", true); set(v) = setBool("cursorSlide", v)
     var deleteSlide: Boolean get() = bool("deleteSlide", true); set(v) = setBool("deleteSlide", v)
     var emojiSuggestions: Boolean get() = bool("emojiSuggest", true); set(v) = setBool("emojiSuggest", v)

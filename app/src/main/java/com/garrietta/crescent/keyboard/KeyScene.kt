@@ -1,14 +1,18 @@
 package com.garrietta.crescent.keyboard
 
-import com.garrietta.crescent.core.KeyCells
+import com.garrietta.crescent.core.Pebbles
+import com.garrietta.crescent.core.Pebbles.Pebble
 import com.garrietta.crescent.core.Templates
 import com.garrietta.crescent.core.TouchDecoder
 import com.garrietta.crescent.design.Space
+import com.garrietta.crescent.design.StonePainter
 import com.garrietta.crescent.layout.DisplayMm
 import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Placed
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -22,40 +26,41 @@ class SceneKey(
     val cap: KeyCap,
     val cluster: Int,
     val row: Int,
-    /** Centre and half size of the stone, and its turn in degrees clockwise. */
-    val cx: Float,
-    val cy: Float,
-    val hw: Float,
-    val hh: Float,
-    val rot: Float,
-    /** Direction to the light in the stone's own frame, and how thick the lit crescent is. */
-    val lightX: Float,
-    val lightY: Float,
-    val lit: Float,
-    /** The area whose touches belong to this key (x, y pairs), or null for just the stone. */
-    val cell: FloatArray?,
+    /**
+     * Its stone, and the ground on which a touch is its own. That is nearly the same: stones keep in line
+     * with their row, and the ground goes where this person's taps for the key land.
+     */
+    val stone: Pebble,
+    val ground: Pebble,
+    /** The stone's edge, and that of its body within the lit rim: curves round its middle ([Pebble.outline]). */
+    override val edge: FloatArray,
+    override val body: FloatArray,
+    /** Direction to the light, and how thick the lit crescent is. */
+    override val lightX: Float,
+    override val lightY: Float,
+    override val lit: Float,
     /** Where this person's taps for it land. */
     val aimX: Float,
     val aimY: Float,
-    /** How far the ends of a wide stone stand above its middle, px: it bends with its row. */
-    val bend: Float = 0f,
-) {
-    private val c = cos(Math.toRadians(rot.toDouble())).toFloat()
-    private val s = sin(Math.toRadians(rot.toDouble())).toFloat()
+    /** Where its second character is written, from its middle: in the upper right corner, wherever this stone has it. */
+    val signX: Float,
+    val signY: Float,
+) : StonePainter.Stone {
+    /** The middle of the stone, and the room from there to its edge: half a width, half a height. */
+    val cx = stone.x.toFloat()
+    val cy = stone.y.toFloat()
+    val hw = stone.hw.toFloat()
+    val hh = stone.hh.toFloat()
 
     /** Whether [o] is drawn on the very same stone, whatever it says. */
-    fun sameStone(o: SceneKey) = cx == o.cx && cy == o.cy && hw == o.hw && hh == o.hh && rot == o.rot && bend == o.bend &&
-        lightX == o.lightX && lightY == o.lightY && lit == o.lit && cap.quiet == o.cap.quiet && (cap.kind == KeyKind.ENTER) == (o.cap.kind == KeyKind.ENTER)
-
-    /** (x, y) in the stone's frame: along its row, and down it. */
-    fun u(x: Float, y: Float) = (x - cx) * c + (y - cy) * s
-    fun v(x: Float, y: Float) = -(x - cx) * s + (y - cy) * c
+    fun sameStone(o: SceneKey) = cx == o.cx && cy == o.cy && lightX == o.lightX && lightY == o.lightY && lit == o.lit &&
+        cap.quiet == o.cap.quiet && (cap.kind == KeyKind.ENTER) == (o.cap.kind == KeyKind.ENTER) && (edge === o.edge || edge.contentEquals(o.edge))
 
     /** Distance outside the stone; negative inside. */
-    fun outside(x: Float, y: Float): Float = max(abs(u(x, y)) - hw, abs(v(x, y)) - hh)
+    fun outside(x: Float, y: Float): Float = stone.outside(x.toDouble(), y.toDouble()).toFloat()
 
     /** A copy with another cap (shift page, address row): the geometry is shared. */
-    fun with(cap: KeyCap) = SceneKey(id, cap, cluster, row, cx, cy, hw, hh, rot, lightX, lightY, lit, cell, aimX, aimY, bend)
+    fun with(cap: KeyCap) = SceneKey(id, cap, cluster, row, stone, ground, edge, body, lightX, lightY, lit, aimX, aimY, signX, signY)
 }
 
 /** A stretch of the word line: one across the keyboard, or one above each half. */
@@ -95,25 +100,24 @@ class KeyScene(
     val pxPerMm: Float get() = pxPerMmX
 
     /**
-     * The key at a point: the stone it is well inside of, else the touch area it is in, else the
-     * nearest stone within [reach] px. Touch areas follow where this person's taps land, so one may
-     * take the rim of the stone next to it, but never its middle: what is plainly hit is typed.
+     * The key at a point: the stone it is well inside of, else the one whose ground it is on, else
+     * the nearest within [reach] px. The ground may take the rim of the stone next to it, but never
+     * its middle: what is plainly hit is typed.
      */
     fun literal(x: Float, y: Float, reach: Float): SceneKey? {
         for (k in aside) if (k.outside(x, y) <= 0) return k
         for (k in keys) if (k.outside(x, y) <= -TouchDecoder.CORE.toFloat() * min(k.hw, k.hh)) return k
-        for (k in keys) if (k.cell != null && inside(k.cell, x, y)) return k
         var best: SceneKey? = null
-        var d = Float.MAX_VALUE
+        var d = -reach.toDouble()
         for (k in keys) {
             if (k.cap.kind.aside) continue
-            val o = k.outside(x, y)
-            if (o < d) {
-                d = o
+            val i = k.ground.inside(x.toDouble(), y.toDouble())
+            if (i > d) {
+                d = i
                 best = k
             }
         }
-        return if (d <= reach) best else null
+        return best
     }
 
     /**
@@ -186,10 +190,12 @@ class KeyScene(
 class SceneSpec(
     val board: Board,
     val mode: Mode,
-    /** The fitted layout, and the same keys at the size and place their stones are drawn (typing-test fit). */
+    /** The fitted layout, the same keys at the size and place their stones grow from, and where their touches are looked for. */
     val placed: Array<Placed>,
     val stones: Array<Placed>,
-    val cells: KeyCells.Result?,
+    val ground: Array<Placed>,
+    /** How much each key is used, 1 being as much as any. */
+    val use: Map<String, Double>,
     /** {offX, offY, varXX, varYY, varXY, n} per slot, mm: where taps land and how they spread. */
     val aim: Map<String, DoubleArray>,
     val caps: Map<String, KeyCap>,
@@ -217,45 +223,36 @@ class SceneSpec(
 object SceneBuilder {
     private const val LIT_NEAR = 5.4f
     private const val LIT_FAR = 1.7f
+    private const val LIT_ABOVE = 1.3f
     private const val PAD_KEY_MM = 14.4
     /** The least a stone keeps from the edge of the glass, dp. */
     private const val EDGE = 1.5f
     private const val PAD_MARGIN_MM = 1.4
 
-    /** A key before its light is worked out: mm, y up. */
-    private class Raw(val id: String, val cap: KeyCap, val q: Placed, val stone: Placed, val cluster: Int, val cell: DoubleArray?)
+    /** A key before it has grown: mm, y up. */
+    private class Raw(val id: String, val cap: KeyCap, val q: Placed, val stone: Placed, val ground: Placed, val cluster: Int)
 
     fun build(s: SceneSpec): KeyScene {
         val raw = if (s.board.fitted) fitted(s) else grid(s)
         val px = s.display.pxPerMmX
         val py = s.display.pxPerMmY
         val dp = s.density
-        // the highest corner decides how tall the keyboard is
-        var topMm = 0.0
-        for (r in raw) topMm = max(topMm, r.stone.y + abs(cos(r.stone.rot)) * r.stone.h / 2 + abs(sin(r.stone.rot)) * r.stone.w / 2)
+        val split = s.mode == Mode.SPLIT
+        // measured from the lower edge of the view until it is known how high that is
+        fun grow(use: Map<String, Double>, own: Double, from: (Raw) -> Placed) = Pebbles.grow(Array(raw.size) { i ->
+            val q = from(raw[i])
+            Pebbles.Seed(raw[i].id, if (split) raw[i].cluster else 0, raw[i].q.row, q.x * px - s.originX, -q.y * py, q.w * px / 2, q.h * py / 2, use[raw[i].id] ?: 1.0, raw[i].cap.isLetter)
+        }, (Space.GAP * dp).toDouble(), (EDGE * dp).toDouble(), (s.widthPx - EDGE * dp).toDouble(), own)
+        // keys that keep to a standard are all drawn alike, however much they are used
+        val grown = grow(if (s.ground !== s.stones) emptyMap() else s.use, 0.0) { it.stone }
+        // all stones of a row end at the same lines, but where a thumb goes for each is still its own
+        val felt = grow(s.use, 1.0) { it.ground }
+        // the highest stone decides how tall the keyboard is
+        val high = -grown.minOf { it.top } + Space.GAP * dp / 2
         val head = (Space.LINE_TOP + Space.LINE + Space.LINE_GAP) * dp
-        val height = Math.ceil((topMm * py + head).toDouble()).toInt()
-        val keysTop = (height - topMm * py).toFloat()
+        val height = ceil(high + head).toInt()
+        val keysTop = (height - high).toFloat()
         val lineTop = keysTop - (Space.LINE_GAP + Space.LINE) * dp
-
-        // stones may lean into each other on the arc: hold a gap between all of them
-        val caps = raw.map { r ->
-            val hw = max(4f * dp, (r.stone.w * px).toFloat() / 2 - Space.KEY_GAP * dp / 2)
-            val hh = max(4f * dp, (r.stone.h * py).toFloat() / 2 - Space.ROW_GAP * dp / 2)
-            var x = (r.stone.x * px - s.originX).toFloat()
-            var half = hw
-            // a stone fitted out over the edge of the glass ends at it, and stays whole
-            val turn = r.stone.rot.toFloat()
-            val reach = abs(cos(turn)) * hw + abs(sin(turn)) * hh
-            val over = max(EDGE * dp - (x - reach), x + reach - (s.widthPx - EDGE * dp))
-            if (over > 0 && over < hw) {
-                half = hw - over / 2 / abs(cos(turn))
-                x += if (x < s.widthPx / 2f) over / 2 else -over / 2
-            }
-            StoneGap.Cap(x, (height - r.stone.y * py).toFloat(), (-Math.toDegrees(r.stone.rot)).toFloat(),
-                half, hh, 100 * dp, STONE_ROUND, half * 0.72f, hh * 0.8f)
-        }
-        if (s.board.fitted) StoneGap.enforce(caps, 2.6f * dp)
 
         // how far each key is from the thumb that types it, within its half
         val dist = DoubleArray(raw.size)
@@ -267,38 +264,29 @@ object SceneBuilder {
             lo[side] = min(lo[side], dist[i])
             hi[side] = max(hi[side], dist[i])
         }
-        val letter = raw.map { it.stone.w }.sorted().let { it[it.size / 2] }
         val keys = raw.mapIndexed { i, r ->
             val side = side(s.mode, r.cluster)
-            val rot = -r.stone.rot // clockwise on screen
-            val ang = if (s.lightAbove) -Math.PI / 2 - rot
-            else atan2(-(pivotY(s, side) - r.stone.y), pivotX(s, side) - r.stone.x) - rot
+            val ang = if (s.lightAbove) -Math.PI / 2 else atan2(-(pivotY(s, side) - r.stone.y), pivotX(s, side) - r.stone.x)
             val far = ((dist[i] - lo[side]) / max(1.0, hi[side] - lo[side])).coerceIn(0.0, 1.0)
-            val lit = if (s.lightAbove) 1.3f else LIT_NEAR - (LIT_NEAR - LIT_FAR) * far.pow(0.75).toFloat()
-            val c = caps[i]
+            val lit = if (s.lightAbove) LIT_ABOVE else LIT_NEAR - (LIT_NEAR - LIT_FAR) * far.pow(0.75).toFloat()
+            val stone = grown[i].moved(0.0, height.toDouble())
             val aim = s.aim[r.id]
-            SceneKey(
-                r.id, r.cap, r.cluster, r.q.row, c.cx, c.cy, c.hw, c.hh, Math.toDegrees(rot).toFloat(),
-                cos(ang).toFloat(), sin(ang).toFloat(), lit * dp,
-                r.cell?.let { m -> FloatArray(m.size) { j -> if (j % 2 == 0) (m[j] * px - s.originX).toFloat() else (height - m[j] * py).toFloat() } },
-                c.cx + ((aim?.get(0) ?: 0.0) * px).toFloat(), c.cy - ((aim?.get(1) ?: 0.0) * py).toFloat(),
-                if (r.stone.w < WIDE * letter) 0f else (turning(raw, r) * c.hw * c.hw / px / 2).toFloat().coerceIn(-0.15f * c.hh, 0.15f * c.hh),
-            )
+            key(r.id, r.cap, r.cluster, r.q.row, stone, felt[i].moved(0.0, height.toDouble()), ang, lit * dp, dp,
+                (r.q.x * px - s.originX + (aim?.get(0) ?: 0.0) * px).toFloat(), (height - r.q.y * py - (aim?.get(1) ?: 0.0) * py).toFloat())
         }
         val decoder = raw.filter { it.id in s.caps }.map { r ->
             val ch = if (r.cap.isLetter) r.cap.label[0] else '\u0000'
             TouchDecoder.Key(r.id, ch, r.q.x, r.q.y, r.q.rot, r.q.w / 2, r.q.h / 2, s.aim[r.id])
         }.toTypedArray()
 
-        val split = s.mode == Mode.SPLIT
         val spans: List<LineSpan>
         val pads: List<FloatArray>
         val edge = 6 * dp
         if (split) {
             val l = keys.filter { it.cluster == 0 }
             val r = keys.filter { it.cluster == 1 }
-            val lx = l.maxOfOrNull { it.cx + it.hw } ?: 0f
-            val rx = r.minOfOrNull { it.cx - it.hw } ?: s.widthPx.toFloat()
+            val lx = l.maxOfOrNull { it.stone.right.toFloat() } ?: 0f
+            val rx = r.minOfOrNull { it.stone.left.toFloat() } ?: s.widthPx.toFloat()
             spans = listOf(LineSpan(edge, max(lx, edge + 150 * dp)), LineSpan(min(rx, s.widthPx - edge - 150 * dp), s.widthPx - edge))
             pads = if (s.open) listOfNotNull(pad(false, l, spans[0], s.widthPx, height, dp), pad(true, r, spans[1], s.widthPx, height, dp)) else emptyList()
         } else {
@@ -306,6 +294,36 @@ object SceneBuilder {
             pads = emptyList()
         }
         return KeyScene(s.board, s.mode, s.widthPx, height, keys + aside(s, keys, dp), lineTop, keysTop, spans, pads, s.originX, px, py, decoder)
+    }
+
+    /** Puts a stone in its light, which comes from [ang] (radians, clockwise from the right) and is [lit] px deep on the side it falls on. */
+    private fun key(id: String, cap: KeyCap, cluster: Int, row: Int, stone: Pebble, ground: Pebble, ang: Double, lit: Float, dp: Float, aimX: Float, aimY: Float): SceneKey {
+        val lx = cos(ang)
+        val ly = sin(ang)
+        val sign = sign(stone, dp)
+        return SceneKey(
+            id, cap, cluster, row, stone, ground,
+            stone.outline(stone.x, stone.y, 0.0, null), stone.outline(stone.x, stone.y, 0.0) { nx, ny -> StonePainter.rim(nx * lx + ny * ly, lit.toDouble(), dp.toDouble()) },
+            lx.toFloat(), ly.toFloat(), lit, aimX, aimY, sign[0], sign[1],
+        )
+    }
+
+    /** The place in the upper right of a stone, as near its edge as a sign may stand, that is furthest from the letter in the middle. */
+    private fun sign(stone: Pebble, dp: Float): FloatArray {
+        var best = FloatArray(2)
+        var most = -1.0
+        for (deg in SIGN_FROM..SIGN_TO step 6) {
+            val a = Math.toRadians(-deg.toDouble())
+            val r = stone.reach(a, (SIGN_ROOM * dp).toDouble())
+            val x = cos(a) * r
+            val y = sin(a) * r
+            val d = hypot(max(0.0, x - LETTER_WIDE * dp), max(0.0, -y - LETTER_TALL * dp))
+            if (d > most) {
+                most = d
+                best = floatArrayOf(x.toFloat(), y.toFloat())
+            }
+        }
+        return best
     }
 
     /**
@@ -318,17 +336,19 @@ object SceneBuilder {
         val right = s.mode == Mode.ONE_RIGHT
         val beside = (0..1).map { row ->
             val end = keys.filter { it.row == row }.let { r -> if (right) r.minByOrNull { it.cx } else r.maxByOrNull { it.cx } } ?: return emptyList()
-            val free = corners(end, 0f).minOf { (x, _) -> if (right) x else s.widthPx - x }
+            val free = (if (right) end.stone.left else s.widthPx - end.stone.right).toFloat()
             if (free < ASIDE_ROOM * dp) return emptyList()
             end to free
         }
         val x = (if (beside.minOf { it.second } > 2 * ASIDE_ROOM * dp) 34f else 26f) * dp
+        val tall = min(20 * dp, abs(beside[1].first.cy - beside[0].first.cy) / 2 - 3 * dp).toDouble()
         val caps = listOf(if (s.wide == Mode.SPLIT) Pages.TO_SPLIT else Pages.TO_CURVED, if (right) Pages.TO_LEFT else Pages.TO_RIGHT)
         return caps.mapIndexed { i, cap ->
             val cx = if (right) x else s.widthPx - x
             val cy = beside[i].first.cy
-            SceneKey(if (i == 0) "wide" else "flip", cap, 0, ASIDE_ROW, cx, cy, 19 * dp, 20 * dp, 0f, 0f, if (s.lightAbove) -1f else 1f,
-                (if (s.lightAbove) 1.3f else LIT_FAR) * dp, null, cx, cy)
+            val id = if (i == 0) "wide" else "flip"
+            val stone = Pebbles.lone(id, cx.toDouble(), cy.toDouble(), 19.0 * dp, tall)
+            key(id, cap, 0, ASIDE_ROW, stone, stone, if (s.lightAbove) -Math.PI / 2 else Math.PI / 2, (if (s.lightAbove) LIT_ABOVE else LIT_FAR) * dp, dp, cx, cy)
         }
     }
 
@@ -337,9 +357,15 @@ object SceneBuilder {
     /** Free width a row must leave for them, dp. */
     private const val ASIDE_ROOM = 60f
 
-    const val STONE_ROUND = 0.86f
-    /** Stones this much wider than a letter bend with their row. */
-    private const val WIDE = 1.8
+    /** The second character of a key stands so far from its edge (dp), between these ways from its middle (degrees up from the right). */
+    private const val SIGN_ROOM = 6.4f
+    private const val SIGN_FROM = 42
+    private const val SIGN_TO = 66
+    /** Half the width of a letter, and how far it goes up from the middle, dp. */
+    private const val LETTER_WIDE = 7f
+    private const val LETTER_TALL = 6.5f
+    /** A digit over a letter is this much of its height. */
+    private const val DIGIT = 0.76
 
     private fun side(mode: Mode, cluster: Int) = when (mode) {
         Mode.ONE_LEFT -> 0
@@ -352,55 +378,30 @@ object SceneBuilder {
 
     private fun fitted(s: SceneSpec): List<Raw> {
         val out = ArrayList<Raw>(s.placed.size + 10)
-        val size = min(s.placed.size, s.stones.size)
-        for (i in 0 until size) {
+        for (i in 0 until min(s.placed.size, s.stones.size)) {
             val q = s.placed[i]
             val cap = s.caps[q.slot] ?: continue
-            out.add(Raw(q.slot, cap, q, s.stones[i], q.cluster, s.cells?.tiles?.get(q.slot)))
+            out.add(Raw(q.slot, cap, q, s.stones[i], s.ground.getOrNull(i) ?: s.stones[i], q.cluster))
         }
         if (s.numberRow && s.board == Board.LETTERS) {
-            // a digit over each letter of the top row, on the same arc
-            for (r in out.toList()) {
-                val n = digitOver(r.id) ?: continue
-                val k = r.stone
-                val h = k.h * 0.76
-                val off = k.h / 2 + h / 2
-                // further in on a curve there is a little less room for each
-                val w = k.w * (1 - off * turning(out, r)).coerceIn(0.85, 1.1)
-                val d = Placed("n$n", k.x - sin(k.rot) * off, k.y + cos(k.rot) * off, k.rot, w, h, k.cluster, -1, k.gx)
-                out.add(Raw("n$n", Pages.digits[n], d, d, k.cluster, corners(d)))
+            // a digit over each letter of the top row. Nobody's taps have shaped these, so they stand in line
+            for (half in out.filter { digitOver(it.id) != null }.groupBy { if (s.mode == Mode.SPLIT) it.cluster else 0 }.values) {
+                val over = Pebbles.Curve.family(listOf(half.map { doubleArrayOf(it.stone.x, it.stone.y + it.stone.h / 2, 1.0) })).single()
+                val h = half.map { it.stone.h }.sorted().let { it[it.size / 2] } * DIGIT
+                for (r in half) {
+                    val n = digitOver(r.id)!!
+                    val turn = atan(over.slope(r.stone.x))
+                    val d = Placed("n$n", r.stone.x - sin(turn) * h / 2, over.at(r.stone.x) + cos(turn) * h / 2, turn, r.stone.w, h, r.cluster, -1, r.stone.gx)
+                    out.add(Raw("n$n", Pages.digits[n], d, d, d, r.cluster))
+                }
             }
         }
         return out
     }
 
-    /** How fast a row turns where [r] is, radians per mm to the right: more than nothing where its ends rise. */
-    private fun turning(all: List<Raw>, r: Raw): Double {
-        val row = all.filter { it.q.row == r.q.row }.sortedBy { it.stone.x }
-        // the key next to it, if there is one: across the gap of the split keyboard is another row
-        fun next(i: Int) = row.getOrNull(i)?.stone?.takeIf { abs(it.x - r.stone.x) < 0.7 * (it.w + r.stone.w) } ?: r.stone
-        val a = next(row.indexOf(r) - 1)
-        val b = next(row.indexOf(r) + 1)
-        val far = hypot(b.x - a.x, b.y - a.y)
-        return if (far < 1) 0.0 else (b.rot - a.rot) / far
-    }
-
     /** Column of a top-row slot; null for other keys and for a letter's second key. */
     fun digitOver(slot: String): Int? =
         if (slot.length == 4 && slot.startsWith("r0c") && !slot.endsWith(Templates.TWIN)) slot[3].digitToIntOrNull() else null
-
-    private fun corners(q: Placed): DoubleArray {
-        val c = cos(q.rot)
-        val s = sin(q.rot)
-        val out = DoubleArray(8)
-        val x = doubleArrayOf(-q.w / 2, q.w / 2, q.w / 2, -q.w / 2)
-        val y = doubleArrayOf(-q.h / 2, -q.h / 2, q.h / 2, q.h / 2)
-        for (i in 0 until 4) {
-            out[2 * i] = q.x + x[i] * c - y[i] * s
-            out[2 * i + 1] = q.y + x[i] * s + y[i] * c
-        }
-        return out
-    }
 
     /** Number, phone, date, PIN and edit boards: even rows where the letters were. */
     private fun grid(s: SceneSpec): List<Raw> {
@@ -415,7 +416,7 @@ object SceneBuilder {
                 if (cap == null) continue
                 val q = Placed("$tag$i$j", x0 + cw * (j + 0.5), base + rowH * (rows.size - i - 0.5), 0.0, cw, rowH,
                     cluster ?: if (2 * j < row.size) 0 else 1, i, 0.0)
-                out.add(Raw(q.slot, cap, q, q, q.cluster, corners(q)))
+                out.add(Raw(q.slot, cap, q, q, q, q.cluster))
             }
         }
         if (s.mode == Mode.SPLIT) {
@@ -456,12 +457,9 @@ object SceneBuilder {
     }
 
     private fun corners(k: SceneKey, grow: Float): List<Pair<Float, Float>> {
-        val a = Math.toRadians(k.rot.toDouble())
-        val c = cos(a).toFloat()
-        val s = sin(a).toFloat()
-        val w = k.hw + grow
-        val h = k.hh + grow
-        return listOf(-w to -h, w to -h, w to h, -w to h).map { (x, y) -> Pair(k.cx + x * c - y * s, k.cy + x * s + y * c) }
+        val x = listOf(k.stone.left.toFloat() - grow, k.stone.right.toFloat() + grow)
+        val y = listOf(k.stone.top.toFloat() - grow, k.stone.bottom.toFloat() + grow)
+        return x.flatMap { a -> y.map { b -> a to b } }
     }
 
     private fun padEdge(right: Boolean, wide: Float, width: Int, height: Int, dp: Float): FloatArray {

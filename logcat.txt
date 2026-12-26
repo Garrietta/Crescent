@@ -1,0 +1,75 @@
+12-26 01:16:04.327 D/AndroidRuntime( 3210): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:16:04.331 I/AndroidRuntime( 3210): Using default boot image
+12-26 01:16:04.331 I/AndroidRuntime( 3210): Leaving lock profiling enabled
+12-26 01:16:04.431 D/AndroidRuntime( 3210): Calling main entry com.android.commands.am.Am
+12-26 01:16:05.910 W/system_server(  556): Long monitor contention with owner android.imms (675) at void com.android.server.inputmethod.InputMethodManagerService$SettingsObserver.onChange(boolean, android.net.Uri)(InputMethodManagerService.java:797) waiters=0 in void com.android.server.inputmethod.InputMethodManagerService.setAdditionalInputMethodSubtypes(java.lang.String, android.view.inputmethod.InputMethodSubtype[], int) for 278ms
+12-26 01:16:14.610 I/CRESCENT( 3228): ok    cover: Words opens
+12-26 01:16:17.375 I/CRESCENT( 3228): ok    cover: Keys and look opens
+12-26 01:16:20.206 I/CRESCENT( 3228): ok    cover: Space and delete opens
+12-26 01:16:23.347 I/CRESCENT( 3228): ok    cover: Voice opens
+12-26 01:16:26.262 I/CRESCENT( 3228): ok    cover: Fit opens
+12-26 01:16:29.199 I/CRESCENT( 3228): ok    cover: Clipboard and privacy opens
+12-26 01:16:32.003 I/CRESCENT( 3228): ok    cover: Updates and help opens
+12-26 01:16:33.357 I/CRESCENT( 3228): ok    cover: the keyboard is on the page
+12-26 01:16:34.000 I/CRESCENT( 3228): ok    cover: touching space opens Space and delete
+12-26 01:16:39.707 I/CRESCENT( 3228): ok    cover: “dark” finds the theme
+12-26 01:16:43.169 I/CRESCENT( 3228): ok    cover: the theme is day
+12-26 01:16:52.112 I/CRESCENT( 3228): ok    main: Words opens
+12-26 01:16:54.920 I/CRESCENT( 3228): ok    main: Keys and look opens
+12-26 01:16:57.798 I/CRESCENT( 3228): ok    main: Space and delete opens
+12-26 01:17:00.728 I/CRESCENT( 3228): ok    main: Voice opens
+12-26 01:17:03.566 I/CRESCENT( 3228): ok    main: Fit opens
+12-26 01:17:06.464 I/CRESCENT( 3228): ok    main: Clipboard and privacy opens
+12-26 01:17:09.268 I/CRESCENT( 3228): ok    main: Updates and help opens
+12-26 01:17:10.673 I/CRESCENT( 3228): ok    main: the keyboard is on the page
+12-26 01:17:11.327 I/CRESCENT( 3228): ok    main: touching space opens Space and delete
+12-26 01:17:16.551 I/CRESCENT( 3228): ok    main: “dark” finds the theme
+12-26 01:17:19.908 I/CRESCENT( 3228): ok    main: the theme is day
+12-26 01:17:51.962 I/CRESCENT( 3228): ok    the fit is worked out
+12-26 01:17:55.223 I/CRESCENT( 3228): ok    the measurements are saved
+12-26 01:17:59.518 I/CRESCENT( 3228): ok    a keyboard is up
+12-26 01:19:13.006 I/CRESCENT( 3228): ok    eight lines were typed
+12-26 01:19:13.335 I/CRESCENT( 3228): ok    the results are up
+12-26 01:19:16.767 I/CRESCENT( 3228): ok    the changes are made
+12-26 01:19:17.858 I/CRESCENT( 3228): ok    the test is kept
+12-26 01:19:18.194 I/CRESCENT( 3228): ok    the keys went to where the taps land
+12-26 01:19:18.194 I/CRESCENT( 3228): the test moved the keys 0.40 mm right, 0.74 mm up
+12-26 01:19:19.079 I/CRESCENT( 3228): ok    the changes are offered again
+12-26 01:19:20.177 I/CRESCENT( 3228): ok    undo puts every key back
+12-26 01:19:25.094 I/CRESCENT( 3228): ok    a keyboard is up
+12-26 01:20:42.616 I/CRESCENT( 3228): ok    eight lines were typed
+12-26 01:20:42.616 I/CRESCENT( 3228): ok    the results are up
+12-26 01:20:43.705 I/CRESCENT( 3228): ok    it says what will be seen
+12-26 01:20:44.774 I/CRESCENT( 3228): ok    the changes are made
+12-26 01:20:45.857 I/CRESCENT( 3228): ok    the test is kept
+12-26 01:20:45.886 I/CRESCENT( 3228): ok    the keyboard went up to where the taps land, and stayed in the middle
+12-26 01:20:45.904 I/CRESCENT( 3228): ok    touch areas went to the right, where it can't
+12-26 01:20:45.905 I/CRESCENT( 3228): the test moved the keys -0.00 mm right, 0.74 mm up
+12-26 01:20:46.775 I/CRESCENT( 3228): ok    the changes are offered again
+12-26 01:20:47.872 I/CRESCENT( 3228): ok    undo puts every key back
+12-26 01:20:53.271 I/CRESCENT( 3228): ok    a keyboard is up
+12-26 01:21:35.650 I/CRESCENT( 3228): ok    review: what it found is read out
+12-26 01:21:35.650 I/CRESCENT( 3228): ok    review: and what it would move
+12-26 01:21:36.193 I/CRESCENT( 3228): ok    review: it was sent numbers
+12-26 01:21:36.193 I/CRESCENT( 3228): ok    review: and none of the words
+12-26 01:21:37.320 I/CRESCENT( 3228): ok    review: it says what was done
+12-26 01:21:37.771 I/CRESCENT( 3228): ok    review: e went up
+12-26 01:21:37.772 I/CRESCENT( 3228): ok    review: and nothing else moved
+12-26 01:21:39.316 I/CRESCENT( 3228): ok    review: undo names it
+12-26 01:21:39.815 I/CRESCENT( 3228): ok    review: and puts every key back
+12-26 01:21:41.797 I/CRESCENT( 3228): ok    review: Groq can be asked as well
+12-26 01:21:41.797 I/CRESCENT( 3228): ok    review: at its own address
+12-26 01:21:41.797 I/CRESCENT( 3228): ok    review: with nothing to change there is nothing to press
+12-26 01:21:45.850 I/CRESCENT( 3228): ok    review of even keys: what the keyboard can do is offered
+12-26 01:21:46.370 I/CRESCENT( 3228): ok    review of even keys: and no single key
+12-26 01:21:46.370 I/CRESCENT( 3228): ok    review of even keys: it was told so
+12-26 01:21:47.813 I/CRESCENT( 3228): ok    review of even keys: it says what was done
+12-26 01:21:47.849 I/CRESCENT( 3228): ok    review of even keys: all of them went up together
+12-26 01:21:48.848 I/CRESCENT( 3228): ok    review of even keys: undo names it
+12-26 01:21:48.870 I/CRESCENT( 3228): ok    review of even keys: and puts them back
+12-26 01:21:54.481 I/CRESCENT( 3228): ok    a keyboard is up
+12-26 01:23:11.839 I/CRESCENT( 3228): ok    eight lines were typed
+12-26 01:23:11.839 I/CRESCENT( 3228): ok    the results are up
+12-26 01:23:13.550 I/CRESCENT( 3228): ok    review of a test: what it found is read out
+12-26 01:23:13.551 I/CRESCENT( 3228): ok    review of a test: it was told about the test
+12-26 01:23:14.952 I/AndroidRuntime( 3210): VM exiting with result code 0.

@@ -7,7 +7,6 @@ import com.garrietta.crescent.keyboard.Pages
 import com.garrietta.crescent.core.AdaptiveModel
 import com.garrietta.crescent.core.Even
 import com.garrietta.crescent.core.Geo
-import com.garrietta.crescent.core.KeyCells
 import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.KeySpec
 import com.garrietta.crescent.core.PadChoice
@@ -310,8 +309,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     private fun solve(): Array<Placed> = LayoutSolver.solve(specs, mode, left, right,
         model.fieldL.takeIf { it.samples() > 50 }, model.fieldR.takeIf { it.samples() > 50 }, params)
 
-    /** Key tiles (filling the space without overlaps), display mm. */
-    var tiles: KeyCells.Result? = null; private set
+    /**
+     * What every key's stone grows from ([com.garrietta.crescent.core.Pebbles]): the layout itself where it keeps to the
+     * standard, whose shapes are for touches only, else every key at the size and place that its taps have fitted.
+     */
+    var stones: Array<Placed> = emptyArray(); private set
+    /** What the touch areas grow from: the same, unless the keys keep to the standard and their taps don't. */
+    var ground: Array<Placed> = emptyArray(); private set
 
     /** As a keyboard may be: every row in order and on the screen, and drawn to the standard if this one is. */
     private fun sound(keys: Array<Placed>, p: LayoutSolver.Params = params): Array<Placed> {
@@ -393,13 +397,15 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         val mean = if (specs.isNotEmpty()) total / specs.size else 1.0
         for (k in specs) freq[k.slot] = k.freq / mean
         fitted = if (even) null else fitFor(fitSamples, freq)
-        // tiles take the fitted shapes' positions and sizes, so the two key styles agree
-        tiles = try {
-            val gap = min(STONE_GAP_MM, 0.06 * params.pitchY)
-            KeyCells.compute(if (even) areas() else KeyFit.effective(layout, fitted, gap), freq, mode == Mode.SPLIT, params.pitchX, params.pitchY)
-        } catch (_: Exception) {
-            null
-        }
+        stones = if (even) layout else worn(layout, fitted, params.pitchY)
+        ground = if (even) areas() else stones
+    }
+
+    /** Every key of [keys] at the size and place its taps have given it. */
+    private fun worn(keys: Array<Placed>, fit: KeyFit.Result?, pitchY: Double): Array<Placed> = try {
+        KeyFit.effective(keys, fit, min(STONE_GAP_MM, 0.06 * pitchY)).copyOf()
+    } catch (_: Exception) {
+        keys.copyOf()
     }
 
     /**
@@ -424,16 +430,6 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         }
     }
 
-    /**
-     * Every key at the size and place its stone is drawn. That is the layout itself where it keeps to
-     * the standard, whose shapes are for touches only; else the layout with the fitted shapes applied.
-     */
-    fun stones(): Array<Placed> = if (even) layout else try {
-        KeyFit.effective(layout, fitted, min(STONE_GAP_MM, 0.06 * params.pitchY))
-    } catch (_: Exception) {
-        layout
-    }
-
     fun relativeFreq(): Map<String, Double> {
         val freq = HashMap<String, Double>()
         var total = 0.0
@@ -444,22 +440,27 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
     }
 
     /** Moves the stored taps of every key that moved, so they stay where they physically landed. */
-    private fun reexpress(old: Map<String, Placed>, now: Array<Placed>) {
+    private fun reexpress(old: Map<String, Placed>, now: Array<Placed>) = fitSamples.putAll(carried(fitSamples, old, now))
+
+    /** [taps] of keys that go from [old] to [now], each where it landed: in the frame its key has there. */
+    private fun carried(taps: Map<String, DoubleArray>, old: Map<String, Placed>, now: Array<Placed>): Map<String, DoubleArray> {
+        val out = HashMap(taps)
         for (q in now) {
             val o = old[q.slot] ?: continue
-            val uv = fitSamples[q.slot] ?: continue
+            val uv = taps[q.slot] ?: continue
             if (o.x == q.x && o.y == q.y && o.rot == q.rot) continue
-            val out = DoubleArray(uv.size)
+            val to = DoubleArray(uv.size)
             var i = 0
             while (i + 1 < uv.size) {
                 val w = KeyFit.toWorld(o, uv[i], uv[i + 1])
                 val l = KeyFit.toLocal(q, w[0], w[1])
-                out[i] = l[0]
-                out[i + 1] = l[1]
+                to[i] = l[0]
+                to[i + 1] = l[1]
                 i += 2
             }
-            fitSamples[q.slot] = out
+            out[q.slot] = to
         }
+        return out
     }
 
     fun placed(slot: String): Placed? = bySlot[slot]
@@ -518,7 +519,7 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         shapeTapsPending = 0
         if (even) {
             // only touch areas, and those take no working out
-            tiles = try { KeyCells.compute(areas(), relativeFreq(), mode == Mode.SPLIT, params.pitchX, params.pitchY) } catch (_: Exception) { tiles }
+            ground = areas()
             done()
             return
         }
@@ -533,12 +534,13 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         exec.execute {
             try {
                 val f = KeyFit.fit(lay, samples, freq, split, gap, pitchX)
-                val t = KeyCells.compute(KeyFit.effective(lay, f, gap), freq, split, pitchX, pitchY)
+                val worn = worn(lay, f, pitchY)
                 main.post {
                     // only if nothing re-laid the keys meanwhile
                     if (layout === lay) {
                         fitted = f
-                        tiles = t
+                        stones = worn
+                        ground = worn
                         done()
                     }
                 }
@@ -640,16 +642,31 @@ class LayoutEngine(context: Context, private val prefs: Prefs) {
         index()
     }
 
-    /** The fitted shapes the test's taps would give, without keeping them. */
-    fun previewFit(samples: List<TapLabeler.Sample>): KeyFit.Result? {
-        val all = HashMap<String, DoubleArray>()
-        for ((k, v) in fitSamples) all[k] = v
+    /** Every tap that shapes the keys, those of a test among them that nothing has been kept of yet. */
+    private fun tapsWith(samples: List<TapLabeler.Sample>): Map<String, DoubleArray> {
+        val all = HashMap<String, DoubleArray>(fitSamples)
         for (s in samples) {
             if (!s.aim() || !s.x.isFinite() || !s.y.isFinite()) continue
             val k = bySlot[s.slot] ?: continue
             all[s.slot] = (all[s.slot] ?: DoubleArray(0)) + KeyFit.toLocal(k, s.x, s.y)
         }
-        return fitFor(all, relativeFreq())
+        return all
+    }
+
+    /** The fitted shapes the test's taps would give, without keeping them. */
+    fun previewFit(samples: List<TapLabeler.Sample>): KeyFit.Result? = fitFor(tapsWith(samples), relativeFreq())
+
+    /**
+     * The stones a typing test would leave, without keeping anything: the keys go where [reach] sends
+     * them, and all taps, its own too, shape them there.
+     */
+    fun previewStones(samples: List<TapLabeler.Sample>, reach: ReachFit.Result?): Array<Placed> {
+        val plan = reach?.let { try { planReach(it) } catch (_: Exception) { null } }
+        val to = plan?.layout ?: layout
+        val pitchY = plan?.params?.pitchY ?: params.pitchY
+        val taps = if (plan == null) tapsWith(samples) else carried(tapsWith(samples), bySlot, to)
+        val fit = try { KeyFit.fit(to, taps, relativeFreq(), mode == Mode.SPLIT, min(STONE_GAP_MM, 0.06 * pitchY), plan?.params?.pitchX ?: params.pitchX) } catch (_: Exception) { null }
+        return worn(to, fit, pitchY)
     }
 
     /**

@@ -34,7 +34,7 @@ class ReviewTour {
     @After fun put() {
         GeminiClient.base = google
         ear.close()
-        p.apply { geminiKey = ""; oaiKey = ""; oaiBase = Prefs.GROQ_BASE; aiPendingSettings = ""; aiLastResult = ""; evenKeys = true; bumpErgo() }
+        p.apply { geminiKey = ""; oaiKey = ""; oaiBase = Prefs.GROQ_BASE; aiPendingSettings = ""; aiLastResult = ""; evenKeys = false; bumpErgo() }
         d.reset()
     }
 
@@ -50,7 +50,7 @@ class ReviewTour {
         d.pause(2500) // it saves as it goes away
         d.onMain { lab.finish() }
 
-        // single keys only move by themselves where they needn't keep to one line
+        // single keys only move by themselves where they needn't all be alike
         p.evenKeys = false
         p.bumpErgo()
         p.geminiKey = "key-4"

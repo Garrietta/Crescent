@@ -1,6 +1,5 @@
 package com.garrietta.crescent
 
-import com.garrietta.crescent.core.KeyCells
 import com.garrietta.crescent.core.KeySpec
 import com.garrietta.crescent.core.LayoutSolver
 import com.garrietta.crescent.core.SwipeDecoder
@@ -34,12 +33,6 @@ import kotlin.math.sin
  * - No `LayoutSolver.SolveOptions`: the real `LayoutSolver.Params` carries
  *   `pitchX/pitchY/xMin/xMax/yMin/yMax/comfortWeight` plus the Build 15
  *   flags `convergingRows` / `verticalCenterSpace` (both default false).
- * - No `KeyCells.buildAll / Cell / capQuad / topToBottomRatio / containsPoint`:
- *   the real `KeyCells.compute(layout, freq, split, pitchX, pitchY)` returns
- *   a `Result` with `tiles / anchors / corners` maps keyed by slot String;
- *   `corners` is a flat TL/TR/BR/BL array, `contains(poly, x, y)` is the
- *   point-in-polygon test. Real tile polygons can have MORE than 4 vertices,
- *   so the tests assert 4 corners (not a 4-vertex polygon).
  * - No `ThumbProfile` data-class constructor / `toSolverCalibration()`: the
  *   real profile is a mutable Java class; fixtures are built from
  *   `ThumbProfile.defaults(right, screenW, screenH)` with public fields
@@ -49,8 +42,8 @@ import kotlin.math.sin
  *   `decode(float[], Map<Character, float[]>, float keyW, int max)` and the
  *   static `confidence(double)`; there is no `DefaultLexicon` — the lexicon
  *   here is an embedded sorted "word\tfreq" list parsed by `WordDict.parse`.
- * Items 2 and 6 tested the reach pads and shared key geometry that the redesign replaced; the scene
- * the keyboard draws and hit-tests now is covered by SceneBuilderTest.
+ * Items 2, 4 and 6 tested the reach pads, the key tiles and the shared key geometry that the redesign
+ * replaced; what the keyboard draws and hit-tests now is covered by PebblesTest and SceneBuilderTest.
  */
 class CrescentGeometryAndSwipeTest {
 
@@ -185,49 +178,6 @@ class CrescentGeometryAndSwipeTest {
         assertEquals(340, keyboardPx)
         assertEquals(47, toolbarPx)
         assertEquals(293, maxPanelPx)
-    }
-
-    // ------------------------------------------------------------------ item 4
-
-    @Test
-    fun item4_tileKeystoneRatiosNoOverlapsValidPolygonsAcross3x3Matrix() {
-        for (splitCol in listOf(4, 5, 6)) {
-            for (variant in 0..2) {
-                val specs = Templates.split(intArrayOf(splitCol, 5, 4))
-                val solved = solve(specs, variant)
-                val freq = HashMap<String, Double>()
-                for (k in specs) freq[k.slot] = Templates.defaultFreq(k.slot)
-                val cells = KeyCells.compute(solved, freq, true, pitchX, pitchY)
-                for (q in solved) {
-                    // corners is a flat TL/TR/BR/BL array (8 doubles); the tile
-                    // polygon itself may have more than 4 vertices.
-                    val cn = cells.corners[q.slot]
-                        ?: throw AssertionError("No tile corners for ${q.slot}")
-                    assertEquals(8, cn.size)
-                    val poly = cells.tiles[q.slot]
-                        ?: throw AssertionError("No tile polygon for ${q.slot}")
-                    assertTrue("Tile for ${q.slot} has fewer than 4 vertices", poly.size >= 8)
-                    val top = dist(cn[0], cn[1], cn[2], cn[3])
-                    val bottom = dist(cn[6], cn[7], cn[4], cn[5])
-                    val ratio = top / bottom
-                    assertTrue(
-                        "Split=$splitCol profile=$variant key=${q.slot} tile ratio=$ratio outside [0.97, 1.03]",
-                        ratio in 0.97..1.03,
-                    )
-                }
-                // No key centre may fall inside another key's tile (same half).
-                for (i in solved.indices) {
-                    for (j in i + 1 until solved.size) {
-                        if (solved[i].cluster != solved[j].cluster) continue
-                        val poly = cells.tiles[solved[i].slot]!!
-                        assertFalse(
-                            "Overlap: tile of ${solved[i].slot} contains centre of ${solved[j].slot}",
-                            KeyCells.contains(poly, solved[j].x, solved[j].y),
-                        )
-                    }
-                }
-            }
-        }
     }
 
     // ------------------------------------------------------------------ item 5

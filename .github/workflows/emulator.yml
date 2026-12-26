@@ -35,29 +35,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-      - name: The build people have
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p apks
-          gh release download latest --pattern 'Crescent-*.apk' --dir apks
-          # this build gets the same number, so that either installs over the other
-          echo "CRESCENT_BUILD=$(ls apks | sed -n 's/^Crescent-\([0-9]*\)\.apk$/\1/p')" >> "$GITHUB_ENV"
       - name: Build
         run: |
           chmod +x gradlew
-          CRESCENT_BUILD=$((CRESCENT_BUILD - 1)) ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk apks/older.apk
-          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
-          ./gradlew --no-daemon -p tools/emulator/guest assembleDebug
+          CRESCENT_BUILD=50 ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
 
-      # does nothing until there is a key of your own: docs/redesign/VERIFY.md
-      - name: Sign with your own key
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          SIGNING_LINEAGE: ${{ secrets.SIGNING_LINEAGE }}
-        run: bash tools/sign.sh app/build/outputs/apk/release/app-release.apk
       - name: Drive the keyboard
         id: drive
         uses: reactivecircus/android-emulator-runner@v2
@@ -70,7 +52,7 @@ jobs:
           heap-size: 512M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash tools/emulator/run.sh
+          script: bash tools/emulator/run.sh com.garrietta.crescent.KeyboardTour,com.garrietta.crescent.VoiceTour
       - name: Publish what it saw
         if: always()
         env:

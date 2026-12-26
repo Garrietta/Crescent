@@ -63,7 +63,7 @@ app/src/main/java/com/garrietta/crescent/
   data/                 settings, clips, files that are never half written, backup
   dictation/  spell/    voice; Android's spell checker
   settings/  studio/    the app's pages; the typing test and thumb measuring
-  core/                 plain Java, no Android: thumb fitting, the solver, learning, words
+  core/                 plain Java, no Android: thumb fitting, the solver, the shape of the stones, learning, words
 design/                 the prototype to click through, the marks, and what makes them
 docs/redesign/          the audit, the design, and how to check it
 ```

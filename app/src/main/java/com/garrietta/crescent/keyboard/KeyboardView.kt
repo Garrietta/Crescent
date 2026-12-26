@@ -118,7 +118,8 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         invalidate()
     }
 
-    private var travelFrom: Map<String, SceneKey>? = null
+    /** Where every key was before the layout changed, {x, y}; null when nothing is on its way. */
+    private var travelFrom: Map<String, FloatArray>? = null
     private var travelAt = 0L
 
     /** Shows [s]; with [travel], keys that exist in both move to their new places instead of jumping. */
@@ -129,7 +130,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         val samePlaces = was != null && was.keys.size == s.keys.size && was.keys.indices.all { was.keys[it].cx == s.keys[it].cx && was.keys[it].cy == s.keys[it].cy }
         travelFrom = if (travel && was != null && !samePlaces && Motion.on && isAttachedToWindow && s.board.fitted && was.board.fitted) {
             val drop = s.height - was.height
-            was.keys.associateBy({ it.id }, { shifted(it, drop.toFloat()) })
+            was.keys.associate { it.id to floatArrayOf(it.cx, it.cy + drop) }
         } else null
         travelAt = SystemClock.uptimeMillis()
         scene = s
@@ -147,9 +148,6 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         nodes.changed()
         invalidate()
     }
-
-    private fun shifted(k: SceneKey, dy: Float) =
-        SceneKey(k.id, k.cap, k.cluster, k.row, k.cx, k.cy + dy, k.hw, k.hh, k.rot, k.lightX, k.lightY, k.lit, null, k.aimX, k.aimY + dy)
 
     fun setEnter(text: String?, icon: Int) {
         if (text == enterText && icon == enterIcon) return
@@ -291,20 +289,13 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
     private inline fun place(c: Canvas, k: SceneKey, draw: (Canvas) -> Unit) {
         c.save()
         c.translate(k.cx, k.cy)
-        c.rotate(k.rot)
         draw(c)
         c.restore()
     }
 
-    private fun drawKey(c: Canvas, art: StonePainter, k: SceneKey, from: SceneKey?, p: Float, press: Float, legend: Boolean = true) {
+    private fun drawKey(c: Canvas, art: StonePainter, k: SceneKey, from: FloatArray?, p: Float, press: Float, legend: Boolean = true) {
         c.save()
-        if (from == null) {
-            c.translate(k.cx, k.cy)
-            c.rotate(k.rot)
-        } else {
-            c.translate(from.cx + (k.cx - from.cx) * p, from.cy + (k.cy - from.cy) * p)
-            c.rotate(from.rot + (k.rot - from.rot) * p)
-        }
+        if (from == null) c.translate(k.cx, k.cy) else c.translate(from[0] + (k.cx - from[0]) * p, from[1] + (k.cy - from[1]) * p)
         stone(c, art, k, press)
         if (legend) legend(c, k)
         c.restore()
@@ -318,7 +309,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
             k.cap.command == Command.SELECT && selecting -> pal.sheen
             else -> 0
         }
-        art.draw(c, k, k.hw, k.hh, k.lightX, k.lightY, k.lit, tone, press, ring, k.bend)
+        art.draw(c, k, tone, press, ring)
     }
 
     private val shiftPath = Path()
@@ -348,13 +339,14 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
                 val up = shift != ShiftKey.State.OFF && cap.isLetter
                 val size = if (!scene!!.board.fitted) Type.LEGEND_PAD else if (k.row == -1) Type.LEGEND_SMALL else Type.LEGEND
                 val s = if (cap.label == " ") "␣" else if (up) cap.label.uppercase() else cap.label
-                label(c, s, if (cap.quiet) size - 3f else size, 0f, pal.legend, t.type.medium)
-                val h = cap.hint
-                if (h != null && showHints) {
+                val h = cap.hint?.takeIf { showHints }
+                // a letter with a sign over it makes a little room
+                label(c, s, if (cap.quiet) size - 3f else size, if (h == null) 0f else dp(1.4f), pal.legend, t.type.medium)
+                if (h != null) {
                     text.color = pal.hint
                     text.typeface = t.type.medium
                     text.textSize = dp(Type.HINT)
-                    c.drawText(h, k.hw - dp(9.5f), -k.hh + dp(14f), text)
+                    c.drawText(h, k.signX, k.signY + dp(Type.HINT) * 0.34f, text)
                 }
             }
             else -> if (cap.icon != 0) icons.draw(c, cap.icon, 0f, 0f, dp(24f), pal.legend) else label(c, cap.label, Type.LABEL, 0f, pal.legend, t.type.bold)
@@ -492,7 +484,7 @@ class KeyboardView(context: Context, private val keys: Keys, private val icons: 
         private fun key(id: Int) = scene!!.keys[id]
         override val count get() = if (covered) 0 else scene?.keys?.size ?: 0
         override fun name(id: Int) = describe(key(id))
-        override fun place(id: Int) = key(id).let { RectF(it.cx - it.hw, it.cy - it.hh, it.cx + it.hw, it.cy + it.hh) }
+        override fun place(id: Int) = key(id).stone.let { RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
         override fun at(x: Float, y: Float): Int {
             val s = scene ?: return -1
             return if (covered) -1 else s.keys.indexOf(s.literal(x, y, dp(24f)) ?: return -1)

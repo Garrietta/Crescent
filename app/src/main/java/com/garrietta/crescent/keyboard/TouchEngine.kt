@@ -369,9 +369,7 @@ class TouchEngine(private val host: Host, private val timers: Timers, private va
                 }
             }
         }
-        val v = k.v(x, y) - k.v(f.down.x, f.down.y)
-        val u = k.u(x, y) - k.u(f.down.x, f.down.y)
-        val flick = k.cap.hint != null && v > k.hh * 0.84f && abs(u) < k.hw * 1.6f
+        val flick = k.cap.hint != null && y - f.down.y > k.hh * 0.84f && abs(x - f.down.x) < k.hw * 1.6f
         if (flick != f.flick) {
             f.flick = flick
             if (flick) drop(f)

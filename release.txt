@@ -1,0 +1,15 @@
+Starting: Intent { cmp=com.garrietta.crescent/.SettingsActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.garrietta.crescent/.SettingsActivity
+TotalTime: 1511
+WaitTime: 1515
+Complete
+release: typed “vibr” and found Vibration
+--------- beginning of main
+12-26 01:24:02.796  4582  4582 I Crescent: first keyboard: service 37 ms, view 222 ms, on the glass 627 ms after it was asked for
+12-26 01:27:06.881  5770  5770 I Crescent: first keyboard: service 202 ms, view 34 ms, on the glass 1388 ms after it was asked for
+12-26 01:27:20.946  5939  5939 I Crescent: first keyboard: service 17 ms, view 5 ms, on the glass 368 ms after it was asked for
+TotalTime: 1350
+TotalTime: 1190
+TotalTime: 1364

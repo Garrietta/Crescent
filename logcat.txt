@@ -1,0 +1,869 @@
+12-26 01:19:37.164 D/AndroidRuntime( 3221): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:19:37.172 I/AndroidRuntime( 3221): Using default boot image
+12-26 01:19:37.172 I/AndroidRuntime( 3221): Leaving lock profiling enabled
+12-26 01:19:37.352 D/AndroidRuntime( 3221): Calling main entry com.android.commands.am.Am
+12-26 01:19:47.812 I/CRESCENT( 3245): ok    cover_port FULL above 126 px: every key is where it was
+12-26 01:19:47.812 I/CRESCENT( 3245): ok    cover_port FULL above 126 px: what it learned about each key is there
+12-26 01:19:47.813 I/CRESCENT( 3245): ok    cover_port FULL above 126 px: its history is there
+12-26 01:19:48.542 I/CRESCENT( 3245): ok    cover_port FULL above 126 px: build 45 would still recognise it
+12-26 01:19:51.102 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px: every key is where it was
+12-26 01:19:51.102 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px: what it learned about each key is there
+12-26 01:19:51.102 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px: its history is there
+12-26 01:19:51.220 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px: build 45 would still recognise it
+12-26 01:19:52.160 I/CRESCENT( 3245): ok    cover_port above 126 px, then 420: the keys clear the bar
+12-26 01:19:52.548 I/CRESCENT( 3245): ok    cover_port above 126 px, then 0: the keys clear the bar
+12-26 01:19:52.956 I/CRESCENT( 3245): ok    cover_port above 126 px, then 126: the keys clear the bar
+12-26 01:19:53.438 I/CRESCENT( 3245): ok    cover_port above 126 px, then 300: the keys clear the bar
+12-26 01:19:53.928 I/CRESCENT( 3245): ok    cover_port above 126 px, then 126: the keys clear the bar
+12-26 01:19:54.550 I/CRESCENT( 3245): ok    cover_port above 126 px: the keys were held higher and came back
+12-26 01:19:54.553 I/CRESCENT( 3245): ok    cover_port above 126 px: and nothing was forgotten
+12-26 01:19:54.560 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:19:55.072 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: it is
+12-26 01:19:55.072 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: what it learned about each key is there
+12-26 01:19:55.072 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: its history is there
+12-26 01:19:55.135 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: build 45 would still recognise it
+12-26 01:19:55.210 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: opened again it stays
+12-26 01:19:56.563 I/CRESCENT( 3245): ok    cover_port FULL above 126 px, even: switched off, every key is where it was
+12-26 01:19:58.028 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: it is
+12-26 01:19:58.028 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: what it learned about each key is there
+12-26 01:19:58.028 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: its history is there
+12-26 01:19:58.118 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: build 45 would still recognise it
+12-26 01:19:58.260 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: opened again it stays
+12-26 01:19:59.156 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 126 px, even: switched off, every key is where it was
+12-26 01:19:59.652 I/CRESCENT( 3245): ok    cover_port FULL above 0 px: every key is where it was
+12-26 01:19:59.652 I/CRESCENT( 3245): ok    cover_port FULL above 0 px: what it learned about each key is there
+12-26 01:19:59.652 I/CRESCENT( 3245): ok    cover_port FULL above 0 px: its history is there
+12-26 01:19:59.698 I/CRESCENT( 3245): ok    cover_port FULL above 0 px: build 45 would still recognise it
+12-26 01:20:00.469 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px: every key is where it was
+12-26 01:20:00.469 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px: what it learned about each key is there
+12-26 01:20:00.469 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px: its history is there
+12-26 01:20:00.511 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px: build 45 would still recognise it
+12-26 01:20:01.316 I/CRESCENT( 3245): ok    cover_port above 0 px, then 420: the keys clear the bar
+12-26 01:20:01.940 I/CRESCENT( 3245): ok    cover_port above 0 px, then 0: the keys clear the bar
+12-26 01:20:02.457 I/CRESCENT( 3245): ok    cover_port above 0 px, then 0: the keys clear the bar
+12-26 01:20:02.987 I/CRESCENT( 3245): ok    cover_port above 0 px, then 300: the keys clear the bar
+12-26 01:20:03.769 I/CRESCENT( 3245): ok    cover_port above 0 px, then 0: the keys clear the bar
+12-26 01:20:04.346 I/CRESCENT( 3245): ok    cover_port above 0 px: the keys were held higher and came back
+12-26 01:20:04.346 I/CRESCENT( 3245): ok    cover_port above 0 px: and nothing was forgotten
+12-26 01:20:04.355 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:05.236 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: it is
+12-26 01:20:05.236 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: what it learned about each key is there
+12-26 01:20:05.236 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: its history is there
+12-26 01:20:05.358 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: build 45 would still recognise it
+12-26 01:20:05.497 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: opened again it stays
+12-26 01:20:08.132 I/CRESCENT( 3245): ok    cover_port FULL above 0 px, even: switched off, every key is where it was
+12-26 01:20:11.165 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: it is
+12-26 01:20:11.165 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: what it learned about each key is there
+12-26 01:20:11.165 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: its history is there
+12-26 01:20:11.315 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: build 45 would still recognise it
+12-26 01:20:11.427 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: opened again it stays
+12-26 01:20:13.171 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 0 px, even: switched off, every key is where it was
+12-26 01:20:13.593 I/CRESCENT( 3245): ok    cover_port FULL above 48 px: every key is where it was
+12-26 01:20:13.593 I/CRESCENT( 3245): ok    cover_port FULL above 48 px: what it learned about each key is there
+12-26 01:20:13.593 I/CRESCENT( 3245): ok    cover_port FULL above 48 px: its history is there
+12-26 01:20:13.635 I/CRESCENT( 3245): ok    cover_port FULL above 48 px: build 45 would still recognise it
+12-26 01:20:14.299 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px: every key is where it was
+12-26 01:20:14.299 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px: what it learned about each key is there
+12-26 01:20:14.300 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px: its history is there
+12-26 01:20:14.487 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px: build 45 would still recognise it
+12-26 01:20:15.160 I/CRESCENT( 3245): ok    cover_port above 48 px, then 420: the keys clear the bar
+12-26 01:20:15.586 I/CRESCENT( 3245): ok    cover_port above 48 px, then 0: the keys clear the bar
+12-26 01:20:16.043 I/CRESCENT( 3245): ok    cover_port above 48 px, then 48: the keys clear the bar
+12-26 01:20:16.432 I/CRESCENT( 3245): ok    cover_port above 48 px, then 300: the keys clear the bar
+12-26 01:20:16.842 I/CRESCENT( 3245): ok    cover_port above 48 px, then 48: the keys clear the bar
+12-26 01:20:17.258 I/CRESCENT( 3245): ok    cover_port above 48 px: the keys were held higher and came back
+12-26 01:20:17.258 I/CRESCENT( 3245): ok    cover_port above 48 px: and nothing was forgotten
+12-26 01:20:17.270 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:17.804 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: it is
+12-26 01:20:17.805 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: what it learned about each key is there
+12-26 01:20:17.805 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: its history is there
+12-26 01:20:17.862 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: build 45 would still recognise it
+12-26 01:20:17.922 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: opened again it stays
+12-26 01:20:18.581 I/CRESCENT( 3245): ok    cover_port FULL above 48 px, even: switched off, every key is where it was
+12-26 01:20:19.264 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: it is
+12-26 01:20:19.264 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: what it learned about each key is there
+12-26 01:20:19.264 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: its history is there
+12-26 01:20:19.317 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: build 45 would still recognise it
+12-26 01:20:19.404 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: opened again it stays
+12-26 01:20:20.102 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 48 px, even: switched off, every key is where it was
+12-26 01:20:20.527 I/CRESCENT( 3245): ok    cover_port FULL above 63 px: every key is where it was
+12-26 01:20:20.527 I/CRESCENT( 3245): ok    cover_port FULL above 63 px: what it learned about each key is there
+12-26 01:20:20.527 I/CRESCENT( 3245): ok    cover_port FULL above 63 px: its history is there
+12-26 01:20:20.582 I/CRESCENT( 3245): ok    cover_port FULL above 63 px: build 45 would still recognise it
+12-26 01:20:21.323 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px: every key is where it was
+12-26 01:20:21.323 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px: what it learned about each key is there
+12-26 01:20:21.323 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px: its history is there
+12-26 01:20:21.364 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px: build 45 would still recognise it
+12-26 01:20:22.276 I/CRESCENT( 3245): ok    cover_port above 63 px, then 420: the keys clear the bar
+12-26 01:20:22.950 I/CRESCENT( 3245): ok    cover_port above 63 px, then 0: the keys clear the bar
+12-26 01:20:24.008 I/CRESCENT( 3245): ok    cover_port above 63 px, then 63: the keys clear the bar
+12-26 01:20:24.973 I/CRESCENT( 3245): ok    cover_port above 63 px, then 300: the keys clear the bar
+12-26 01:20:25.875 I/CRESCENT( 3245): ok    cover_port above 63 px, then 63: the keys clear the bar
+12-26 01:20:26.942 I/CRESCENT( 3245): ok    cover_port above 63 px: the keys were held higher and came back
+12-26 01:20:26.942 I/CRESCENT( 3245): ok    cover_port above 63 px: and nothing was forgotten
+12-26 01:20:26.975 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:27.947 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: it is
+12-26 01:20:27.947 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: what it learned about each key is there
+12-26 01:20:27.947 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: its history is there
+12-26 01:20:28.082 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: build 45 would still recognise it
+12-26 01:20:28.239 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: opened again it stays
+12-26 01:20:29.276 I/CRESCENT( 3245): ok    cover_port FULL above 63 px, even: switched off, every key is where it was
+12-26 01:20:29.920 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: it is
+12-26 01:20:29.920 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: what it learned about each key is there
+12-26 01:20:29.920 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: its history is there
+12-26 01:20:30.004 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: build 45 would still recognise it
+12-26 01:20:30.082 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: opened again it stays
+12-26 01:20:30.818 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 63 px, even: switched off, every key is where it was
+12-26 01:20:31.224 I/CRESCENT( 3245): ok    cover_port FULL above 71 px: every key is where it was
+12-26 01:20:31.224 I/CRESCENT( 3245): ok    cover_port FULL above 71 px: what it learned about each key is there
+12-26 01:20:31.224 I/CRESCENT( 3245): ok    cover_port FULL above 71 px: its history is there
+12-26 01:20:31.256 I/CRESCENT( 3245): ok    cover_port FULL above 71 px: build 45 would still recognise it
+12-26 01:20:31.829 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px: every key is where it was
+12-26 01:20:31.829 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px: what it learned about each key is there
+12-26 01:20:31.829 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px: its history is there
+12-26 01:20:31.874 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px: build 45 would still recognise it
+12-26 01:20:32.552 I/CRESCENT( 3245): ok    cover_port above 71 px, then 420: the keys clear the bar
+12-26 01:20:32.972 I/CRESCENT( 3245): ok    cover_port above 71 px, then 0: the keys clear the bar
+12-26 01:20:33.318 I/CRESCENT( 3245): ok    cover_port above 71 px, then 71: the keys clear the bar
+12-26 01:20:33.678 I/CRESCENT( 3245): ok    cover_port above 71 px, then 300: the keys clear the bar
+12-26 01:20:34.078 I/CRESCENT( 3245): ok    cover_port above 71 px, then 71: the keys clear the bar
+12-26 01:20:34.503 I/CRESCENT( 3245): ok    cover_port above 71 px: the keys were held higher and came back
+12-26 01:20:34.503 I/CRESCENT( 3245): ok    cover_port above 71 px: and nothing was forgotten
+12-26 01:20:34.512 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:34.848 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: it is
+12-26 01:20:34.848 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: what it learned about each key is there
+12-26 01:20:34.849 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: its history is there
+12-26 01:20:34.885 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: build 45 would still recognise it
+12-26 01:20:34.940 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: opened again it stays
+12-26 01:20:35.559 I/CRESCENT( 3245): ok    cover_port FULL above 71 px, even: switched off, every key is where it was
+12-26 01:20:36.129 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: it is
+12-26 01:20:36.129 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: what it learned about each key is there
+12-26 01:20:36.129 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: its history is there
+12-26 01:20:36.168 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: build 45 would still recognise it
+12-26 01:20:36.226 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: opened again it stays
+12-26 01:20:36.753 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 71 px, even: switched off, every key is where it was
+12-26 01:20:37.069 I/CRESCENT( 3245): ok    cover_port FULL above 95 px: every key is where it was
+12-26 01:20:37.069 I/CRESCENT( 3245): ok    cover_port FULL above 95 px: what it learned about each key is there
+12-26 01:20:37.069 I/CRESCENT( 3245): ok    cover_port FULL above 95 px: its history is there
+12-26 01:20:37.097 I/CRESCENT( 3245): ok    cover_port FULL above 95 px: build 45 would still recognise it
+12-26 01:20:37.610 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px: every key is where it was
+12-26 01:20:37.610 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px: what it learned about each key is there
+12-26 01:20:37.610 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px: its history is there
+12-26 01:20:37.636 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px: build 45 would still recognise it
+12-26 01:20:38.164 I/CRESCENT( 3245): ok    cover_port above 95 px, then 420: the keys clear the bar
+12-26 01:20:38.464 I/CRESCENT( 3245): ok    cover_port above 95 px, then 0: the keys clear the bar
+12-26 01:20:38.752 I/CRESCENT( 3245): ok    cover_port above 95 px, then 95: the keys clear the bar
+12-26 01:20:39.049 I/CRESCENT( 3245): ok    cover_port above 95 px, then 300: the keys clear the bar
+12-26 01:20:39.434 I/CRESCENT( 3245): ok    cover_port above 95 px, then 95: the keys clear the bar
+12-26 01:20:39.817 I/CRESCENT( 3245): ok    cover_port above 95 px: the keys were held higher and came back
+12-26 01:20:39.817 I/CRESCENT( 3245): ok    cover_port above 95 px: and nothing was forgotten
+12-26 01:20:39.828 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:40.135 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: it is
+12-26 01:20:40.135 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: what it learned about each key is there
+12-26 01:20:40.135 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: its history is there
+12-26 01:20:40.163 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: build 45 would still recognise it
+12-26 01:20:40.213 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: opened again it stays
+12-26 01:20:40.847 I/CRESCENT( 3245): ok    cover_port FULL above 95 px, even: switched off, every key is where it was
+12-26 01:20:41.821 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: it is
+12-26 01:20:41.821 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: what it learned about each key is there
+12-26 01:20:41.821 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: its history is there
+12-26 01:20:41.857 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: build 45 would still recognise it
+12-26 01:20:41.921 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: opened again it stays
+12-26 01:20:42.463 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 95 px, even: switched off, every key is where it was
+12-26 01:20:42.804 I/CRESCENT( 3245): ok    cover_port FULL above 147 px: every key is where it was
+12-26 01:20:42.804 I/CRESCENT( 3245): ok    cover_port FULL above 147 px: what it learned about each key is there
+12-26 01:20:42.804 I/CRESCENT( 3245): ok    cover_port FULL above 147 px: its history is there
+12-26 01:20:42.830 I/CRESCENT( 3245): ok    cover_port FULL above 147 px: build 45 would still recognise it
+12-26 01:20:43.341 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px: every key is where it was
+12-26 01:20:43.341 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px: what it learned about each key is there
+12-26 01:20:43.341 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px: its history is there
+12-26 01:20:43.374 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px: build 45 would still recognise it
+12-26 01:20:43.942 I/CRESCENT( 3245): ok    cover_port above 147 px, then 420: the keys clear the bar
+12-26 01:20:44.245 I/CRESCENT( 3245): ok    cover_port above 147 px, then 0: the keys clear the bar
+12-26 01:20:44.534 I/CRESCENT( 3245): ok    cover_port above 147 px, then 147: the keys clear the bar
+12-26 01:20:44.827 I/CRESCENT( 3245): ok    cover_port above 147 px, then 300: the keys clear the bar
+12-26 01:20:45.115 I/CRESCENT( 3245): ok    cover_port above 147 px, then 147: the keys clear the bar
+12-26 01:20:45.428 I/CRESCENT( 3245): ok    cover_port above 147 px: the keys were held higher and came back
+12-26 01:20:45.428 I/CRESCENT( 3245): ok    cover_port above 147 px: and nothing was forgotten
+12-26 01:20:45.435 I/CRESCENT( 3245): ok    cover_port: there is a way back to before the update
+12-26 01:20:45.755 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: it is
+12-26 01:20:45.755 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: what it learned about each key is there
+12-26 01:20:45.755 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: its history is there
+12-26 01:20:45.793 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: build 45 would still recognise it
+12-26 01:20:45.850 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: opened again it stays
+12-26 01:20:46.368 I/CRESCENT( 3245): ok    cover_port FULL above 147 px, even: switched off, every key is where it was
+12-26 01:20:46.907 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: it is
+12-26 01:20:46.907 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: what it learned about each key is there
+12-26 01:20:46.907 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: its history is there
+12-26 01:20:46.955 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: build 45 would still recognise it
+12-26 01:20:47.012 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: opened again it stays
+12-26 01:20:47.526 I/CRESCENT( 3245): ok    cover_port ONE_RIGHT above 147 px, even: switched off, every key is where it was
+12-26 01:20:48.219 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px: every key is where it was
+12-26 01:20:48.219 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px: what it learned about each key is there
+12-26 01:20:48.219 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px: its history is there
+12-26 01:20:48.255 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px: build 45 would still recognise it
+12-26 01:20:48.865 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px: every key is where it was
+12-26 01:20:48.865 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px: what it learned about each key is there
+12-26 01:20:48.865 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px: its history is there
+12-26 01:20:48.891 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px: build 45 would still recognise it
+12-26 01:20:50.185 I/CRESCENT( 3245): ok    main_land above 126 px, then 420: the keys clear the bar
+12-26 01:20:50.782 I/CRESCENT( 3245): ok    main_land above 126 px, then 0: the keys clear the bar
+12-26 01:20:51.400 I/CRESCENT( 3245): ok    main_land above 126 px, then 126: the keys clear the bar
+12-26 01:20:52.028 I/CRESCENT( 3245): ok    main_land above 126 px, then 300: the keys clear the bar
+12-26 01:20:52.644 I/CRESCENT( 3245): ok    main_land above 126 px, then 126: the keys clear the bar
+12-26 01:20:53.247 I/CRESCENT( 3245): ok    main_land above 126 px: the keys were held higher and came back
+12-26 01:20:53.247 I/CRESCENT( 3245): ok    main_land above 126 px: and nothing was forgotten
+12-26 01:20:53.254 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:20:53.891 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: it is
+12-26 01:20:53.892 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: what it learned about each key is there
+12-26 01:20:53.892 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: its history is there
+12-26 01:20:53.930 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: build 45 would still recognise it
+12-26 01:20:53.977 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: opened again it stays
+12-26 01:20:54.572 I/CRESCENT( 3245): ok    main_land SPLIT above 126 px, even: switched off, every key is where it was
+12-26 01:20:55.150 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: it is
+12-26 01:20:55.150 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: what it learned about each key is there
+12-26 01:20:55.150 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: its history is there
+12-26 01:20:55.187 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: build 45 would still recognise it
+12-26 01:20:55.244 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: opened again it stays
+12-26 01:20:55.795 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 126 px, even: switched off, every key is where it was
+12-26 01:20:56.455 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px: every key is where it was
+12-26 01:20:56.455 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px: what it learned about each key is there
+12-26 01:20:56.455 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px: its history is there
+12-26 01:20:56.485 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px: build 45 would still recognise it
+12-26 01:20:57.031 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px: every key is where it was
+12-26 01:20:57.031 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px: what it learned about each key is there
+12-26 01:20:57.032 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px: its history is there
+12-26 01:20:57.063 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px: build 45 would still recognise it
+12-26 01:20:58.276 I/CRESCENT( 3245): ok    main_land above 0 px, then 420: the keys clear the bar
+12-26 01:20:58.892 I/CRESCENT( 3245): ok    main_land above 0 px, then 0: the keys clear the bar
+12-26 01:20:59.531 I/CRESCENT( 3245): ok    main_land above 0 px, then 0: the keys clear the bar
+12-26 01:21:00.266 I/CRESCENT( 3245): ok    main_land above 0 px, then 300: the keys clear the bar
+12-26 01:21:00.900 I/CRESCENT( 3245): ok    main_land above 0 px, then 0: the keys clear the bar
+12-26 01:21:01.514 I/CRESCENT( 3245): ok    main_land above 0 px: the keys were held higher and came back
+12-26 01:21:01.515 I/CRESCENT( 3245): ok    main_land above 0 px: and nothing was forgotten
+12-26 01:21:01.522 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:02.158 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: it is
+12-26 01:21:02.158 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: what it learned about each key is there
+12-26 01:21:02.158 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: its history is there
+12-26 01:21:02.191 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: build 45 would still recognise it
+12-26 01:21:02.246 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: opened again it stays
+12-26 01:21:02.857 I/CRESCENT( 3245): ok    main_land SPLIT above 0 px, even: switched off, every key is where it was
+12-26 01:21:03.431 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: it is
+12-26 01:21:03.431 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: what it learned about each key is there
+12-26 01:21:03.431 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: its history is there
+12-26 01:21:03.471 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: build 45 would still recognise it
+12-26 01:21:03.532 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: opened again it stays
+12-26 01:21:04.087 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 0 px, even: switched off, every key is where it was
+12-26 01:21:04.741 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px: every key is where it was
+12-26 01:21:04.741 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px: what it learned about each key is there
+12-26 01:21:04.741 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px: its history is there
+12-26 01:21:04.766 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px: build 45 would still recognise it
+12-26 01:21:05.354 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px: every key is where it was
+12-26 01:21:05.354 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px: what it learned about each key is there
+12-26 01:21:05.354 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px: its history is there
+12-26 01:21:05.380 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px: build 45 would still recognise it
+12-26 01:21:06.575 I/CRESCENT( 3245): ok    main_land above 48 px, then 420: the keys clear the bar
+12-26 01:21:07.223 I/CRESCENT( 3245): ok    main_land above 48 px, then 0: the keys clear the bar
+12-26 01:21:07.844 I/CRESCENT( 3245): ok    main_land above 48 px, then 48: the keys clear the bar
+12-26 01:21:08.469 I/CRESCENT( 3245): ok    main_land above 48 px, then 300: the keys clear the bar
+12-26 01:21:09.097 I/CRESCENT( 3245): ok    main_land above 48 px, then 48: the keys clear the bar
+12-26 01:21:09.708 I/CRESCENT( 3245): ok    main_land above 48 px: the keys were held higher and came back
+12-26 01:21:09.708 I/CRESCENT( 3245): ok    main_land above 48 px: and nothing was forgotten
+12-26 01:21:09.715 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:10.331 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: it is
+12-26 01:21:10.331 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: what it learned about each key is there
+12-26 01:21:10.331 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: its history is there
+12-26 01:21:10.361 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: build 45 would still recognise it
+12-26 01:21:10.417 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: opened again it stays
+12-26 01:21:11.000 I/CRESCENT( 3245): ok    main_land SPLIT above 48 px, even: switched off, every key is where it was
+12-26 01:21:11.578 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: it is
+12-26 01:21:11.578 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: what it learned about each key is there
+12-26 01:21:11.578 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: its history is there
+12-26 01:21:11.616 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: build 45 would still recognise it
+12-26 01:21:11.675 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: opened again it stays
+12-26 01:21:12.219 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 48 px, even: switched off, every key is where it was
+12-26 01:21:12.870 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px: every key is where it was
+12-26 01:21:12.870 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px: what it learned about each key is there
+12-26 01:21:12.870 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px: its history is there
+12-26 01:21:12.896 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px: build 45 would still recognise it
+12-26 01:21:13.405 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px: every key is where it was
+12-26 01:21:13.405 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px: what it learned about each key is there
+12-26 01:21:13.405 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px: its history is there
+12-26 01:21:13.429 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px: build 45 would still recognise it
+12-26 01:21:14.580 I/CRESCENT( 3245): ok    main_land above 63 px, then 420: the keys clear the bar
+12-26 01:21:15.222 I/CRESCENT( 3245): ok    main_land above 63 px, then 0: the keys clear the bar
+12-26 01:21:15.872 I/CRESCENT( 3245): ok    main_land above 63 px, then 63: the keys clear the bar
+12-26 01:21:16.499 I/CRESCENT( 3245): ok    main_land above 63 px, then 300: the keys clear the bar
+12-26 01:21:17.108 I/CRESCENT( 3245): ok    main_land above 63 px, then 63: the keys clear the bar
+12-26 01:21:17.729 I/CRESCENT( 3245): ok    main_land above 63 px: the keys were held higher and came back
+12-26 01:21:17.729 I/CRESCENT( 3245): ok    main_land above 63 px: and nothing was forgotten
+12-26 01:21:17.736 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:18.345 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: it is
+12-26 01:21:18.345 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: what it learned about each key is there
+12-26 01:21:18.345 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: its history is there
+12-26 01:21:18.379 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: build 45 would still recognise it
+12-26 01:21:18.427 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: opened again it stays
+12-26 01:21:19.036 I/CRESCENT( 3245): ok    main_land SPLIT above 63 px, even: switched off, every key is where it was
+12-26 01:21:19.593 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: it is
+12-26 01:21:19.593 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: what it learned about each key is there
+12-26 01:21:19.593 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: its history is there
+12-26 01:21:19.629 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: build 45 would still recognise it
+12-26 01:21:19.700 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: opened again it stays
+12-26 01:21:20.266 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 63 px, even: switched off, every key is where it was
+12-26 01:21:20.888 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px: every key is where it was
+12-26 01:21:20.888 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px: what it learned about each key is there
+12-26 01:21:20.888 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px: its history is there
+12-26 01:21:20.913 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px: build 45 would still recognise it
+12-26 01:21:21.446 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px: every key is where it was
+12-26 01:21:21.446 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px: what it learned about each key is there
+12-26 01:21:21.446 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px: its history is there
+12-26 01:21:21.474 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px: build 45 would still recognise it
+12-26 01:21:22.663 I/CRESCENT( 3245): ok    main_land above 71 px, then 420: the keys clear the bar
+12-26 01:21:23.259 I/CRESCENT( 3245): ok    main_land above 71 px, then 0: the keys clear the bar
+12-26 01:21:23.874 I/CRESCENT( 3245): ok    main_land above 71 px, then 71: the keys clear the bar
+12-26 01:21:24.473 I/CRESCENT( 3245): ok    main_land above 71 px, then 300: the keys clear the bar
+12-26 01:21:25.067 I/CRESCENT( 3245): ok    main_land above 71 px, then 71: the keys clear the bar
+12-26 01:21:25.663 I/CRESCENT( 3245): ok    main_land above 71 px: the keys were held higher and came back
+12-26 01:21:25.664 I/CRESCENT( 3245): ok    main_land above 71 px: and nothing was forgotten
+12-26 01:21:25.671 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:26.299 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: it is
+12-26 01:21:26.299 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: what it learned about each key is there
+12-26 01:21:26.299 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: its history is there
+12-26 01:21:26.330 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: build 45 would still recognise it
+12-26 01:21:26.375 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: opened again it stays
+12-26 01:21:26.972 I/CRESCENT( 3245): ok    main_land SPLIT above 71 px, even: switched off, every key is where it was
+12-26 01:21:27.550 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: it is
+12-26 01:21:27.550 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: what it learned about each key is there
+12-26 01:21:27.550 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: its history is there
+12-26 01:21:27.585 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: build 45 would still recognise it
+12-26 01:21:27.643 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: opened again it stays
+12-26 01:21:28.192 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 71 px, even: switched off, every key is where it was
+12-26 01:21:28.807 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px: every key is where it was
+12-26 01:21:28.807 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px: what it learned about each key is there
+12-26 01:21:28.807 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px: its history is there
+12-26 01:21:28.831 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px: build 45 would still recognise it
+12-26 01:21:29.369 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px: every key is where it was
+12-26 01:21:29.370 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px: what it learned about each key is there
+12-26 01:21:29.370 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px: its history is there
+12-26 01:21:29.394 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px: build 45 would still recognise it
+12-26 01:21:30.568 I/CRESCENT( 3245): ok    main_land above 95 px, then 420: the keys clear the bar
+12-26 01:21:31.208 I/CRESCENT( 3245): ok    main_land above 95 px, then 0: the keys clear the bar
+12-26 01:21:31.805 I/CRESCENT( 3245): ok    main_land above 95 px, then 95: the keys clear the bar
+12-26 01:21:32.432 I/CRESCENT( 3245): ok    main_land above 95 px, then 300: the keys clear the bar
+12-26 01:21:33.503 I/CRESCENT( 3245): ok    main_land above 95 px, then 95: the keys clear the bar
+12-26 01:21:34.349 I/CRESCENT( 3245): ok    main_land above 95 px: the keys were held higher and came back
+12-26 01:21:34.349 I/CRESCENT( 3245): ok    main_land above 95 px: and nothing was forgotten
+12-26 01:21:34.356 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:34.969 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: it is
+12-26 01:21:34.969 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: what it learned about each key is there
+12-26 01:21:34.969 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: its history is there
+12-26 01:21:35.000 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: build 45 would still recognise it
+12-26 01:21:35.050 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: opened again it stays
+12-26 01:21:35.657 I/CRESCENT( 3245): ok    main_land SPLIT above 95 px, even: switched off, every key is where it was
+12-26 01:21:36.273 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: it is
+12-26 01:21:36.274 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: what it learned about each key is there
+12-26 01:21:36.274 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: its history is there
+12-26 01:21:36.311 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: build 45 would still recognise it
+12-26 01:21:36.369 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: opened again it stays
+12-26 01:21:36.907 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 95 px, even: switched off, every key is where it was
+12-26 01:21:37.542 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px: every key is where it was
+12-26 01:21:37.542 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px: what it learned about each key is there
+12-26 01:21:37.542 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px: its history is there
+12-26 01:21:37.566 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px: build 45 would still recognise it
+12-26 01:21:38.075 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px: every key is where it was
+12-26 01:21:38.075 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px: what it learned about each key is there
+12-26 01:21:38.075 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px: its history is there
+12-26 01:21:38.100 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px: build 45 would still recognise it
+12-26 01:21:39.276 I/CRESCENT( 3245): ok    main_land above 147 px, then 420: the keys clear the bar
+12-26 01:21:39.871 I/CRESCENT( 3245): ok    main_land above 147 px, then 0: the keys clear the bar
+12-26 01:21:40.459 I/CRESCENT( 3245): ok    main_land above 147 px, then 147: the keys clear the bar
+12-26 01:21:41.049 I/CRESCENT( 3245): ok    main_land above 147 px, then 300: the keys clear the bar
+12-26 01:21:41.652 I/CRESCENT( 3245): ok    main_land above 147 px, then 147: the keys clear the bar
+12-26 01:21:42.250 I/CRESCENT( 3245): ok    main_land above 147 px: the keys were held higher and came back
+12-26 01:21:42.250 I/CRESCENT( 3245): ok    main_land above 147 px: and nothing was forgotten
+12-26 01:21:42.257 I/CRESCENT( 3245): ok    main_land: there is a way back to before the update
+12-26 01:21:42.901 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: it is
+12-26 01:21:42.901 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: what it learned about each key is there
+12-26 01:21:42.901 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: its history is there
+12-26 01:21:42.939 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: build 45 would still recognise it
+12-26 01:21:42.989 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: opened again it stays
+12-26 01:21:43.596 I/CRESCENT( 3245): ok    main_land SPLIT above 147 px, even: switched off, every key is where it was
+12-26 01:21:44.164 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: it is
+12-26 01:21:44.164 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: what it learned about each key is there
+12-26 01:21:44.164 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: its history is there
+12-26 01:21:44.205 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: build 45 would still recognise it
+12-26 01:21:44.268 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: opened again it stays
+12-26 01:21:44.802 I/CRESCENT( 3245): ok    main_land ONE_RIGHT above 147 px, even: switched off, every key is where it was
+12-26 01:21:44.819 I/AndroidRuntime( 3221): VM exiting with result code 0.
+12-26 01:21:45.040 D/AndroidRuntime( 4237): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:21:45.047 I/AndroidRuntime( 4237): Using default boot image
+12-26 01:21:45.047 I/AndroidRuntime( 4237): Leaving lock profiling enabled
+12-26 01:21:45.178 D/AndroidRuntime( 4237): Calling main entry com.android.commands.am.Am
+12-26 01:22:46.525 I/CRESCENT( 4248): FUZZ cover done hands=12 steps=297 distinct=0 lost=0 {}
+12-26 01:23:54.728 I/CRESCENT( 4248): FUZZ main done hands=12 steps=348 distinct=0 lost=0 {}
+12-26 01:23:54.932 I/AndroidRuntime( 4237): VM exiting with result code 0.
+12-26 01:23:56.276 D/AndroidRuntime( 4565): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:23:56.301 I/AndroidRuntime( 4565): Using default boot image
+12-26 01:23:56.301 I/AndroidRuntime( 4565): Leaving lock profiling enabled
+12-26 01:23:56.529 D/AndroidRuntime( 4565): Calling main entry com.android.commands.am.Am
+12-26 01:24:04.441 I/VITALS  ( 4582): main open#0 visible=767ms busy=2087ms worst=1365ms
+12-26 01:24:04.447 I/VITALS  ( 4582): main open#0  86% of 486 looks: android: performDraw
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   9% of 486 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: BinderProxy.transactNative
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: String.charAt
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: SurfaceControl.nativeApplyTransaction
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: HardwareRenderer.nSetSurface
+12-26 01:24:04.448 I/VITALS  ( 4582): main open#0   0% of 486 looks: KeyboardView.onDraw > KeyboardView.legend > KeyboardView.label [BaseRecordingCanvas.nDrawText]
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: CrescentIME.onCreateInputView > LayoutEngine.modeFor > LayoutSolver.valueOf [String.length]
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: Point.set
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: KeyboardView.onDraw > KeyboardView.render [KeyboardView.render]
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: WordLineView.onDraw > Icons.draw > Icons.get [StringBlock.nativeGetStyle]
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: SparseArray.get
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: AssetManager.nativeGetResourceValue
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: android: DisplayEventReceiver.nativeGetLatestVsyncEventData
+12-26 01:24:04.449 I/VITALS  ( 4582): main open#0   0% of 486 looks: KeyboardView.onDraw > StonePainter.draw > StonePainter.make [IntProgressionIterator.nextInt]
+12-26 01:24:06.187 I/VITALS  ( 4582): main open#1 visible=128ms busy=132ms worst=99ms
+12-26 01:24:07.794 I/VITALS  ( 4582): main open#2 visible=6ms busy=101ms worst=81ms
+12-26 01:24:09.420 I/VITALS  ( 4582): main open#3 visible=25ms busy=125ms worst=91ms
+12-26 01:25:08.928 I/VITALS  ( 4582): main typing keys=190 busy/key=89.14ms worst=113.9ms p99msg=67.9ms tapToText p50=109ms p95=160ms alloc/key=113.2KB
+12-26 01:25:08.982 I/VITALS  ( 4582): main frames=754 for 190 keys p50=61ms p90=101ms gpu p50=4950ms p90=4950ms slow: ui=263 uploads=33 draw=716
+12-26 01:25:28.650 I/VITALS  ( 4582): main garbage/key=83.2KB, the app typed into included
+12-26 01:25:36.668 I/VITALS  ( 4582): main garbage/letter without a keyboard=51.5KB
+12-26 01:25:36.668 I/VITALS  ( 4582): main text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0  75% of 36 looks: android: performDraw
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: KeyboardView.onDraw > StonePainter.draw > StonePainter.make [Math.max]
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: android: SurfaceControl.nativeApplyTransaction
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: android: Math.min
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: android: Reference.get
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: Vitals.run > LayoutRepository.keyOf > Posture.getId [StringBuilder.toString]
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: android: BinderProxy.transactNative
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: android: relayoutWindow
+12-26 01:25:37.782 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: Vitals.run > CrescentIME.setLastHeightIfChanged > Prefs.setLastHeight [MessageQueue.nativeWake]
+12-26 01:25:37.783 I/VITALS  ( 4582): main layoutSwitch#0   2% of 36 looks: KeyboardView.onDraw > StonePainter.make > StonePainter.trace [IntProgression$Companion.fromClosedRange]
+12-26 01:25:41.095 I/VITALS  ( 4582): main layoutSwitch worst=128/88/84/99ms busy=145/97/102/116ms
+12-26 01:25:41.111 I/VITALS  ( 4582): main pss=72MB java=22532KB native=21028KB graphics=0KB height=1074
+12-26 01:25:47.412 I/VITALS  ( 4582): cover open#0 visible=282ms busy=608ms worst=143ms
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0  46% of 102 looks: android: performDraw
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0  40% of 102 looks: CrescentIME.onCreateInputView > LayoutRepository.openNow [Unsafe.park]
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   2% of 102 looks: android: relayoutWindow
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: SurfaceControl.nativeApplyTransaction
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: Integer.formatUnsignedInt
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: CrescentIME.onCreateInputView > CrescentIME.setLastHeightIfChanged > Prefs.setLastHeight [MessageQueue.nativeWake]
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: MessageQueue.next
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: KeyboardView.onDraw > Icons.draw > Icons.get [StringBlock.nativeGetStyle]
+12-26 01:25:47.413 I/VITALS  ( 4582): cover open#0   0% of 102 looks: KeyboardView.onDraw > KeyboardView.legend > Icons.draw [Drawable.updateTintFilter]
+12-26 01:25:47.414 I/VITALS  ( 4582): cover open#0   0% of 102 looks: CrescentIME.onStartInputView > MotionSensor.wake [SystemSensorManager$BaseEventQueue.nativeEnableSensor]
+12-26 01:25:47.414 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: NativeAllocationRegistry.applyFreeFunction
+12-26 01:25:47.414 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: Reference.get
+12-26 01:25:47.414 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: performMeasure
+12-26 01:25:47.414 I/VITALS  ( 4582): cover open#0   0% of 102 looks: android: show
+12-26 01:25:49.122 I/VITALS  ( 4582): cover open#1 visible=106ms busy=134ms worst=84ms
+12-26 01:25:50.821 I/VITALS  ( 4582): cover open#2 visible=96ms busy=111ms worst=80ms
+12-26 01:25:52.498 I/VITALS  ( 4582): cover open#3 visible=76ms busy=105ms worst=69ms
+12-26 01:26:33.455 I/VITALS  ( 4582): cover typing keys=190 busy/key=46.92ms worst=83.1ms p99msg=37.0ms tapToText p50=68ms p95=92ms alloc/key=114.5KB
+12-26 01:26:33.491 I/VITALS  ( 4582): cover frames=757 for 190 keys p50=38ms p90=61ms gpu p50=4950ms p90=4950ms slow: ui=157 uploads=11 draw=636
+12-26 01:26:47.215 I/VITALS  ( 4582): cover garbage/key=85.6KB, the app typed into included
+12-26 01:26:54.010 I/VITALS  ( 4582): cover garbage/letter without a keyboard=49.9KB
+12-26 01:26:54.010 I/VITALS  ( 4582): cover text=ends the quick brown fox jumps over the lazy dog and then we went home for dinner with some friends 
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0  85% of 35 looks: android: performDraw
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0   2% of 35 looks: KeyboardView.onDraw > Icons.draw > Icons.get [AssetManager.nativeRetrieveAttributes]
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0   2% of 35 looks: android: BinderProxy.transactNative
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0   2% of 35 looks: Vitals.run > LayoutEngine.signature > LayoutEngine.baseSignature [String.indexOf]
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0   2% of 35 looks: android: performMeasure
+12-26 01:26:55.131 I/VITALS  ( 4582): cover layoutSwitch#0   2% of 35 looks: KeyboardView.onDraw > KeyboardView.render > KeyboardView.record [Canvas.save]
+12-26 01:26:58.440 I/VITALS  ( 4582): cover layoutSwitch worst=140/72/76/68ms busy=156/80/86/88ms
+12-26 01:26:58.456 I/VITALS  ( 4582): cover pss=78MB java=27104KB native=22168KB graphics=0KB height=959
+12-26 01:26:59.096 I/AndroidRuntime( 4565): VM exiting with result code 0.
+12-26 01:26:59.685 D/AndroidRuntime( 5716): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:26:59.690 I/AndroidRuntime( 5716): Using default boot image
+12-26 01:26:59.695 I/AndroidRuntime( 5716): Leaving lock profiling enabled
+12-26 01:26:59.828 D/InputMethodManagerService(  572): Initializing Handwriting Spy
+12-26 01:26:59.938 D/AndroidRuntime( 5716): Calling main entry com.android.commands.am.Am
+12-26 01:27:06.891 I/CRESCENT( 5770): ok    a keyboard is up
+12-26 01:27:07.256 I/KEYMAP  ( 5770): a:129,1467 b:726,1640 c:493,1639 d:374,1477 e:317,1315 f:491,1479 g:608,1481 h:725,1480 i:899,1318 j:842,1479 k:960,1475 l:1088,1470 m:960,1635 n:843,1638 o:1016,1314 p:1134,1308 q:83,1304 r:433,1319 s:257,1473 t:550,1320 u:782,1320 v:609,1640 w:201,1310 x:375,1637 y:666,1321 z:261,1633 space:670,1800
+12-26 01:27:08.026 I/AndroidRuntime( 5716): VM exiting with result code 0.
+12-26 01:27:09.112 D/InputMethodManagerService(  572): Initializing Handwriting Spy
+12-26 01:27:09.951 I/InputMethodManagerService(  572): Input method reinstalling, clearing additional subtypes: ComponentInfo{com.garrietta.crescent/com.garrietta.crescent.CrescentIME}
+12-26 01:27:18.287 D/AndroidRuntime( 5978): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:18.291 I/AndroidRuntime( 5978): Using default boot image
+12-26 01:27:18.291 I/AndroidRuntime( 5978): Leaving lock profiling enabled
+12-26 01:27:18.374 D/AndroidRuntime( 5978): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:27:19.431 D/AndroidRuntime( 5978): Shutting down VM
+12-26 01:27:26.232 D/AndroidRuntime( 6041): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:26.235 I/AndroidRuntime( 6041): Using default boot image
+12-26 01:27:26.235 I/AndroidRuntime( 6041): Leaving lock profiling enabled
+12-26 01:27:26.317 D/AndroidRuntime( 6041): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:27:27.346 D/AndroidRuntime( 6041): Shutting down VM
+12-26 01:27:28.572 W/InputMethodManagerService(  572): Session failed to close due to remote exception
+12-26 01:27:28.572 W/InputMethodManagerService(  572): android.os.DeadObjectException
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.BinderProxy.transactNative(Native Method)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.BinderProxy.transact(BinderProxy.java:586)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.internal.inputmethod.IInputMethodSession$Stub$Proxy.finishSession(IInputMethodSession.java:356)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService.finishSessionLocked(InputMethodManagerService.java:2600)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService.clearClientSessionLocked(InputMethodManagerService.java:2572)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService.lambda$clearClientSessionsLocked$9(InputMethodManagerService.java:2633)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService.$r8$lambda$8ZQ2nu2-aBxC49RVGN6PZWSEoPg(InputMethodManagerService.java:0)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService$$ExternalSyntheticLambda14.accept(R8$$SyntheticClass:0)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.ClientController.forAllClients(ClientController.java:132)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodManagerService.clearClientSessionsLocked(InputMethodManagerService.java:2636)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodBindingController.clearCurMethodAndSessions(InputMethodBindingController.java:486)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodBindingController.-$$Nest$mclearCurMethodAndSessions(InputMethodBindingController.java:0)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.inputmethod.InputMethodBindingController$2.onServiceDisconnected(InputMethodBindingController.java:438)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.app.LoadedApk$ServiceDispatcher.doConnected(LoadedApk.java:2203)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.app.LoadedApk$ServiceDispatcher$RunConnection.run(LoadedApk.java:2243)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.Handler.handleCallback(Handler.java:959)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.Handler.dispatchMessage(Handler.java:100)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.Looper.loopOnce(Looper.java:232)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at android.os.Looper.loop(Looper.java:317)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.SystemServer.run(SystemServer.java:973)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.server.SystemServer.main(SystemServer.java:657)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at java.lang.reflect.Method.invoke(Native Method)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+12-26 01:27:28.572 W/InputMethodManagerService(  572): 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:864)
+12-26 01:27:29.005 D/InputMethodManagerService(  572): Initializing Handwriting Spy
+12-26 01:27:49.537 D/AndroidRuntime( 6348): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:49.540 I/AndroidRuntime( 6348): Using default boot image
+12-26 01:27:49.540 I/AndroidRuntime( 6348): Leaving lock profiling enabled
+12-26 01:27:49.619 D/AndroidRuntime( 6348): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:27:50.700 D/AndroidRuntime( 6348): Shutting down VM
+12-26 01:27:52.891 D/AndroidRuntime( 6380): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:52.896 I/AndroidRuntime( 6380): Using default boot image
+12-26 01:27:52.896 I/AndroidRuntime( 6380): Leaving lock profiling enabled
+12-26 01:27:52.999 D/AndroidRuntime( 6380): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:27:54.065 D/AndroidRuntime( 6380): Shutting down VM
+12-26 01:27:55.963 D/AndroidRuntime( 6400): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:55.967 I/AndroidRuntime( 6400): Using default boot image
+12-26 01:27:55.967 I/AndroidRuntime( 6400): Leaving lock profiling enabled
+12-26 01:27:56.046 D/AndroidRuntime( 6400): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:27:57.130 D/AndroidRuntime( 6400): Shutting down VM
+12-26 01:27:59.038 D/AndroidRuntime( 6417): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:27:59.041 I/AndroidRuntime( 6417): Using default boot image
+12-26 01:27:59.041 I/AndroidRuntime( 6417): Leaving lock profiling enabled
+12-26 01:27:59.131 D/AndroidRuntime( 6417): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:00.182 D/AndroidRuntime( 6417): Shutting down VM
+12-26 01:28:02.106 D/AndroidRuntime( 6434): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:02.110 I/AndroidRuntime( 6434): Using default boot image
+12-26 01:28:02.110 I/AndroidRuntime( 6434): Leaving lock profiling enabled
+12-26 01:28:02.199 D/AndroidRuntime( 6434): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:03.254 D/AndroidRuntime( 6434): Shutting down VM
+12-26 01:28:05.194 D/AndroidRuntime( 6451): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:05.197 I/AndroidRuntime( 6451): Using default boot image
+12-26 01:28:05.197 I/AndroidRuntime( 6451): Leaving lock profiling enabled
+12-26 01:28:05.275 D/AndroidRuntime( 6451): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:06.318 D/AndroidRuntime( 6451): Shutting down VM
+12-26 01:28:08.224 D/AndroidRuntime( 6468): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:08.227 I/AndroidRuntime( 6468): Using default boot image
+12-26 01:28:08.227 I/AndroidRuntime( 6468): Leaving lock profiling enabled
+12-26 01:28:08.308 D/AndroidRuntime( 6468): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:09.380 D/AndroidRuntime( 6468): Shutting down VM
+12-26 01:28:11.282 D/AndroidRuntime( 6486): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:11.285 I/AndroidRuntime( 6486): Using default boot image
+12-26 01:28:11.285 I/AndroidRuntime( 6486): Leaving lock profiling enabled
+12-26 01:28:11.367 D/AndroidRuntime( 6486): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:12.453 D/AndroidRuntime( 6486): Shutting down VM
+12-26 01:28:14.371 D/AndroidRuntime( 6504): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:14.375 I/AndroidRuntime( 6504): Using default boot image
+12-26 01:28:14.375 I/AndroidRuntime( 6504): Leaving lock profiling enabled
+12-26 01:28:14.454 D/AndroidRuntime( 6504): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:15.529 D/AndroidRuntime( 6504): Shutting down VM
+12-26 01:28:17.426 D/AndroidRuntime( 6521): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:17.429 I/AndroidRuntime( 6521): Using default boot image
+12-26 01:28:17.429 I/AndroidRuntime( 6521): Leaving lock profiling enabled
+12-26 01:28:17.527 D/AndroidRuntime( 6521): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:18.571 D/AndroidRuntime( 6521): Shutting down VM
+12-26 01:28:20.469 D/AndroidRuntime( 6538): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:20.471 I/AndroidRuntime( 6538): Using default boot image
+12-26 01:28:20.471 I/AndroidRuntime( 6538): Leaving lock profiling enabled
+12-26 01:28:20.566 D/AndroidRuntime( 6538): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:21.669 D/AndroidRuntime( 6538): Shutting down VM
+12-26 01:28:26.417 D/AndroidRuntime( 6655): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:26.420 I/AndroidRuntime( 6655): Using default boot image
+12-26 01:28:26.420 I/AndroidRuntime( 6655): Leaving lock profiling enabled
+12-26 01:28:26.498 D/AndroidRuntime( 6655): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:27.596 D/AndroidRuntime( 6655): Shutting down VM
+12-26 01:28:29.556 D/AndroidRuntime( 6697): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:29.564 I/AndroidRuntime( 6697): Using default boot image
+12-26 01:28:29.565 I/AndroidRuntime( 6697): Leaving lock profiling enabled
+12-26 01:28:29.645 D/AndroidRuntime( 6697): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:30.696 D/AndroidRuntime( 6697): Shutting down VM
+12-26 01:28:32.615 D/AndroidRuntime( 6715): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:32.620 I/AndroidRuntime( 6715): Using default boot image
+12-26 01:28:32.620 I/AndroidRuntime( 6715): Leaving lock profiling enabled
+12-26 01:28:32.697 D/AndroidRuntime( 6715): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:33.763 D/AndroidRuntime( 6715): Shutting down VM
+12-26 01:28:35.672 D/AndroidRuntime( 6733): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:35.675 I/AndroidRuntime( 6733): Using default boot image
+12-26 01:28:35.675 I/AndroidRuntime( 6733): Leaving lock profiling enabled
+12-26 01:28:35.752 D/AndroidRuntime( 6733): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:36.816 D/AndroidRuntime( 6733): Shutting down VM
+12-26 01:28:38.730 D/AndroidRuntime( 6751): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:38.733 I/AndroidRuntime( 6751): Using default boot image
+12-26 01:28:38.733 I/AndroidRuntime( 6751): Leaving lock profiling enabled
+12-26 01:28:38.810 D/AndroidRuntime( 6751): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:39.853 D/AndroidRuntime( 6751): Shutting down VM
+12-26 01:28:41.853 D/AndroidRuntime( 6813): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:41.859 I/AndroidRuntime( 6813): Using default boot image
+12-26 01:28:41.859 I/AndroidRuntime( 6813): Leaving lock profiling enabled
+12-26 01:28:41.986 D/AndroidRuntime( 6813): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:43.076 D/AndroidRuntime( 6813): Shutting down VM
+12-26 01:28:45.025 D/AndroidRuntime( 6837): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:45.035 I/AndroidRuntime( 6837): Using default boot image
+12-26 01:28:45.035 I/AndroidRuntime( 6837): Leaving lock profiling enabled
+12-26 01:28:45.126 D/AndroidRuntime( 6837): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:46.206 D/AndroidRuntime( 6837): Shutting down VM
+12-26 01:28:48.164 D/AndroidRuntime( 6863): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:48.168 I/AndroidRuntime( 6863): Using default boot image
+12-26 01:28:48.168 I/AndroidRuntime( 6863): Leaving lock profiling enabled
+12-26 01:28:48.325 D/AndroidRuntime( 6863): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:49.365 D/AndroidRuntime( 6863): Shutting down VM
+12-26 01:28:51.272 D/AndroidRuntime( 6890): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:51.276 I/AndroidRuntime( 6890): Using default boot image
+12-26 01:28:51.276 I/AndroidRuntime( 6890): Leaving lock profiling enabled
+12-26 01:28:51.383 D/AndroidRuntime( 6890): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:52.434 D/AndroidRuntime( 6890): Shutting down VM
+12-26 01:28:54.345 D/AndroidRuntime( 6908): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:54.348 I/AndroidRuntime( 6908): Using default boot image
+12-26 01:28:54.348 I/AndroidRuntime( 6908): Leaving lock profiling enabled
+12-26 01:28:54.428 D/AndroidRuntime( 6908): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:55.463 D/AndroidRuntime( 6908): Shutting down VM
+12-26 01:28:57.380 D/AndroidRuntime( 6926): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:28:57.383 I/AndroidRuntime( 6926): Using default boot image
+12-26 01:28:57.383 I/AndroidRuntime( 6926): Leaving lock profiling enabled
+12-26 01:28:57.489 D/AndroidRuntime( 6926): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:28:58.597 D/AndroidRuntime( 6926): Shutting down VM
+12-26 01:29:07.217 D/AndroidRuntime( 6972): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:07.221 I/AndroidRuntime( 6972): Using default boot image
+12-26 01:29:07.221 I/AndroidRuntime( 6972): Leaving lock profiling enabled
+12-26 01:29:07.299 D/AndroidRuntime( 6972): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:08.398 D/AndroidRuntime( 6972): Shutting down VM
+12-26 01:29:14.060 D/AndroidRuntime( 7041): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:14.063 I/AndroidRuntime( 7041): Using default boot image
+12-26 01:29:14.063 I/AndroidRuntime( 7041): Leaving lock profiling enabled
+12-26 01:29:14.173 D/AndroidRuntime( 7041): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:15.216 D/AndroidRuntime( 7041): Shutting down VM
+12-26 01:29:17.193 D/AndroidRuntime( 7068): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:17.196 I/AndroidRuntime( 7068): Using default boot image
+12-26 01:29:17.197 I/AndroidRuntime( 7068): Leaving lock profiling enabled
+12-26 01:29:17.279 D/AndroidRuntime( 7068): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:18.327 D/AndroidRuntime( 7068): Shutting down VM
+12-26 01:29:21.206 D/AndroidRuntime( 7108): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:21.209 I/AndroidRuntime( 7108): Using default boot image
+12-26 01:29:21.209 I/AndroidRuntime( 7108): Leaving lock profiling enabled
+12-26 01:29:21.288 D/AndroidRuntime( 7108): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:22.387 D/AndroidRuntime( 7108): Shutting down VM
+12-26 01:29:24.817 D/AndroidRuntime( 7135): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:24.821 I/AndroidRuntime( 7135): Using default boot image
+12-26 01:29:24.821 I/AndroidRuntime( 7135): Leaving lock profiling enabled
+12-26 01:29:24.899 D/AndroidRuntime( 7135): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:25.959 D/AndroidRuntime( 7135): Shutting down VM
+12-26 01:29:30.624 D/AndroidRuntime( 7202): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:30.628 I/AndroidRuntime( 7202): Using default boot image
+12-26 01:29:30.628 I/AndroidRuntime( 7202): Leaving lock profiling enabled
+12-26 01:29:30.725 D/AndroidRuntime( 7202): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:31.772 D/AndroidRuntime( 7202): Shutting down VM
+12-26 01:29:33.781 D/AndroidRuntime( 7234): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:33.784 I/AndroidRuntime( 7234): Using default boot image
+12-26 01:29:33.785 I/AndroidRuntime( 7234): Leaving lock profiling enabled
+12-26 01:29:33.864 D/AndroidRuntime( 7234): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:34.909 D/AndroidRuntime( 7234): Shutting down VM
+12-26 01:29:39.363 D/AndroidRuntime( 7260): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:39.368 I/AndroidRuntime( 7260): Using default boot image
+12-26 01:29:39.368 I/AndroidRuntime( 7260): Leaving lock profiling enabled
+12-26 01:29:39.471 D/AndroidRuntime( 7260): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:40.528 D/AndroidRuntime( 7260): Shutting down VM
+12-26 01:29:42.954 D/AndroidRuntime( 7285): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:42.957 I/AndroidRuntime( 7285): Using default boot image
+12-26 01:29:42.957 I/AndroidRuntime( 7285): Leaving lock profiling enabled
+12-26 01:29:43.052 D/AndroidRuntime( 7285): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:44.099 D/AndroidRuntime( 7285): Shutting down VM
+12-26 01:29:47.290 D/AndroidRuntime( 7322): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:47.293 I/AndroidRuntime( 7322): Using default boot image
+12-26 01:29:47.293 I/AndroidRuntime( 7322): Leaving lock profiling enabled
+12-26 01:29:47.370 D/AndroidRuntime( 7322): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:48.422 D/AndroidRuntime( 7322): Shutting down VM
+12-26 01:29:52.744 D/AndroidRuntime( 7355): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:52.747 I/AndroidRuntime( 7355): Using default boot image
+12-26 01:29:52.747 I/AndroidRuntime( 7355): Leaving lock profiling enabled
+12-26 01:29:52.825 D/AndroidRuntime( 7355): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:53.868 D/AndroidRuntime( 7355): Shutting down VM
+12-26 01:29:58.852 D/AndroidRuntime( 7417): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:29:58.855 I/AndroidRuntime( 7417): Using default boot image
+12-26 01:29:58.856 I/AndroidRuntime( 7417): Leaving lock profiling enabled
+12-26 01:29:58.935 D/AndroidRuntime( 7417): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:29:59.999 D/AndroidRuntime( 7417): Shutting down VM
+12-26 01:30:02.013 D/AndroidRuntime( 7442): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:02.016 I/AndroidRuntime( 7442): Using default boot image
+12-26 01:30:02.016 I/AndroidRuntime( 7442): Leaving lock profiling enabled
+12-26 01:30:02.117 D/AndroidRuntime( 7442): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:03.155 D/AndroidRuntime( 7442): Shutting down VM
+12-26 01:30:06.978 D/AndroidRuntime( 7471): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:06.982 I/AndroidRuntime( 7471): Using default boot image
+12-26 01:30:06.982 I/AndroidRuntime( 7471): Leaving lock profiling enabled
+12-26 01:30:07.062 D/AndroidRuntime( 7471): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:08.196 D/AndroidRuntime( 7471): Shutting down VM
+12-26 01:30:13.523 D/AndroidRuntime( 7546): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:13.526 I/AndroidRuntime( 7546): Using default boot image
+12-26 01:30:13.526 I/AndroidRuntime( 7546): Leaving lock profiling enabled
+12-26 01:30:13.612 D/AndroidRuntime( 7546): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:14.645 D/AndroidRuntime( 7546): Shutting down VM
+12-26 01:30:16.605 D/AndroidRuntime( 7571): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:16.609 I/AndroidRuntime( 7571): Using default boot image
+12-26 01:30:16.609 I/AndroidRuntime( 7571): Leaving lock profiling enabled
+12-26 01:30:16.684 D/AndroidRuntime( 7571): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:17.784 D/AndroidRuntime( 7571): Shutting down VM
+12-26 01:30:22.500 D/AndroidRuntime( 7633): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:22.503 I/AndroidRuntime( 7633): Using default boot image
+12-26 01:30:22.503 I/AndroidRuntime( 7633): Leaving lock profiling enabled
+12-26 01:30:22.587 D/AndroidRuntime( 7633): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:23.634 D/AndroidRuntime( 7633): Shutting down VM
+12-26 01:30:25.583 D/AndroidRuntime( 7657): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:25.587 I/AndroidRuntime( 7657): Using default boot image
+12-26 01:30:25.587 I/AndroidRuntime( 7657): Leaving lock profiling enabled
+12-26 01:30:25.682 D/AndroidRuntime( 7657): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:26.725 D/AndroidRuntime( 7657): Shutting down VM
+12-26 01:30:34.437 D/AndroidRuntime( 7705): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:34.441 I/AndroidRuntime( 7705): Using default boot image
+12-26 01:30:34.441 I/AndroidRuntime( 7705): Leaving lock profiling enabled
+12-26 01:30:34.529 D/AndroidRuntime( 7705): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:35.596 D/AndroidRuntime( 7705): Shutting down VM
+12-26 01:30:41.055 D/AndroidRuntime( 7734): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:41.058 I/AndroidRuntime( 7734): Using default boot image
+12-26 01:30:41.058 I/AndroidRuntime( 7734): Leaving lock profiling enabled
+12-26 01:30:41.136 D/AndroidRuntime( 7734): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:42.218 D/AndroidRuntime( 7734): Shutting down VM
+12-26 01:30:51.755 D/AndroidRuntime( 7833): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:51.758 I/AndroidRuntime( 7833): Using default boot image
+12-26 01:30:51.758 I/AndroidRuntime( 7833): Leaving lock profiling enabled
+12-26 01:30:51.837 D/AndroidRuntime( 7833): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:52.899 D/AndroidRuntime( 7833): Shutting down VM
+12-26 01:30:54.850 D/AndroidRuntime( 7861): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:54.855 I/AndroidRuntime( 7861): Using default boot image
+12-26 01:30:54.855 I/AndroidRuntime( 7861): Leaving lock profiling enabled
+12-26 01:30:54.942 D/AndroidRuntime( 7861): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:55.998 D/AndroidRuntime( 7861): Shutting down VM
+12-26 01:30:57.919 D/AndroidRuntime( 7879): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:30:57.924 I/AndroidRuntime( 7879): Using default boot image
+12-26 01:30:57.924 I/AndroidRuntime( 7879): Leaving lock profiling enabled
+12-26 01:30:58.012 D/AndroidRuntime( 7879): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:30:59.070 D/AndroidRuntime( 7879): Shutting down VM
+12-26 01:31:00.985 D/AndroidRuntime( 7896): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:00.988 I/AndroidRuntime( 7896): Using default boot image
+12-26 01:31:00.988 I/AndroidRuntime( 7896): Leaving lock profiling enabled
+12-26 01:31:01.073 D/AndroidRuntime( 7896): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:02.207 D/AndroidRuntime( 7896): Shutting down VM
+12-26 01:31:04.110 D/AndroidRuntime( 7914): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:04.112 I/AndroidRuntime( 7914): Using default boot image
+12-26 01:31:04.113 I/AndroidRuntime( 7914): Leaving lock profiling enabled
+12-26 01:31:04.214 D/AndroidRuntime( 7914): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:05.289 D/AndroidRuntime( 7914): Shutting down VM
+12-26 01:31:07.193 D/AndroidRuntime( 7932): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:07.204 I/AndroidRuntime( 7932): Using default boot image
+12-26 01:31:07.204 I/AndroidRuntime( 7932): Leaving lock profiling enabled
+12-26 01:31:07.291 D/AndroidRuntime( 7932): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:08.430 D/AndroidRuntime( 7932): Shutting down VM
+12-26 01:31:10.340 D/AndroidRuntime( 7950): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:10.344 I/AndroidRuntime( 7950): Using default boot image
+12-26 01:31:10.344 I/AndroidRuntime( 7950): Leaving lock profiling enabled
+12-26 01:31:10.424 D/AndroidRuntime( 7950): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:11.510 D/AndroidRuntime( 7950): Shutting down VM
+12-26 01:31:13.434 D/AndroidRuntime( 7968): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:13.437 I/AndroidRuntime( 7968): Using default boot image
+12-26 01:31:13.437 I/AndroidRuntime( 7968): Leaving lock profiling enabled
+12-26 01:31:13.539 D/AndroidRuntime( 7968): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:14.667 D/AndroidRuntime( 7968): Shutting down VM
+12-26 01:31:16.577 D/AndroidRuntime( 7986): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:16.580 I/AndroidRuntime( 7986): Using default boot image
+12-26 01:31:16.580 I/AndroidRuntime( 7986): Leaving lock profiling enabled
+12-26 01:31:16.661 D/AndroidRuntime( 7986): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:17.734 D/AndroidRuntime( 7986): Shutting down VM
+12-26 01:31:19.632 D/AndroidRuntime( 8004): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:19.635 I/AndroidRuntime( 8004): Using default boot image
+12-26 01:31:19.635 I/AndroidRuntime( 8004): Leaving lock profiling enabled
+12-26 01:31:19.711 D/AndroidRuntime( 8004): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:20.760 D/AndroidRuntime( 8004): Shutting down VM
+12-26 01:31:22.657 D/AndroidRuntime( 8021): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:22.660 I/AndroidRuntime( 8021): Using default boot image
+12-26 01:31:22.660 I/AndroidRuntime( 8021): Leaving lock profiling enabled
+12-26 01:31:22.739 D/AndroidRuntime( 8021): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:23.775 D/AndroidRuntime( 8021): Shutting down VM
+12-26 01:31:28.026 D/AndroidRuntime( 8081): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:28.029 I/AndroidRuntime( 8081): Using default boot image
+12-26 01:31:28.029 I/AndroidRuntime( 8081): Leaving lock profiling enabled
+12-26 01:31:28.111 D/AndroidRuntime( 8081): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:29.164 D/AndroidRuntime( 8081): Shutting down VM
+12-26 01:31:31.119 D/AndroidRuntime( 8108): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:31.122 I/AndroidRuntime( 8108): Using default boot image
+12-26 01:31:31.122 I/AndroidRuntime( 8108): Leaving lock profiling enabled
+12-26 01:31:31.219 D/AndroidRuntime( 8108): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:32.269 D/AndroidRuntime( 8108): Shutting down VM
+12-26 01:31:34.184 D/AndroidRuntime( 8125): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:34.188 I/AndroidRuntime( 8125): Using default boot image
+12-26 01:31:34.188 I/AndroidRuntime( 8125): Leaving lock profiling enabled
+12-26 01:31:34.267 D/AndroidRuntime( 8125): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:35.394 D/AndroidRuntime( 8125): Shutting down VM
+12-26 01:31:37.291 D/AndroidRuntime( 8144): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:37.294 I/AndroidRuntime( 8144): Using default boot image
+12-26 01:31:37.294 I/AndroidRuntime( 8144): Leaving lock profiling enabled
+12-26 01:31:37.370 D/AndroidRuntime( 8144): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:38.408 D/AndroidRuntime( 8144): Shutting down VM
+12-26 01:31:40.308 D/AndroidRuntime( 8164): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:40.311 I/AndroidRuntime( 8164): Using default boot image
+12-26 01:31:40.311 I/AndroidRuntime( 8164): Leaving lock profiling enabled
+12-26 01:31:40.388 D/AndroidRuntime( 8164): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:41.433 D/AndroidRuntime( 8164): Shutting down VM
+12-26 01:31:43.339 D/AndroidRuntime( 8182): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:43.342 I/AndroidRuntime( 8182): Using default boot image
+12-26 01:31:43.342 I/AndroidRuntime( 8182): Leaving lock profiling enabled
+12-26 01:31:43.418 D/AndroidRuntime( 8182): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:44.456 D/AndroidRuntime( 8182): Shutting down VM
+12-26 01:31:46.366 D/AndroidRuntime( 8200): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:46.369 I/AndroidRuntime( 8200): Using default boot image
+12-26 01:31:46.369 I/AndroidRuntime( 8200): Leaving lock profiling enabled
+12-26 01:31:46.446 D/AndroidRuntime( 8200): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:47.481 D/AndroidRuntime( 8200): Shutting down VM
+12-26 01:31:49.395 D/AndroidRuntime( 8217): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:49.398 I/AndroidRuntime( 8217): Using default boot image
+12-26 01:31:49.398 I/AndroidRuntime( 8217): Leaving lock profiling enabled
+12-26 01:31:49.477 D/AndroidRuntime( 8217): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:50.511 D/AndroidRuntime( 8217): Shutting down VM
+12-26 01:31:52.408 D/AndroidRuntime( 8235): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:52.412 I/AndroidRuntime( 8235): Using default boot image
+12-26 01:31:52.412 I/AndroidRuntime( 8235): Leaving lock profiling enabled
+12-26 01:31:52.494 D/AndroidRuntime( 8235): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:53.560 D/AndroidRuntime( 8235): Shutting down VM
+12-26 01:31:55.464 D/AndroidRuntime( 8253): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:55.468 I/AndroidRuntime( 8253): Using default boot image
+12-26 01:31:55.468 I/AndroidRuntime( 8253): Leaving lock profiling enabled
+12-26 01:31:55.561 D/AndroidRuntime( 8253): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:56.609 D/AndroidRuntime( 8253): Shutting down VM
+12-26 01:31:58.539 D/AndroidRuntime( 8270): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:31:58.542 I/AndroidRuntime( 8270): Using default boot image
+12-26 01:31:58.542 I/AndroidRuntime( 8270): Leaving lock profiling enabled
+12-26 01:31:58.636 D/AndroidRuntime( 8270): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:31:59.680 D/AndroidRuntime( 8270): Shutting down VM
+12-26 01:32:14.841 D/AndroidRuntime( 8305): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:32:14.844 I/AndroidRuntime( 8305): Using default boot image
+12-26 01:32:14.844 I/AndroidRuntime( 8305): Leaving lock profiling enabled
+12-26 01:32:14.922 D/AndroidRuntime( 8305): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:32:16.082 D/AndroidRuntime( 8305): Shutting down VM
+12-26 01:32:20.668 D/AndroidRuntime( 8368): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:32:20.671 I/AndroidRuntime( 8368): Using default boot image
+12-26 01:32:20.671 I/AndroidRuntime( 8368): Leaving lock profiling enabled
+12-26 01:32:20.758 D/AndroidRuntime( 8368): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:32:21.794 D/AndroidRuntime( 8368): Shutting down VM
+12-26 01:32:23.735 D/AndroidRuntime( 8392): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:32:23.738 I/AndroidRuntime( 8392): Using default boot image
+12-26 01:32:23.738 I/AndroidRuntime( 8392): Leaving lock profiling enabled
+12-26 01:32:23.824 D/AndroidRuntime( 8392): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:32:24.909 D/AndroidRuntime( 8392): Shutting down VM
+12-26 01:32:27.794 D/AndroidRuntime( 8428): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:32:27.797 I/AndroidRuntime( 8428): Using default boot image
+12-26 01:32:27.797 I/AndroidRuntime( 8428): Leaving lock profiling enabled
+12-26 01:32:27.880 D/AndroidRuntime( 8428): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:32:28.921 D/AndroidRuntime( 8428): Shutting down VM
+12-26 01:32:31.439 D/AndroidRuntime( 8456): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 01:32:31.443 I/AndroidRuntime( 8456): Using default boot image
+12-26 01:32:31.443 I/AndroidRuntime( 8456): Leaving lock profiling enabled
+12-26 01:32:31.529 D/AndroidRuntime( 8456): Calling main entry com.android.commands.uiautomator.Launcher
+12-26 01:32:32.591 D/AndroidRuntime( 8456): Shutting down VM

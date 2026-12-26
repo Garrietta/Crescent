@@ -26,8 +26,6 @@ import com.garrietta.crescent.keyboard.KeyboardDeck
 import com.garrietta.crescent.keyboard.SceneKey
 import com.garrietta.crescent.lab.LabActivity
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** A person with a phone: folds it, opens fields, puts thumbs on keys, looks at the screen. Nothing here reaches past the glass except to look. */
 class Driver {
@@ -95,10 +93,8 @@ class Driver {
             val d = deckNow() ?: return@onMain
             val at = IntArray(2).also { d.keys.getLocationOnScreen(it) }
             for (k in d.scene!!.keys) {
-                val c = cos(Math.toRadians(k.rot.toDouble()))
-                val s = sin(Math.toRadians(k.rot.toDouble()))
                 fun look(u: Float, v: Float): Int = px.getPixel(
-                    (at[0] + k.cx + u * c - v * s).toInt().coerceIn(0, px.width - 1), (at[1] + k.cy + u * s + v * c).toInt().coerceIn(0, px.height - 1))
+                    (at[0] + k.cx + u).toInt().coerceIn(0, px.width - 1), (at[1] + k.cy + v).toInt().coerceIn(0, px.height - 1))
                 fun apart(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
                 // from beside the letter down over the lower edge: without a stone that is all one colour
                 val beside = -0.55f * k.hw
@@ -106,7 +102,12 @@ class Driver {
                 if ((0..40).maxOf { apart(look(beside, k.hh * 1.2f * it / 40), body) } < 14) blank.add(k.id)
                 // a letter or a sign stands out from the stone somewhere round the middle
                 val r = minOf(k.hw, k.hh) * 0.55f
-                val marked = (-10..10).any { j -> look(-0.68f * k.hw, r * j / 10).let { stone -> (-10..10).any { i -> apart(look(r * i / 10, r * j / 10), stone) > 100 } } }
+                val rim = -5 * ctx.resources.displayMetrics.density
+                val marked = (-10..10).any { j ->
+                    val v = r * j / 10
+                    // no two stones have one shape: only where there is stone beside the letter can it stand out from it
+                    k.outside(k.cx - 0.6f * k.hw, k.cy + v) < rim && look(-0.6f * k.hw, v).let { stone -> (-10..10).any { i -> apart(look(r * i / 10, v), stone) > 100 } }
+                }
                 if (!marked) mute.add(k.id)
             }
         }

@@ -1,6 +1,5 @@
 package com.garrietta.crescent.studio
 
-import com.garrietta.crescent.core.KeyFit
 import com.garrietta.crescent.core.PadChoice
 import com.garrietta.crescent.core.ReachFit
 import com.garrietta.crescent.core.TapLabeler
@@ -101,7 +100,7 @@ class TypingTest(private val engine: LayoutEngine, val lines: List<String>, val 
 /** What a finished test found and what it would change. Working it out solves layouts: off the main thread. */
 class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, private val test: TypingTest) {
     private val screen = engine.posture.id
-    private val split = engine.mode == Mode.SPLIT
+    val split = engine.mode == Mode.SPLIT
     private val record = engine.recordTest(test.results, test.wpm, test.accuracy, test.startedAt)
     val history: List<TestHistory.Test> = engine.testHistory().filter { it.mode == engine.mode.name }
     /** The whole hand first: how each thumb's taps land as a group. */
@@ -112,8 +111,10 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
     /** Keys whose touch area goes to where they were tapped, where the keys themselves keep to one line. */
     private val areas: List<String> = if (engine.even) engine.areasMoved(test.samples) else emptyList()
 
+    /** How much each key is used, where that shows in its size. */
+    val use: Map<String, Double> = if (engine.even) emptyMap() else engine.relativeFreq()
     /** The keys as they are drawn now, and as they would be. */
-    val now: Array<Placed> = engine.stones()
+    val now: Array<Placed> = engine.stones
     val then: Array<Placed>
     /** What it changes, a line for each thing. */
     val changes: List<String>
@@ -154,7 +155,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
             }
         }
         changes = said
-        then = moved ?: if (engine.even) now else KeyFit.effective(engine.layout, fit, min(LayoutEngine.STONE_GAP_MM, 0.06 * engine.params.pitchY))
+        then = if (engine.even) moved ?: now else engine.previewStones(test.samples, reach)
     }
 
     /** The letters that were missed most. */
@@ -195,7 +196,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
         // read back what was saved: the moved keys, a fresh solve if a letter changed halves, the fitted shapes
         reopen()
         val done = ArrayList<String>()
-        val keys = engine.stones()
+        val keys = engine.stones
         // keys that keep to one line go together, or not at all
         val went = if (engine.even) differ(now, keys) else hand.isNotEmpty()
         if (went) done.add("moved the keyboard to your reach")
@@ -215,7 +216,7 @@ class TestReport(private val engine: LayoutEngine, private val prefs: Prefs, pri
             reopen()
             engine.markTestApplied(record.time, "undone")
         }
-        return engine.stones()
+        return engine.stones
     }
 
     private fun reopen() { engine.open(engine.posture, engine.display, engine.mode, engine.params.yMin) }

@@ -40,9 +40,10 @@ tests() { # tests <class or nothing>
 
 if [ -n "$FILTER" ]; then
   tests "$FILTER" 1500
+  FILTER=""
 else
   tests "$PKG.CarriesOver" 200
-  tests "$PKG.KeyboardTour,$PKG.AppTour,$PKG.VoiceTour,$PKG.ReviewTour,$PKG.EvenTour" 2100
+  tests "$PKG.KeyboardTour,$PKG.AppTour,$PKG.VoiceTour,$PKG.ReviewTour,$PKG.StoneTour,$PKG.EvenTour" 2400
   tests "$PKG.LayoutFuzz" 900
   # timings on a clean install, without animations, as the baseline was taken
   adb shell pm clear $PKG

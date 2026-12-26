@@ -9,7 +9,6 @@ import com.garrietta.crescent.layout.LayoutStore
 import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Placed
 import com.garrietta.crescent.layout.Screen
-import org.json.JSONArray
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -17,19 +16,11 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** A keyboard fitted key by key is drawn to the standard, typed on by thumbs that know the old one, and given back. */
+/** Even, mirrored keys: a keyboard fitted key by key is drawn to the standard, typed on by thumbs that know the old one, and given back. */
 @RunWith(AndroidJUnit4::class)
 class EvenTour {
     private val d = Driver()
     private val p get() = Prefs(d.ctx)
-
-    /** Somebody's folded keyboard after several typing tests, from a screenshot of Dec 25: slot, middle in px, degrees clockwise. */
-    private val seen = """
-        r0c0 109 1208 13, r0c1 221 1213 3, r0c2 331 1210 -3, r0c3 444 1218 0, r0c4 559 1224 2, r0c5 674 1234 4, r0c6 783 1243 1, r0c7 892 1240 -5, r0c8 1006 1222 -13, r0c9 1115 1216 -17,
-        r1c0 155 1355 -2, r1c1 275 1369 -1, r1c2 390 1371 0, r1c3 506 1378 3, r1c4 620 1381 4, r1c5 733 1391 4, r1c6 846 1390 1, r1c7 957 1378 -6, r1c8 1069 1370 -12,
-        r2c0 176 1508 7, r2c1 318 1514 5, r2c2 424 1521 5, r2c3 533 1532 4, r2c4 635 1530 3, r2c5 743 1544 2, r2c6 861 1537 -1, r2c7 970 1526 -7, r2c8 1115 1517 -13,
-        r3c0 169 1661 13, r3c1 312 1658 8, r3c2 439 1666 3, r3c3 705 1689 -1, r3c4 985 1674 -4, r3c5 1128 1669 -9
-    """.trim().split(",").associate { l -> l.trim().split(" ").let { it[0] to floatArrayOf(it[1].toFloat(), it[2].toFloat(), it[3].toFloat()) } }
 
     @Before fun ready() {
         d.choose()
@@ -40,35 +31,13 @@ class EvenTour {
     }
 
     @After fun put() {
-        p.apply { evenKeys = true; theme = "dark"; finish = "moonstone" }
+        p.apply { evenKeys = false; theme = "dark"; finish = "moonstone" }
         LayoutStore(d.ctx).forgetCalibration("cover_port")
         p.bumpErgo()
         d.reset()
     }
 
     private fun keys(): Array<Placed> = LayoutRepository.engine(d.ctx, p, Screen.of(d.ctx)).layout
-
-    /** Stores the keyboard of the screenshot, as the build it was made with would have. */
-    private fun plant() {
-        val s = Screen.of(d.ctx)
-        p.evenKeys = false
-        p.bumpErgo()
-        LayoutRepository.engine(d.ctx, p, s).save()
-        val store = LayoutStore(d.ctx)
-        val o = store.load(s.posture.id)
-        val m = o.getJSONObject("modes").getJSONObject(Mode.FULL.name)
-        val cur = m.getJSONArray("cur")
-        for (i in 0 until cur.length()) {
-            val q = cur.getJSONArray(i)
-            val at = seen.getValue(q.getString(0))
-            q.put(1, at[0] / s.display.pxPerMmX.toDouble())
-            q.put(2, (s.display.heightPx - at[1]) / s.display.pxPerMmY.toDouble())
-            q.put(3, -Math.toRadians(at[2].toDouble()))
-        }
-        m.put("cur", cur).put("base", JSONArray(cur.toString()))
-        store.save(s.posture.id, o)
-        p.bumpErgo()
-    }
 
     private fun look(name: String) {
         val lab = d.lab()
@@ -81,10 +50,8 @@ class EvenTour {
     }
 
     @Test fun theKeyboardInTheScreenshot() {
-        plant()
+        Fits.plant(d, Mode.FULL, Fits.FOLDED, sized = false)
         val own = keys()
-        look("even_own_keys")
-
         val a = d.open(SettingsActivity::class.java)
         d.pause(1500)
         d.press(a, "Fit")
@@ -119,8 +86,8 @@ class EvenTour {
         val f = d.focus(lab, "password")
         val said = "thequickbrownfoxjumpsoverthelazydog"
         for (c in said) {
-            val slot = seen.keys.first { Pages.letters[it]?.label == c.toString() }
-            d.tap(seen.getValue(slot).copyOf(2))
+            val k = Fits.FOLDED.entries.first { Pages.letters[it.key]?.label == c.toString() }.value
+            d.tap(floatArrayOf(k.x, k.y))
             d.pause(40)
         }
         d.pause(500)

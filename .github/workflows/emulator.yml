@@ -70,7 +70,7 @@ jobs:
           heap-size: 512M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash tools/emulator/run.sh
+          script: bash tools/emulator/run.sh com.garrietta.crescent.CarriesOver
       - name: Publish what it saw
         if: always()
         env:

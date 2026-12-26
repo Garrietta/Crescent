@@ -14,7 +14,7 @@ import kotlin.math.min
 /**
  * Draws a key as a stone lit from one side: a contact shadow, a rim that brightens into a crescent
  * where the light comes from, the body, and the light that has entered it. Pressed, the body sinks
- * to the middle and the crescent closes into a ring.
+ * to the middle and the crescent closes into a ring. What shape a stone has is not its business.
  *
  * Paths and shaders are made once per stone and kept, so drawing a frame allocates nothing.
  */
@@ -22,10 +22,10 @@ class StonePainter(private val theme: Theme, private val density: Float) {
 
     enum class Tone { LETTER, QUIET, GO }
 
-    /** One stone's shape and light. [owner] identifies it between frames. */
+    /** One stone's shape, as curves round its middle, and its light. */
     interface Stone {
-        val hw: Float
-        val hh: Float
+        val edge: FloatArray
+        val body: FloatArray
         val lightX: Float
         val lightY: Float
         val lit: Float
@@ -38,9 +38,9 @@ class StonePainter(private val theme: Theme, private val density: Float) {
 
     private val p = theme.palette
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val letters = IdentityHashMap<Any, Art>()
-    private val quiets = IdentityHashMap<Any, Art>()
-    private val goes = IdentityHashMap<Any, Art>()
+    private val letters = IdentityHashMap<Stone, Art>()
+    private val quiets = IdentityHashMap<Stone, Art>()
+    private val goes = IdentityHashMap<Stone, Art>()
 
     fun forget() {
         letters.clear()
@@ -48,20 +48,20 @@ class StonePainter(private val theme: Theme, private val density: Float) {
         goes.clear()
     }
 
-    /** Draws at the canvas origin, unrotated: the caller has moved the canvas to the key. [press] is 0..1. */
-    fun draw(c: Canvas, owner: Any, hw: Float, hh: Float, lightX: Float, lightY: Float, lit: Float, tone: Tone, press: Float, ring: Int = 0, bend: Float = 0f) {
+    /** Draws at the canvas origin: the caller has moved the canvas to the key. [press] is 0..1. */
+    fun draw(c: Canvas, stone: Stone, tone: Tone, press: Float, ring: Int = 0) {
         val map = when (tone) {
             Tone.LETTER -> letters
             Tone.QUIET -> quiets
             Tone.GO -> goes
         }
-        val a = map[owner] ?: make(hw, hh, lightX, lightY, lit, tone, bend).also { map[owner] = it }
+        val a = map[stone] ?: make(stone, tone).also { map[stone] = it }
         paint.alpha = 255
         if (p.shade ushr 24 != 0 && press < 1f) {
             paint.shader = null
             paint.color = Hue.fade(p.shade, 1f - press)
-            val ox = -lightX * 1.6f * density
-            val oy = (-lightY * 1.2f + 1.8f) * density
+            val ox = -stone.lightX * 1.6f * density
+            val oy = (-stone.lightY * 1.2f + 1.8f) * density
             c.translate(ox, oy)
             c.drawPath(a.outer, paint)
             c.translate(-ox, -oy)
@@ -94,75 +94,85 @@ class StonePainter(private val theme: Theme, private val density: Float) {
         paint.shader = null
     }
 
-    private fun make(hw: Float, hh: Float, lx: Float, ly: Float, lit: Float, tone: Tone, bend: Float): Art {
-        val far = 0.8f * density
-        val ihw = hw - (abs(lx) * lit + (2 - abs(lx)) * far) / 2
-        val ihh = hh - (abs(ly) * lit + (2 - abs(ly)) * far) / 2
+    private fun make(s: Stone, tone: Tone): Art {
+        val far = RIM * density
+        val lx = s.lightX
+        val ly = s.lightY
+        // how far the stone goes from its middle, to the left, up, right and down
+        val l = s.edge.indices.step(2).minOf { s.edge[it] }
+        val r = s.edge.indices.step(2).maxOf { s.edge[it] }
+        val t = (1 until s.edge.size step 2).minOf { s.edge[it] }
+        val b = (1 until s.edge.size step 2).maxOf { s.edge[it] }
+        val hw = (r - l) / 2
+        val hh = (b - t) / 2
+        val ihw = hw - (abs(lx) * s.lit + (2 - abs(lx)) * far) / 2
+        val ihh = hh - (abs(ly) * s.lit + (2 - abs(ly)) * far) / 2
+        val mx = (l + r) / 2
+        val my = (t + b) / 2
         val go = tone == Tone.GO
         val edge = if (go) p.goEdge else p.edge
+        // twice as long as the stone, so that it ends well outside: right where a gradient ends some graphics chips leave specks
         val rim = LinearGradient(
-            -lx * hw, -ly * hh, lx * hw, ly * hh,
-            if (go) intArrayOf(edge, edge, p.goLit) else intArrayOf(edge, edge, p.sheen, p.sheenBright),
-            if (go) floatArrayOf(0f, 0.35f, 0.78f) else floatArrayOf(0f, 0.35f, 0.62f, 1f), Shader.TileMode.CLAMP,
+            mx - 2 * lx * hw, my - 2 * ly * hh, mx + 2 * lx * hw, my + 2 * ly * hh,
+            if (go) intArrayOf(edge, edge, p.goLit, p.goLit) else intArrayOf(edge, edge, p.sheen, p.sheenBright, p.sheenBright),
+            if (go) floatArrayOf(0f, 0.425f, 0.64f, 1f) else floatArrayOf(0f, 0.425f, 0.56f, 0.75f, 1f), Shader.TileMode.CLAMP,
         )
         val top = when (tone) { Tone.LETTER -> p.stoneTop; Tone.QUIET -> p.fnTop; Tone.GO -> p.goTop }
         val bottom = when (tone) { Tone.LETTER -> p.stoneBottom; Tone.QUIET -> p.fnBottom; Tone.GO -> p.goBottom }
-        val body = LinearGradient(0f, -ihh, 0f, ihh, top, bottom, Shader.TileMode.CLAMP)
-        val down = LinearGradient(0f, -ihh, 0f, ihh, if (go) p.goBottom else p.downTop, if (go) p.goBottom else p.downBottom, Shader.TileMode.CLAMP)
+        val body = LinearGradient(0f, my - ihh, 0f, my + ihh, top, bottom, Shader.TileMode.CLAMP)
+        val down = LinearGradient(0f, my - ihh, 0f, my + ihh, if (go) p.goBottom else p.downTop, if (go) p.goBottom else p.downBottom, Shader.TileMode.CLAMP)
         val glow = if (p.glow ushr 24 == 0 || go) null else RadialGradient(
             0f, 0f, 1f, p.glow, p.glow and 0xFFFFFF, Shader.TileMode.CLAMP,
         ).apply {
             setLocalMatrix(Matrix().apply {
                 setScale(1.44f * ihw, 1.44f * ihh)
-                postTranslate(1.12f * ihw * lx, 1.12f * ihh * ly)
+                postTranslate(mx + 1.12f * ihw * lx, my + 1.12f * ihh * ly)
             })
         }
         val inset = 2.6f * density
         return Art(
-            Path().also { pebble(it, hw, hh, ROUND, bend) }, Path().also { pebble(it, ihw, ihh, ROUND - 0.02f, bend) }, rim, body, down, glow,
-            -lx * (lit - far) / 2, -ly * (lit - far) / 2, 1f - inset / ihw, 1f - inset / ihh,
+            Path().also { trace(it, s.edge) }, Path().also { trace(it, s.body) }, rim, body, down, glow,
+            -lx * (s.lit - far) / 2, -ly * (s.lit - far) / 2, 1f - inset / ihw, 1f - inset / ihh,
         )
     }
 
     companion object {
         const val ROUND = 0.86f
+        /** How wide the rim is on the side away from the light, dp. */
+        private const val RIM = 0.8f
 
         /**
-         * A pebble centred on the origin: straight sides running into soft, continuous corners. With
-         * [bend] its ends stand that much above its middle, and it lies along its row's curve.
+         * How far the body of a stone lies inside its edge, on a side that faces the light by [facing]
+         * (1: straight at it, 0: past it, -1: away), before it moves away from the light by half of what the
+         * lit side has over the dark one. [lit] px is the rim's width at its widest, [density] px a dp.
          */
-        fun pebble(out: Path, hw: Float, hh: Float, round: Float, bend: Float = 0f) {
+        fun rim(facing: Double, lit: Double, density: Double): Double {
+            val far = RIM * density
+            return abs(facing) * (lit + far) / 2 + (1 - abs(facing)) * far
+        }
+
+        /** Makes a path of a run of curves: a point, then {two handles and a point} again and again. */
+        fun trace(out: Path, v: FloatArray) {
+            out.rewind()
+            out.moveTo(v[0], v[1])
+            for (i in 2 until v.size step 6) out.cubicTo(v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5])
+            out.close()
+        }
+
+        /** A pebble that nothing has shaped yet, centred on the origin: straight sides running into soft, continuous corners. */
+        fun pebble(out: Path, hw: Float, hh: Float, round: Float) {
             val r = min(hw, hh) * round
             val k = r * 0.34f
             out.rewind()
-            if (bend == 0f) {
-                out.moveTo(-hw + r, -hh)
-                out.lineTo(hw - r, -hh)
-                out.cubicTo(hw - k, -hh, hw, -hh + k, hw, -hh + r)
-                out.lineTo(hw, hh - r)
-                out.cubicTo(hw, hh - k, hw - k, hh, hw - r, hh)
-                out.lineTo(-hw + r, hh)
-                out.cubicTo(-hw + k, hh, -hw, hh - k, -hw, hh - r)
-                out.lineTo(-hw, -hh + r)
-                out.cubicTo(-hw, -hh + k, -hw + k, -hh, -hw + r, -hh)
-                out.close()
-                return
-            }
-            // every point goes up with the square of its distance from the middle, and turns with the curve
-            val b = bend / (hw * hw)
-            fun x(u: Float, v: Float) = u + 2 * b * u * v
-            fun y(u: Float, v: Float) = v - b * u * u
-            fun corner(u1: Float, v1: Float, u2: Float, v2: Float, u3: Float, v3: Float) = out.cubicTo(x(u1, v1), y(u1, v1), x(u2, v2), y(u2, v2), x(u3, v3), y(u3, v3))
-            val a = hw - r
-            out.moveTo(x(-a, -hh), y(-a, -hh))
-            out.quadTo(0f, -hh + b * a * a, x(a, -hh), y(a, -hh))
-            corner(hw - k, -hh, hw, -hh + k, hw, -hh + r)
-            out.lineTo(x(hw, hh - r), y(hw, hh - r))
-            corner(hw, hh - k, hw - k, hh, a, hh)
-            out.quadTo(0f, hh + b * a * a, x(-a, hh), y(-a, hh))
-            corner(-hw + k, hh, -hw, hh - k, -hw, hh - r)
-            out.lineTo(x(-hw, -hh + r), y(-hw, -hh + r))
-            corner(-hw, -hh + k, -hw + k, -hh, -a, -hh)
+            out.moveTo(-hw + r, -hh)
+            out.lineTo(hw - r, -hh)
+            out.cubicTo(hw - k, -hh, hw, -hh + k, hw, -hh + r)
+            out.lineTo(hw, hh - r)
+            out.cubicTo(hw, hh - k, hw - k, hh, hw - r, hh)
+            out.lineTo(-hw + r, hh)
+            out.cubicTo(-hw + k, hh, -hw, hh - k, -hw, hh - r)
+            out.lineTo(-hw, -hh + r)
+            out.cubicTo(-hw, -hh + k, -hw + k, -hh, -hw + r, -hh)
             out.close()
         }
     }

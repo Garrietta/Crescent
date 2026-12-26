@@ -50,6 +50,10 @@ A moonstone is a milky stone with a blue light that moves as you turn it. Each k
 
 This keeps what made the last look good, depth you can almost feel, and gives the depth a job.
 
+### Shape
+
+Since build 50 no two stones have the same shape. A fit gives every key a place and a size of its own, and the stones grow from there until they meet, like pebbles that have settled in a bed: one gap between all of them, one line between two rows, soft all the way round. How that works is in [FIT.md](../FIT.md#stones-that-grow-until-they-meet). Letters stay upright whatever their stone does, on one line with the rest of their row, and the character in the corner stands in the corner that this stone has.
+
 ### Colour by role
 
 Three colours mean something, and are used for nothing else.

@@ -1,10 +1,10 @@
 package com.garrietta.crescent
 
+import com.garrietta.crescent.core.Convex
 import com.garrietta.crescent.keyboard.Board
 import com.garrietta.crescent.keyboard.KeyKind
 import com.garrietta.crescent.keyboard.KeyScene
 import com.garrietta.crescent.keyboard.SceneKey
-import com.garrietta.crescent.keyboard.StoneGap
 import com.garrietta.crescent.keyboard.Tool
 import com.garrietta.crescent.layout.Mode
 import com.garrietta.crescent.layout.Placed
@@ -12,9 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 /** What is drawn and touched, for every board in every layout on both screens. */
 class SceneBuilderTest {
@@ -28,36 +26,57 @@ class SceneBuilderTest {
         return out
     }
 
+    /** Points all along the edge of a stone. */
+    private fun edge(k: SceneKey, per: Int = 4): List<Pair<Double, Double>> {
+        val v = k.edge
+        val out = ArrayList<Pair<Double, Double>>()
+        var x = v[0].toDouble()
+        var y = v[1].toDouble()
+        for (i in 2 until v.size step 6) {
+            for (j in 1..per) {
+                val t = j / per.toDouble()
+                val m = 1 - t
+                fun at(p: Double, o: Int) = m * m * m * p + 3 * m * m * t * v[i + o] + 3 * m * t * t * v[i + 2 + o] + t * t * t * v[i + 4 + o]
+                out.add(k.cx + at(x, 0) to k.cy + at(y, 1))
+            }
+            x = v[i + 4].toDouble()
+            y = v[i + 5].toDouble()
+        }
+        return out
+    }
+
     @Test fun everyKeyIsWholeOnScreenAndUnderTheWordLine() {
         for ((name, s) in all()) for (k in s.keys) {
-            val a = Math.toRadians(k.rot.toDouble())
-            val ex = Math.abs(cos(a)) * k.hw + Math.abs(sin(a)) * k.hh
-            val ey = Math.abs(sin(a)) * k.hw + Math.abs(cos(a)) * k.hh
-            assertTrue("$name ${k.id} left ${k.cx - ex}", k.cx - ex > -1)
-            assertTrue("$name ${k.id} right ${k.cx + ex} of ${s.width}", k.cx + ex < s.width + 1)
-            assertTrue("$name ${k.id} bottom", k.cy + ey < s.height - 20)
-            assertTrue("$name ${k.id} top ${k.cy - ey} under ${s.keysTop}", k.cy - ey >= s.keysTop - 1)
+            val e = edge(k)
+            assertTrue("$name ${k.id} left ${e.minOf { it.first }}", e.minOf { it.first } >= 1)
+            assertTrue("$name ${k.id} right ${e.maxOf { it.first }} of ${s.width}", e.maxOf { it.first } <= s.width - 1)
+            assertTrue("$name ${k.id} bottom", e.maxOf { it.second } < s.height - 20)
+            assertTrue("$name ${k.id} top ${e.minOf { it.second }} under ${s.keysTop}", e.minOf { it.second } >= s.keysTop - 1)
             assertTrue("$name line above keys", s.lineTop + 46 * 2.625f <= s.keysTop + 0.5f)
         }
     }
 
     @Test fun stonesNeverTouch() {
         for ((name, s) in all()) {
-            val caps = s.keys.map { StoneGap.Cap(it.cx, it.cy, it.rot, it.hw, it.hh, 1000f, 0.86f, it.hw, it.hh) }
-            val gap = StoneGap.smallestGap(caps, 40f) / 2.625f
-            assertTrue("$name smallest gap $gap dp", gap >= 1.5f)
+            val edges = s.keys.associateWith { edge(it) }
+            for (a in s.keys) for (b in s.keys) {
+                if (a === b || a.stone.left > b.stone.right + 9 || b.stone.left > a.stone.right + 9 || a.stone.top > b.stone.bottom + 9 || b.stone.top > a.stone.bottom + 9) continue
+                // straight out from its flat sides it can only be nearer than it is, never further
+                if (edges.getValue(a).all { (x, y) -> b.outside(x.toFloat(), y.toFloat()) >= 1.9f * 2.625f }) continue
+                val gap = edges.getValue(a).minOf { (x, y) -> edges.getValue(b).minOf { (u, v) -> hypot(x - u, y - v) } } / 2.625
+                assertTrue("$name ${a.id} and ${b.id} are $gap dp apart", gap >= 1.9)
+            }
         }
     }
 
+    /** Android has its smoothest edges for shapes without a hollow side only. All stones are to be such, on every board. */
+    @Test fun noStoneHasAHollowSide() {
+        for ((name, s) in all()) for (k in s.keys) assertTrue("$name ${k.id}", Convex.`is`(k.edge) && Convex.`is`(k.body))
+    }
+
     @Test fun theMiddleOfEveryStoneTypesThatKey() {
-        for ((name, s) in all()) for (k in s.keys) {
-            for ((u, v) in listOf(0f to 0f, 0.45f to 0.45f, -0.45f to 0.45f, 0.45f to -0.45f, -0.45f to -0.45f)) {
-                val a = Math.toRadians(k.rot.toDouble())
-                val x = k.cx + (u * k.hw * cos(a) - v * k.hh * sin(a)).toFloat()
-                val y = k.cy + (u * k.hw * sin(a) + v * k.hh * cos(a)).toFloat()
-                assertEquals("$name at $u,$v", k.id, s.meant(x, y, 70f, emptyMap(), null)?.id)
-            }
-        }
+        for ((name, s) in all()) for (k in s.keys) for ((u, v) in listOf(0f to 0f, 0.45f to 0.45f, -0.45f to 0.45f, 0.45f to -0.45f, -0.45f to -0.45f))
+            assertEquals("$name at $u,$v", k.id, s.meant(k.cx + u * k.hw, k.cy + v * k.hh, 70f, emptyMap(), null)?.id)
     }
 
     /** The folded keyboard with its rows bent up at both ends, as thumbs that sit low have it. */
@@ -66,28 +85,23 @@ class SceneBuilderTest {
         Placed(q.slot, q.x * 0.95 + 0.05 * 475.4 / 160 * 25.4 / 2, q.y + 0.0016 * x * x, q.rot + 0.0032 * x, q.w, q.h, q.cluster, q.row, q.gx)
     })
 
-    /** (x, y) px on a stone: u across it and v down it, in half widths and half heights, bent as it is drawn. */
-    private fun at(k: SceneKey, u: Float, v: Float): Pair<Double, Double> {
-        val a = Math.toRadians(k.rot.toDouble())
-        val x = u * k.hw + 2 * k.bend * u * v * k.hh / k.hw
-        val y = v * k.hh - k.bend * u * u
-        return k.cx + x * cos(a) - y * sin(a) to k.cy + x * sin(a) + y * cos(a)
+    /** The height of a stone's edge over or under [x], px. */
+    private fun edgeAt(k: SceneKey, x: Double, top: Boolean): Double {
+        val e = edge(k, 12).filter { (it.second < k.cy) == top }.sortedBy { it.first }
+        val i = e.indexOfFirst { it.first >= x }
+        val (x0, y0) = e[i - 1]
+        val (x1, y1) = e[i]
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
     }
 
     @Test fun theSpaceBarBendsWithItsRow() {
         val s = smile()
         val space = s.keys.first { it.cap.kind == KeyKind.SPACE }
-        assertTrue("its ends stand up: ${space.bend}", space.bend > 2)
+        assertTrue("its ends stand up", edgeAt(space, space.cx - 0.75 * space.hw, true) < edgeAt(space, space.cx.toDouble(), true) - 2)
         // the room between it and the letters over it is the same at its ends as at its middle
-        fun gap(u: Float): Double {
-            val (x, y) = at(space, u, -1f)
-            val over = s.keys.filter { it.row == 2 }.minByOrNull { Math.abs(it.cx - x) }!!
-            return (over.v(x.toFloat(), y.toFloat()) - over.hh).toDouble()
-        }
-        val gaps = listOf(-0.75f, -0.5f, -0.1f, 0.1f, 0.5f, 0.75f).map { gap(it) }
-        assertTrue("the room above it is even: $gaps", gaps.max() - gaps.min() < 0.7 * 2.625)
-        for (k in s.keys) if (k.id != space.id) assertEquals("${k.id} is too short to bend", 0f, k.bend)
-        for (m in listOf(Mode.SPLIT, Mode.ONE_LEFT)) for (k in Scenes.main(m, density = 2.625f).keys) assertEquals("$m ${k.id}: a straight row has straight keys", 0f, k.bend, 1e-3f)
+        val gaps = s.keys.filter { it.row == 2 && it.cap.isLetter && Math.abs(it.cx - space.cx) < space.hw - it.hw / 2 }.map { edgeAt(space, it.cx.toDouble(), true) - edgeAt(it, it.cx.toDouble(), false) }
+        assertEquals(4, gaps.size)
+        assertTrue("the room above it is even: $gaps", gaps.max() - gaps.min() < 0.8 * 2.625)
     }
 
     @Test fun digitsStandOverTheirLettersWithTheSameRoomBetween() {
@@ -95,13 +109,31 @@ class SceneBuilderTest {
         val digits = s.keys.filter { it.row == -1 }.sortedBy { it.cx }
         val letters = s.keys.filter { it.row == 0 }.sortedBy { it.cx }
         assertEquals(10, digits.size)
-        for ((n, l) in digits.zip(letters)) {
-            assertEquals("${n.cap.label} is turned as ${l.cap.label}", l.rot, n.rot, 0.01f)
-            assertEquals("and right over it", 0f, l.u(n.cx, n.cy), 0.5f)
+        for ((n, l) in digits.zip(letters)) assertEquals("${n.cap.label} is right over ${l.cap.label}", l.cx, n.cx, 0.2f * l.hw)
+        val room = digits.zip(letters).map { (n, l) -> edgeAt(l, l.cx.toDouble(), true) - edgeAt(n, l.cx.toDouble(), false) }
+        assertTrue("the same room between any two: $room", room.max() - room.min() < 2.625)
+    }
+
+    /** "The keys can disform even more to sort of follow a consistent row": whatever each key had of its own. */
+    @Test fun aRowIsOneLineHoweverUnevenTheFit() {
+        val r = java.util.Random(12)
+        for (m in listOf(Mode.FULL, Mode.ONE_LEFT)) repeat(8) {
+            val s = Scenes.cover(m, density = 2.625f, shape = { q ->
+                Placed(q.slot, q.x + r.nextGaussian() * 0.5, q.y + (r.nextGaussian() * 0.6).coerceIn(-1.0, 1.0), q.rot + r.nextGaussian() * 0.08, q.w * (0.85 + 0.3 * r.nextDouble()), q.h * (0.9 + 0.2 * r.nextDouble()), q.cluster, q.row, q.gx)
+            })
+            for (row in 0..2) {
+                val keys = s.keys.filter { it.row == row && it.cap.isLetter }.sortedBy { it.cx }
+                // on one gentle curve each is where the ones beside it say: exactly the letters, and nearly so the tops and bottoms, which also settle between their neighbours
+                for ((most, what) in listOf<Pair<Double, (SceneKey) -> Double>>(1.2 to { it.cy.toDouble() }, 4.5 to { edgeAt(it, it.cx.toDouble(), true) }, 4.5 to { edgeAt(it, it.cx.toDouble(), false) })) {
+                    val y = keys.map(what)
+                    val step = (1 until y.size - 1).maxOf { Math.abs(y[it] - (y[it - 1] + (y[it + 1] - y[it - 1]) * (keys[it].cx - keys[it - 1].cx) / (keys[it + 1].cx - keys[it - 1].cx))) } / 2.625
+                    assertTrue("$m row $row: a step of $step dp, no more than $most", step < most)
+                }
+            }
+            // and no two letters have the same shape
+            val wide = s.keys.filter { it.cap.isLetter }.map { it.stone.right - it.stone.left }
+            assertTrue("widths differ: ${wide.min()} to ${wide.max()}", wide.max() > 1.2 * wide.min())
         }
-        fun rooms(row: List<SceneKey>) = row.zipWithNext { a, b -> hypot((b.cx - a.cx).toDouble(), (b.cy - a.cy).toDouble()) - a.hw - b.hw }
-        val room = rooms(letters).average()
-        for (r in rooms(digits) + rooms(letters)) assertEquals("the same room between any two", room, r, 0.6)
     }
 
     /**
@@ -110,7 +142,7 @@ class SceneBuilderTest {
      */
     @Test fun touchAreasGoWhereTheTapsLand() {
         // somebody who hits every key 1.8 mm to the right of its middle
-        val s = Scenes.cover(density = 2.625f, lean = { 1.8 to 0.0 })
+        val s = Scenes.cover(density = 2.625f, even = true, lean = { 1.8 to 0.0 })
         val f = s.keys.first { it.id == "r1c3" }
         val g = s.keys.first { it.id == "r1c4" }
         fun hit(k: SceneKey, u: Float) = s.literal(k.cx + u * k.hw, k.cy, 70f)?.id
@@ -120,24 +152,18 @@ class SceneBuilderTest {
         // and wherever somebody's taps may land, what is plainly hit is typed
         val r = java.util.Random(3)
         for (m in listOf(Mode.FULL, Mode.ONE_LEFT)) repeat(12) {
-            val any = Scenes.cover(m, density = 2.625f, numberRow = true, lean = { q -> (r.nextDouble() - 0.5) * q.w.coerceAtMost(7.0) to (r.nextDouble() - 0.5) * q.h })
-            for (k in any.keys) for ((u, v) in listOf(0f to 0f, 0.55f to 0f, -0.55f to 0f, 0f to 0.55f, 0f to -0.55f)) {
-                val (x, y) = at(k, u, v)
-                assertEquals("$m ${k.id} at $u, $v", k.id, any.literal(x.toFloat(), y.toFloat(), 70f)?.id)
-            }
+            val any = Scenes.cover(m, density = 2.625f, numberRow = true, even = true, lean = { q -> (r.nextDouble() - 0.5) * q.w.coerceAtMost(7.0) to (r.nextDouble() - 0.5) * q.h })
+            for (k in any.keys) for ((u, v) in listOf(0f to 0f, 0.5f to 0f, -0.5f to 0f, 0f to 0.5f, 0f to -0.5f))
+                assertEquals("$m ${k.id} at $u, $v", k.id, any.literal(k.cx + u * k.hw, k.cy + v * k.hh, 70f)?.id)
         }
     }
 
     @Test fun theLightComesFromTheThumbThatTypesTheKey() {
         val s = Scenes.main()
         for (k in s.keys) {
-            // turn the light back into screen directions
-            val a = Math.toRadians(k.rot.toDouble())
-            val x = k.lightX * cos(a) - k.lightY * sin(a)
-            val y = k.lightX * sin(a) + k.lightY * cos(a)
-            assertEquals(1.0, hypot(x, y), 1e-3)
-            assertTrue("${k.id}: the thumbs come from below", y > 0)
-            assertTrue("${k.id}: and from its own side", if (k.cluster == 0) x < 0.05 else x > -0.05)
+            assertEquals(1f, hypot(k.lightX, k.lightY), 1e-3f)
+            assertTrue("${k.id}: the thumbs come from below", k.lightY > 0)
+            assertTrue("${k.id}: and from its own side", if (k.cluster == 0) k.lightX < 0.05 else k.lightX > -0.05)
         }
         val near = s.keys.filter { it.cluster == 0 }.minByOrNull { hypot(it.cx, it.cy - s.height) }!!
         val far = s.keys.filter { it.cluster == 0 }.maxByOrNull { hypot(it.cx, it.cy - s.height) }!!

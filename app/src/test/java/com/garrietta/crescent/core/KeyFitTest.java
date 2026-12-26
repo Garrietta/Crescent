@@ -48,7 +48,7 @@ public final class KeyFitTest {
     }
 
     private static boolean inside(double[] poly, double x, double y) {
-        return KeyCells.contains(poly, x, y);
+        return TouchDecoder.depth(poly, x, y, 1) > 0;
     }
 
     @Test

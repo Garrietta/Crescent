@@ -54,10 +54,10 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
 
     /** The scene for a board. The letter pages share one geometry; grids are small and made on first use. */
     fun scene(board: Board, address: Field.Address): KeyScene {
-        if (shapes !== engine.tiles) {
+        if (shapes !== engine.ground) {
             // everyday typing refined the touch areas (and the key shapes) since: everything made from them is stale
             scenes.clear()
-            shapes = engine.tiles
+            shapes = engine.ground
         }
         val name = if (board == Board.LETTERS) "LETTERS$address" else board.name
         return scenes.getOrPut(name) {
@@ -82,7 +82,7 @@ class Ready(val screen: Screen, val engine: LayoutEngine, private val lightAbove
         val aim = HashMap<String, DoubleArray>()
         for (q in e.layout) aim[q.slot] = e.touchModelMm(q.slot)
         return SceneSpec(
-            board, e.mode, e.layout, e.stones(), e.tiles, aim, caps, screen.display, e.pitchX, e.pitchY,
+            board, e.mode, e.layout, e.stones, e.ground, if (board.fitted) e.relativeFreq() else emptyMap(), aim, caps, screen.display, e.pitchX, e.pitchY,
             e.left.pivotX, e.left.pivotY, e.right.pivotX, e.right.pivotY,
             screen.widthPx, screen.originX, screen.navPx, screen.density, numberRow, lightAbove, open, wide,
         )

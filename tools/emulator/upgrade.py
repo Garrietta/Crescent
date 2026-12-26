@@ -6,9 +6,9 @@ key and types again, folds and unfolds once more, and goes back. Both APKs need 
 number, so that either installs over the other. Reads the keyboard's own files, so adb has to be
 allowed to be root: any google_apis emulator is.
 
-A build from before 49 left every key a place of its own. This one draws them to a standard
-(core/Even.java), so there the keys go a little, once. What is typed where they used to be has to
-be what was meant all the same.
+Builds up to 48 left every key a place of its own, 49 drew them all to a standard, and since 50 that
+is a choice (Prefs.evenKeys): over 49 every key goes back to its own place, once. What is typed where
+they used to be has to be what was meant all the same.
 """
 import json, math, re, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -170,11 +170,9 @@ def turn(which, words, before):
             check(f"{which}, {posture}: it saved a layout", False)
             continue
         if before:  # this build's own turns: the one before it draws its keys in other places
-            here = f
-            if not f["even"]:  # it writes down where it has put them when it goes away
-                close()
-                here = fit(posture, mode) or f
-                check(f"{which}, {posture}: the keyboard comes up again", field())
+            close()  # it writes down where it has put them when it goes away
+            here = fit(posture, mode) or f
+            check(f"{which}, {posture}: the keyboard comes up again", field())
             gone = unseen(here, w, h)
             check(f"{which}, {posture}: every key is there to see", not gone, " ".join(gone))
         type_on(f, w, h, words)
@@ -186,12 +184,13 @@ def turn(which, words, before):
         if posture in before and now:
             was = before[posture]
             off = max(math.hypot(now["keys"][k][0] - v[0], now["keys"][k][1] - v[1]) if k in now["keys"] else 99 for k, v in was["keys"].items())
-            if was["even"]:
+            if was["even"] == now["even"]:
                 check(f"{which}, {posture}: every key is where it was", off < 0.3, "one moved %.2f mm" % off)
             else:
-                say("      %s, %s: keys went up to %.2f mm to line up" % (which, posture, off))
-                check(f"{which}, {posture}: the keys line up", now["even"] and not uneven(now, w), " ".join(uneven(now, w)))
-                check(f"{which}, {posture}: and went no further than half a key", off < 4.4, "one moved %.2f mm" % off)
+                say("      %s, %s: keys went up to %.2f mm to %s" % (which, posture, off, "line up" if now["even"] else "their own places"))
+                check(f"{which}, {posture}: and no further than half a key", off < 4.4, "one moved %.2f mm" % off)
+                if now["even"]:
+                    check(f"{which}, {posture}: the keys line up", not uneven(now, w), " ".join(uneven(now, w)))
             check(f"{which}, {posture}: the layout is recognised", now["sig"] == was["sig"], f'{was["sig"]} became {now["sig"]}')
             check(f"{which}, {posture}: what it learned is there", now["learned"] >= was["learned"] and now["taps"] >= was["taps"], (was["learned"], was["taps"], now["learned"], now["taps"]))
     return after

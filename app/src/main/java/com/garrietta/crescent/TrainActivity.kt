@@ -306,7 +306,7 @@ class TrainActivity : PageActivity() {
         }
         cols.addView(top)
 
-        val picture = FitPicture(kit, after ?: r.now, if (made == null) r.then else null, taps)
+        val picture = FitPicture(kit, after ?: r.now, if (made == null) r.then else null, taps, r.split, r.use)
         cols.addView(kit.column().apply {
             addView(picture, LinearLayout.LayoutParams(-1, -2))
             addView(kit.note("Blue dots hit their key. Orange ones landed beside it, with a line to the key you meant. Rings are slips" +
@@ -358,7 +358,7 @@ class TrainActivity : PageActivity() {
             addView(kit.heading("A second opinion"))
             addView(ReviewBox(kit, this@TrainActivity, inTest = true) { words ->
                 val s = screen()
-                later({ LayoutRepository.engine(this@TrainActivity, prefs, s).stones() }) { k ->
+                later({ LayoutRepository.engine(this@TrainActivity, prefs, s).stones }) { k ->
                     val keys = k.getOrNull() ?: return@later
                     // the review kept its own copy to go back to, which is undone on the Fit page
                     undoable = false

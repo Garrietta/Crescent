@@ -1,0 +1,8 @@
+Starting: Intent { cmp=com.garrietta.crescent/.SettingsActivity }
+Status: ok
+LaunchState: WARM
+Activity: com.garrietta.crescent/.SettingsActivity
+TotalTime: 962
+WaitTime: 975
+Complete
+release: WRONG, typing “vibr” did not find Vibration

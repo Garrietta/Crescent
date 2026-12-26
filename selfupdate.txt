@@ -1,0 +1,5 @@
+ok    an older build installs
+ok    it is older than the latest
+ok    the page offers the newer build
+ok    build 49 is on the phone
+0 wrong

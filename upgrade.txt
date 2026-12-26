@@ -1,0 +1,44 @@
+ok    the build people have installs
+ok    before, cover_port: the keyboard comes up
+ok    before, cover_port: every key typed is the key meant
+ok    before, main_land: the keyboard comes up
+ok    before, main_land: every key typed is the key meant
+ok    this build, over it, installs
+ok    Crescent is still the keyboard
+ok    updated, cover_port: the keyboard comes up
+ok    updated, cover_port: the keyboard comes up again
+ok    updated, cover_port: every key is there to see
+ok    updated, cover_port: every key typed is the key meant
+      updated, cover_port: keys went up to 1.85 mm to their own places
+ok    updated, cover_port: and no further than half a key
+ok    updated, cover_port: the layout is recognised
+ok    updated, cover_port: what it learned is there
+ok    updated, main_land: the keyboard comes up
+ok    updated, main_land: the keyboard comes up again
+ok    updated, main_land: every key is there to see
+ok    updated, main_land: every key typed is the key meant
+      updated, main_land: keys went up to 3.61 mm to their own places
+ok    updated, main_land: and no further than half a key
+ok    updated, main_land: the layout is recognised
+ok    updated, main_land: what it learned is there
+ok    restarted, cover_port: the keyboard comes up
+ok    restarted, cover_port: the keyboard comes up again
+ok    restarted, cover_port: every key is there to see
+ok    restarted, cover_port: every key typed is the key meant
+ok    restarted, cover_port: every key is where it was
+ok    restarted, cover_port: the layout is recognised
+ok    restarted, cover_port: what it learned is there
+ok    restarted, main_land: the keyboard comes up
+ok    restarted, main_land: the keyboard comes up again
+ok    restarted, main_land: every key is there to see
+ok    restarted, main_land: every key typed is the key meant
+ok    restarted, main_land: every key is where it was
+ok    restarted, main_land: the layout is recognised
+ok    restarted, main_land: what it learned is there
+ok    the build before, back over this one, installs
+ok    back, cover_port: the keyboard comes up
+ok    back, cover_port: every key typed is the key meant
+ok    back, main_land: the keyboard comes up
+ok    back, main_land: every key typed is the key meant
+ok    nothing crashed
+0 wrong

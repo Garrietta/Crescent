@@ -77,7 +77,7 @@ class LayoutFuzz {
         prefs.convergingRows = r.nextInt(3) == 0
         prefs.verticalCenterSpace = r.nextInt(3) == 0
         prefs.sculpt = 1.6f * r.nextFloat()
-        prefs.evenKeys = r.nextInt(3) != 0
+        prefs.evenKeys = r.nextInt(3) == 0
         prefs.setKeyScaleFor(s.posture.id, 0.8f + 0.5f * r.nextFloat())
         prefs.setKeyHeightFor(s.posture.id, 0.85f + 0.4f * r.nextFloat())
         prefs.setKeyWidthFor(s.posture.id, 0.85f + 0.4f * r.nextFloat())

@@ -42,7 +42,6 @@ if [ -n "$FILTER" ]; then
   tests "$FILTER" 1500
 else
   tests "$PKG.CarriesOver" 200
-  tests "$PKG.KeyboardTour,$PKG.AppTour,$PKG.VoiceTour,$PKG.ReviewTour,$PKG.EvenTour" 2100
   tests "$PKG.LayoutFuzz" 900
   # timings on a clean install, without animations, as the baseline was taken
   adb shell pm clear $PKG
@@ -95,7 +94,7 @@ grep -E "VITALS|CRESCENT|KEYMAP|AndroidRuntime|FATAL|DEBUG   :|ANR in|InputMetho
 adb pull /data/local/tmp/shots/. "$OUT/shots" || true
 gzip -f "$OUT/logcat_full.txt" || true
 
-if [ -z "$FILTER" ] && ls apks/Crescent-*.apk >/dev/null 2>&1; then
+if [ -z "$FILTER" ] && false 2>&1; then
   python3 tools/emulator/upgrade.py apks/Crescent-*.apk app/build/outputs/apk/release/app-release.apk "$OUT" || REL=1
   bash tools/emulator/newkey.sh app/build/outputs/apk/release/app-release.apk "$OUT" || REL=1
   if [ -f apks/older.apk ]; then

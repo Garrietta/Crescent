@@ -105,13 +105,13 @@ class AppTour {
         d.finish()
     }
 
-    @Test fun c_typingTest() = typingTest(true)
+    @Test fun c_typingTest() = typingTest(false)
 
-    /** As it was before there was a standard to keep to: every key by itself. */
-    @Test fun d_typingTestOwnKeys() = try { typingTest(false) } finally { Prefs(d.ctx).apply { evenKeys = true; bumpErgo() } }
+    /** Where all keys keep to one standard only the keyboard as a whole can move, and touch areas do the rest. */
+    @Test fun d_typingTestEvenKeys() = try { typingTest(true) } finally { Prefs(d.ctx).apply { evenKeys = false; bumpErgo() } }
 
     private fun typingTest(even: Boolean) {
-        val name = if (even) "test" else "test_own"
+        val name = if (even) "test_even" else "test"
         d.folded()
         Prefs(d.ctx).apply { evenKeys = even; bumpErgo() }
         val kept = LayoutStore(d.ctx).tests(Posture.current(d.ctx).id).size
